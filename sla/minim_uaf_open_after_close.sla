@@ -1,0 +1,67 @@
+// minim_uaf_open_after_close.sla -- fail-before regression minim for the
+// access_close/use-after-free (Item 4, Jev vote A refcount fix, Muse DM 34422).
+// Standalone copy of test_db_access.sla:347 (access session open after
+// close fails clean): on the old code it crashes (SAB: panic 9401; text:
+// signal 11); on the fixed code the open fails cleanly with status 7.
+// Run from a scratch directory (engine root is "."):
+//   SA_PLUGIN_DEV=1 sla test sla/minim_uaf_open_after_close.sla
+
+@import "db_access.sla"
+@import "../db.sai"
+@import "sa_std/string.sa"
+@import "sa_std/task.sai"
+@import "sa_std/ctx.sla"
+@import "sa_std/core/box.sa"
+@import "sa_std/ptr.sa"
+
+struct TestInfo {
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+}
+
+// Layout-identical to the engine's 16-byte row (id, balance).
+struct TRow {
+    lo: u64,
+    hi: u64,
+}
+
+// Creates a fresh two-column table (id u64 unique, balance i64)
+// with accounts 1..n at the given balance, via the engine's cold
+// path directly (setup is not part of the access layer).
+fn setup_table(table: ptr, table_len: u64, path: ptr, path_len: u64, schema: ptr, schema_len: u64, n: u64, balance: i64) {
+    let info = TestInfo { a: 0, b: 0, c: 0, d: 0 };
+    let rc0 = sa_db_remove_table(STR_PTR("."), 1, table, table_len, &info);
+    let rc1 = sa_db_init_schema(STR_PTR("."), 1, path, path_len, schema, schema_len, &info);
+    if rc1 != 0 { panic(9501); };
+    let rc2 = sa_db_create_u64_index(STR_PTR("."), 1, table, table_len, 0, 1, &info);
+    if rc2 != 0 { panic(9502); };
+    let txh: ptr = PTR_NULL();
+    let rc3 = sa_db_tx_begin(STR_PTR("."), 1, table, table_len, &txh);
+    if rc3 != 0 { panic(9503); };
+    let i: u64 = 0;
+    while i < n {
+        let row = TRow { lo: i + 1, hi: balance as u64 };
+        let rc4 = sa_db_tx_insert_row(txh, &row, 16, &info);
+        if rc4 != 0 { panic(9504); };
+        i = i + 1;
+    }
+    let rc5 = sa_db_tx_commit(txh, &info);
+    if rc5 != 0 { panic(9505); };
+}
+
+
+@test "access session open after close fails clean"() {
+    setup_table(STR_PTR("ts3"), STR_LEN("ts3") as u64, STR_PTR("ts3.sadb-schema"), STR_LEN("ts3.sadb-schema") as u64, STR_PTR("#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_BALANCE_STRIDE = 8 // i64\n"), STR_LEN("#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_BALANCE_STRIDE = 8 // i64\n") as u64, 1, 100);
+    let h = access_start(STR_PTR("."), STR_LEN(".") as u64, STR_PTR("ts3"), STR_LEN("ts3") as u64, access_opts_default());
+    let h2 = access_share(&h);
+    access_close_strict(h);
+    let so = session_open(&h2);
+    if so.status != 7 { panic(9658); };
+    let out = db_result_new();
+    out = session_query(&so.session, db_query_point(0, 1, 1));
+    if out.status != 7 { panic(9659); };
+    if session_epoch(&so.session) != 0 { panic(9660); };
+    session_close(so.session);
+}

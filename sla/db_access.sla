@@ -269,6 +269,7 @@ struct AccessCtl {
     writer_task: u64,
     watch_task: u64,
     closed: u64,
+    refs: u64,
     batches: u64,
     commits: u64,
     deducts_ok: u64,
@@ -346,6 +347,10 @@ fn deduct_wait_outcome(filled: bool, res: DeductReceipt) -> DeductWaitOutcome {
 // same control block, the same writer, the same query pool.
 // access_close through any one handle is terminal for all.
 fn access_share(h: &AccessHandle) -> AccessHandle {
+    let ctl: *AccessCtl = h.ctl as *AccessCtl;
+    ctl_lock(ctl);
+    (*ctl).refs = (*ctl).refs + 1;
+    ctl_unlock(ctl);
     return AccessHandle { ctl: h.ctl };
 }
 
@@ -359,6 +364,24 @@ fn ctl_lock(ctl: *AccessCtl) {
 fn ctl_unlock(ctl: *AccessCtl) {
     let rc = sa_sync_mutex_unlock((*ctl).mutex);
     if rc != 0 { panic(9402); };
+}
+
+// Drop one reference to the control block. When the last
+// reference goes AND the service is closed, free the reap
+// store and the block itself. A never-closed service is
+// never freed here (its writer still runs) -- it leaks
+// rather than crashing.
+fn ctl_release(ctl: *AccessCtl) {
+    ctl_lock(ctl);
+    (*ctl).refs = (*ctl).refs - 1;
+    let zero: bool = (*ctl).refs == 0;
+    let closed: bool = (*ctl).closed != 0;
+    ctl_unlock(ctl);
+    if zero == false { return; };
+    if closed == false { return; };
+    let rs: *ReapStore = (*ctl).reap_store as *ReapStore;
+    let rs_box = unsafe { Box::from_raw(rs) };
+    let ctl_box = unsafe { Box::from_raw(ctl) };
 }
 
 // Take an idle pin whose snapshot epoch is still current (at or
@@ -959,9 +982,11 @@ fn session_open(h: &AccessHandle) -> SessionOutcome {
         out.status = 6;
         return out;
     };
+    (*ctl).refs = (*ctl).refs + 1;
     ctl_unlock(ctl);
     let take = session_pin_acquire(ctl);
     if take.rc != 0 {
+        ctl_release(ctl);
         out.status = 4;
         out.value = take.rc as i64;
         return out;
@@ -1069,10 +1094,12 @@ fn session_close(s: DbSession) {
         return;
     };
     let st: *SessionState = s.state as *SessionState;
+    let ctl: *AccessCtl = (*st).ctl as *AccessCtl;
     session_dispose_pin(st);
     let blk_ptr: ptr = (*st).blk;
     let blk_box = unsafe { Box::from_raw(blk_ptr as *QueryBlk) };
     let st_box = unsafe { Box::from_raw(st) };
+    ctl_release(ctl);
 }
 
 // Abandon a session whose executing goroutine is gone (the
@@ -1084,6 +1111,7 @@ fn session_abandon(s: DbSession) {
         return;
     };
     let st: *SessionState = s.state as *SessionState;
+    let ctl: *AccessCtl = (*st).ctl as *AccessCtl;
     let p: ptr = (*st).pin;
     if p != PTR_NULL() {
         let crc = sa_db_close_read_table(p);
@@ -1091,6 +1119,7 @@ fn session_abandon(s: DbSession) {
     let blk_ptr: ptr = (*st).blk;
     let blk_box = unsafe { Box::from_raw(blk_ptr as *QueryBlk) };
     let st_box = unsafe { Box::from_raw(st) };
+    ctl_release(ctl);
 }
 
 // ---- writer goroutine: single-writer group commit ----
@@ -1551,7 +1580,7 @@ fn access_start(root: ptr, root_len: u64, table: ptr, table_len: u64, opts: Acce
         inbox: inbox, dead: done_new(), never_done: done_new(),
         sem: sem, query_cap: opts.query_cap,
         batch_max: opts.batch_max, batch_window_ns: opts.batch_window_ns,
-        mutex: mutex, wg: wg, writer_task: 0, watch_task: 0, closed: 0,
+        mutex: mutex, wg: wg, writer_task: 0, watch_task: 0, closed: 0, refs: 1,
         batches: 0, commits: 0, deducts_ok: 0, deducts_rejected: 0,
         reap_store: rs_t as ptr,
         pool: pool,
@@ -1597,6 +1626,7 @@ fn access_close(h: AccessHandle) -> u64 {
     ctl_lock(ctl);
     if (*ctl).closed != 0 {
         ctl_unlock(ctl);
+        ctl_release(ctl);
         return 0;
     };
     (*ctl).closed = 1;
@@ -1661,8 +1691,10 @@ fn access_close(h: AccessHandle) -> u64 {
     (*ctl).pool_epochs.destroy();
     (*ctl).inbox.destroy();
     (*ctl).sem.destroy();
-    let rs_box = unsafe { Box::from_raw(rs) };
-    let ctl_box = unsafe { Box::from_raw(ctl) };
+    // The reap store and the block itself are freed by
+    // ctl_release when the last reference goes, not here:
+    // shares and sessions may still be alive past close.
+    ctl_release(ctl);
     return pending;
 }
 
