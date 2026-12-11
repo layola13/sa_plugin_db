@@ -431,3 +431,23 @@ Linux ReleaseSafe 原生库 SHA-256 `9cdac09eced6e907862b49a65f28d64ffc97381b059
 zig test -OReleaseSafe --dep sio -Mroot=src/pinned_wal.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'an existing ordinary change listener'
 zig build -j2 -Doptimize=ReleaseSafe check-pinned-wal check-cross-process-order-snapshots check-acknowledged-writers check-direct-order-receipts check-order-reconciliation --summary all
 ```
+
+### 受管添加订单的前置：生成与原生相同的事务，但不自行写盘
+
+准备函数只接收表标识、manifest/元数据/WAL 字节和分开绑定的整数，不打开文件。只认最多八个
+非空普通整数列、无索引/字典/blob 且容量足够的单表；不会把带唯一约束的表视作无约束表。
+对不超过 1 MiB 的已有日志，先用引擎的帧长度和 CRC 解码，再要求所有行事务是完整、连续的正常
+INSERT，位置、基准和结束 epoch 均相符；不执行恢复，也不会接在截断、更新、未知或未完成事务之后。
+新的单行记录和 begin/commit 复用原生序列化器；产物只是带输入摘要的提案，不是写入、授权或回执。
+
+真实空表先通过引擎提交 256 笔记录，再经正式的单行 WAL 事务提交第 257 笔 62401 / −495 分。
+相同事务号下，准备器产生的整段字节与实际已确认日志后缀逐字节一致；继续准备第 258 行时能看见
+先前完整的两个事务。另检查给无符号字段绑定负数及新建真实唯一索引后拒绝准备。具名单位 1/1，
+原生 ReleaseSafe 构建 13/13，库 SHA-256 `f238bbf5ec16bb182b7e44e15ca9fe46dc916667449b479fcdc0aa4a30431c31`。
+后续宿主必须逐对象授权、持锁重验这些摘要和待恢复状态、推进通知并同步文件与目录，才可报告提交。
+本节未发布托管 DML、测试物理掉电或迁移 SQLite。
+
+```sh
+zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'ordinary bound order plan'
+zig build -j2 -Doptimize=ReleaseSafe check-acknowledged-wal check-unique-order-ack check-direct-order-receipts check-sal-facade --summary all
+```

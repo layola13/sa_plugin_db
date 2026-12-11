@@ -8631,19 +8631,25 @@ fn walStageRecord(tx: *WriteTransaction, payload: []const u8) TableError!void {
 
 fn walStageRowOp(tx: *WriteTransaction, op: u8, row_index: u64, row_bytes: []const u8) TableError!void {
     if (!tx.wal_capture) return;
+    return walFrameRowOp(&tx.wal_ops, tx.allocator, op, row_index, row_bytes);
+}
+
+// Shared normal row serializer, also usable by a storage-free plan. Only the
+// native writer or a separately authorized broker may publish the bytes.
+fn walFrameRowOp(out: *std.array_list.Managed(u8), allocator: std.mem.Allocator, op: u8, row_index: u64, row_bytes: []const u8) TableError!void {
     var fixed: [1 + 1 + 8]u8 = undefined;
     fixed[0] = WAL_RECORD_ROW;
     fixed[1] = op;
     std.mem.writeInt(u64, fixed[2..10], row_index, .little);
     if (row_bytes.len == 0) {
-        try walStageRecord(tx, &fixed);
+        try walAppendFrameTo(out, &fixed);
         return;
     }
-    var payload = std.array_list.Managed(u8).init(tx.allocator);
+    var payload = std.array_list.Managed(u8).init(allocator);
     defer payload.deinit();
     try payload.appendSlice(&fixed);
     try payload.appendSlice(row_bytes);
-    try walStageRecord(tx, payload.items);
+    try walAppendFrameTo(out, payload.items);
 }
 
 fn walStageRowBatch(
@@ -30846,4 +30852,183 @@ test "legacy commit marker phases preserve staging and distinguish accepted reco
         try std.testing.expectEqual(expected, phase.failure(error.StorageUnavailable));
     }
     try std.testing.expectEqual(error.ConstraintViolation, LegacyPublication.preparation.failure(error.ConstraintViolation));
+}
+
+/// A proposal, not authority or an acknowledgement. A publishing caller must
+/// lock the real table, recheck manifest/metadata/whole WAL and its recovery
+/// state there, advance its change signal, then durably append before success.
+pub const BoundAppendPlan = struct {
+    frame: []u8,
+    manifest_sha: [32]u8,
+    meta_sha: [32]u8,
+    wal_sha: [32]u8,
+    disk_epoch: u64,
+    wal_len: u64,
+    before_rows: u64,
+    before_epoch: u64,
+};
+
+const BoundAppendFrontier = struct { rows: u64, epoch: u64 };
+
+fn plainAppendFrontier(a: std.mem.Allocator, v: TableMeta, wal: []const u8) !BoundAppendFrontier {
+    if (wal.len > 1024 * 1024) return error.BoundAppendUnsupported;
+    const parsed = try walParseValidPrefix(a, wal);
+    defer a.free(parsed.records);
+    // This is not the recovery/checkpoint path. Never extend a partial or
+    // ambiguous log, ignore an unsupported edit, or take a stale unit as new.
+    if (parsed.valid_bytes != wal.len) return error.BoundAppendUnsupported;
+    var tip = BoundAppendFrontier{ .rows = v.row_count, .epoch = v.epoch };
+    var started: ?u64 = null;
+    var staged: u64 = 0;
+    for (parsed.records) |r| {
+        const p = r.payload;
+        switch (r.tag) {
+            WAL_RECORD_TX_BEGIN => {
+                if (started != null or p.len != 17 or std.mem.readInt(u64, p[9..17], .little) != tip.epoch)
+                    return error.BoundAppendUnsupported;
+                started = std.mem.readInt(u64, p[1..9], .little);
+                staged = 0;
+            },
+            WAL_RECORD_ROW => {
+                if (started == null or p.len != 10 + v.row_bytes or p[1] != WAL_ROW_OP_INSERT or
+                    std.mem.readInt(u64, p[2..10], .little) != tip.rows or tip.rows >= v.max_rows)
+                    return error.BoundAppendUnsupported;
+                tip.rows += 1;
+                staged += 1;
+            },
+            WAL_RECORD_TX_COMMIT => {
+                const id = started orelse return error.BoundAppendUnsupported;
+                const next = std.math.add(u64, tip.epoch, 1) catch return error.CursorOverflow;
+                if (p.len != 17 or staged == 0 or std.mem.readInt(u64, p[1..9], .little) != id or
+                    std.mem.readInt(u64, p[9..17], .little) != next) return error.BoundAppendUnsupported;
+                tip.epoch = next;
+                started = null;
+            },
+            else => return error.BoundAppendUnsupported,
+        }
+    }
+    if (started != null) return error.BoundAppendUnsupported;
+    return tip;
+}
+
+/// No file opens, mutation or callback. Only bind ordinary non-null integer
+/// fields of an unindexed table; other constraints/types require native review.
+pub fn prepareBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, values: []const i64, txid: u64) !BoundAppendPlan {
+    if (!schema.isTableIdentifier(name) or name.len > 128 or manifest.len > 32 * 1024 or meta.len > 1024 * 1024)
+        return error.BoundAppendUnsupported;
+    const mh = try parseTableManifest(a, manifest);
+    defer mh.deinit();
+    const m = mh.value;
+    var canonical: [192]u8 = undefined;
+    const meta_leaf = std.fmt.bufPrint(&canonical, "{s}.meta.{d}", .{ name, m.epoch }) catch return error.BoundAppendUnsupported;
+    if (!std.mem.eql(u8, m.table_name, name) or !std.mem.eql(u8, m.meta_path, meta_leaf) or meta.len != m.meta_bytes or
+        !std.mem.eql(u8, m.meta_sha256, &hashHex(meta))) return error.VerifyFailed;
+    const md = try parseTableMeta(a, meta);
+    defer md.deinit();
+    const v = md.value;
+    if (!std.mem.eql(u8, v.table_name, name) or v.epoch != m.epoch or v.row_count > v.max_rows) return error.VerifyFailed;
+    if (v.locked) return error.Locked;
+    if (v.indexes.len != 0 or v.dicts.len != 0 or v.blobs.len != 0 or v.columns.len == 0 or
+        v.columns.len > 8 or v.columns.len != values.len or v.row_bytes == 0 or v.row_bytes > 64 or v.segments.len > 4096)
+        return error.BoundAppendUnsupported;
+    var sum: u64 = 0;
+    for (v.segments) |segment| {
+        if (segment.files.len != v.columns.len) return error.VerifyFailed;
+        sum = std.math.add(u64, sum, segment.rows) catch return error.VerifyFailed;
+    }
+    if (sum != v.row_count) return error.VerifyFailed;
+    var row: [64]u8 = undefined;
+    var used: usize = 0;
+    for (v.columns, values) |c, value| {
+        if (c.nullable or c.logical_type != 0 or c.logical_scale != 0 or c.stride == 0 or c.stride > row.len - used)
+            return error.BoundAppendUnsupported;
+        inline for (.{ u8, i8, u16, i16, u32, i32, u64, i64 }) |T| {
+            if (std.mem.eql(u8, c.ty, @typeName(T)) and c.stride == @sizeOf(T)) {
+                const bound = std.math.cast(T, value) orelse return error.BoundAppendUnsupported;
+                std.mem.writeInt(T, row[used..][0..@sizeOf(T)], bound, .little);
+                break;
+            }
+        } else return error.BoundAppendUnsupported;
+        used += c.stride;
+    }
+    if (used != v.row_bytes) return error.VerifyFailed;
+    const frontier = try plainAppendFrontier(a, v, wal);
+    if (frontier.rows >= v.max_rows) return error.CursorOverflow;
+    const next = std.math.add(u64, frontier.epoch, 1) catch return error.CursorOverflow;
+    var frame = std.array_list.Managed(u8).init(a);
+    errdefer frame.deinit();
+    try walFrameTxBegin(&frame, txid, frontier.epoch);
+    try walFrameRowOp(&frame, a, WAL_ROW_OP_INSERT, frontier.rows, row[0..used]);
+    try walFrameTxCommit(&frame, txid, next);
+    return .{ .frame = try frame.toOwnedSlice(), .manifest_sha = hashBytes(manifest), .meta_sha = hashBytes(meta), .wal_sha = hashBytes(wal), .disk_epoch = v.epoch, .wal_len = wal.len, .before_rows = frontier.rows, .before_epoch = frontier.epoch };
+}
+
+test "ordinary bound order plan exactly matches native WAL after an existing committed order batch" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    const name = "Orders_2026";
+    const leaf = "Orders_2026.sadb-schema";
+    const source = "#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n";
+    var initial = try prepareInitialTableImage(a, leaf, source);
+    defer initial.deinit();
+    var old = try sio.cwd().openDir(".", .{});
+    defer old.close();
+    var owned = std.testing.tmpDir(.{ .iterate = true });
+    defer owned.cleanup();
+    try (sio.Dir{ .inner = owned.dir }).setAsCwd();
+    defer old.setAsCwd() catch {};
+    _ = try initTableFromSchemaBytes(a, ".", leaf, source);
+    {
+        const tx = try beginWriteTransaction(a, ".", name);
+        defer destroyWriteTransaction(a, tx);
+        for (0..256) |i| {
+            var row: [16]u8 = undefined;
+            std.mem.writeInt(u64, row[0..8], i + 1, .little);
+            std.mem.writeInt(i64, row[8..16], @as(i64, @intCast(i)) * 3 - 600, .little);
+            _ = try writeTransactionInsertRawRow(tx, &row);
+        }
+        const ack = try commitWriteTransaction(a, tx);
+        try std.testing.expectEqual(@as(u64, 256), ack.row_count);
+    }
+    const base = try sio.cwd().readFileAlloc(a, "Orders_2026.wal", 1024 * 1024);
+    defer a.free(base);
+    {
+        const tx = try beginWriteTransaction(a, ".", name);
+        defer destroyWriteTransaction(a, tx);
+        // This is the engine's established one-row WAL mode (also used by
+        // one-operation wrappers), not a constructed or incomplete log.
+        tx.force_wal = true;
+        var row: [16]u8 = undefined;
+        std.mem.writeInt(u64, row[0..8], 62401, .little);
+        std.mem.writeInt(i64, row[8..16], -495, .little);
+        _ = try writeTransactionInsertRawRow(tx, &row);
+        const ack = try commitWriteTransaction(a, tx);
+        try std.testing.expectEqual(@as(u64, 257), ack.row_count);
+    }
+    const both = try sio.cwd().readFileAlloc(a, "Orders_2026.wal", 1024 * 1024);
+    defer a.free(both);
+    try std.testing.expect(std.mem.startsWith(u8, both, base));
+    const suffix = both[base.len..];
+    try std.testing.expect(suffix.len > 17);
+    const actual_id = std.mem.readInt(u64, suffix[5..13], .little);
+    const proposal = try prepareBoundAppend(a, name, initial.manifest, initial.meta, base, &.{ 62401, -495 }, actual_id);
+    defer a.free(proposal.frame);
+    try std.testing.expectEqual(@as(u64, 256), proposal.before_rows);
+    try std.testing.expectEqual(@as(u64, 1), proposal.before_epoch);
+    try std.testing.expectEqualSlices(u8, suffix, proposal.frame);
+    const next = try prepareBoundAppend(a, name, initial.manifest, initial.meta, both, &.{ 62402, 0 }, actual_id + 1);
+    defer a.free(next.frame);
+    try std.testing.expectEqual(@as(u64, 257), next.before_rows);
+    try std.testing.expectEqual(@as(u64, 2), next.before_epoch);
+    try std.testing.expectError(error.BoundAppendUnsupported, prepareBoundAppend(a, name, initial.manifest, initial.meta, both, &.{ -1, 495 }, 1));
+    // A real newly installed unique constraint is outside this preparer's
+    // contract: refuse instead of treating an indexed table as unconstrained.
+    _ = try createU64Index(a, ".", name, 0, true);
+    const indexed_manifest = try sio.cwd().readFileAlloc(a, "Orders_2026.manifest", 32768);
+    defer a.free(indexed_manifest);
+    const indexed_header = try parseTableManifest(a, indexed_manifest);
+    defer indexed_header.deinit();
+    const indexed_meta = try sio.cwd().readFileAlloc(a, indexed_header.value.meta_path, 1024 * 1024);
+    defer a.free(indexed_meta);
+    try std.testing.expectError(error.BoundAppendUnsupported, prepareBoundAppend(a, name, indexed_manifest, indexed_meta, "", &.{ 62403, 495 }, 1));
 }
