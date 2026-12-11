@@ -109,6 +109,7 @@ pub const TableError = error{
     SnapshotMissing,
     VerifyFailed,
     ConstraintViolation,
+    CommitUncertain,
 };
 
 pub const TableInfo = struct {
@@ -8709,7 +8710,24 @@ pub const TestSyncGate = struct {
 
 pub var test_sync_gate: ?*TestSyncGate = null;
 
-fn walAppendSync(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, bytes: []const u8) TableError!void {
+const WalAckContract = enum { existing_epoch, explicit_tx };
+const WalAppendPhase = enum { pre_write, write_attempted };
+
+/// A failed write may have transferred bytes, and a failed sync does not
+/// prove the complete commit frame is absent. This is outcome uncertainty,
+/// not a claim that a particular device performed or lost a write.
+fn classifyWalFailure(err: anyerror, contract: WalAckContract, phase: WalAppendPhase) TableError {
+    if (contract == .explicit_tx and phase == .write_attempted) return error.CommitUncertain;
+    return mapFileError(err);
+}
+
+test "ordinary commit result contract distinguishes unopened WAL from unconfirmed publication" {
+    try std.testing.expectEqual(error.NotFound, classifyWalFailure(error.FileNotFound, .explicit_tx, .pre_write));
+    try std.testing.expectEqual(error.CommitUncertain, classifyWalFailure(error.InputOutput, .explicit_tx, .write_attempted));
+    try std.testing.expectEqual(mapFileError(error.InputOutput), classifyWalFailure(error.InputOutput, .existing_epoch, .write_attempted));
+}
+
+fn walAppendSync(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, bytes: []const u8, contract: WalAckContract) TableError!void {
     if (bytes.len == 0) return;
     const path = try walFilePath(allocator, root_dir, table_name);
     defer allocator.free(path);
@@ -8727,16 +8745,16 @@ fn walAppendSync(allocator: std.mem.Allocator, root_dir: []const u8, table_name:
     const need_dir_sync = !file_existed and !walWasDirSynced(path);
     if (need_dir_sync) try ensureParentDir(path);
 
-    var file = sio.cwd().createFile(path, .{ .truncate = false }) catch |err| return mapFileError(err);
+    var file = sio.cwd().createFile(path, .{ .truncate = false }) catch |err| return classifyWalFailure(err, contract, .pre_write);
     defer file.close();
-    { const st = file.stat() catch |err| return mapFileError(err); file.seekTo(st.size) catch |err| return mapFileError(err); }
+    { const st = file.stat() catch |err| return classifyWalFailure(err, contract, .pre_write); file.seekTo(st.size) catch |err| return classifyWalFailure(err, contract, .pre_write); }
     if (test_sync_gate) |gate| gate.wait();
-    file.writeAll(bytes) catch |err| return mapFileError(err);
+    file.writeAll(bytes) catch |err| return classifyWalFailure(err, contract, .write_attempted);
     if (!skipDurabilitySync()) {
         if (builtin.os.tag == .linux) {
-            std.posix.fdatasync(file.inner.handle) catch |err| return mapFileError(err);
+            std.posix.fdatasync(file.inner.handle) catch |err| return classifyWalFailure(err, contract, .write_attempted);
         } else {
-            file.sync() catch |err| return mapFileError(err);
+            file.sync() catch |err| return classifyWalFailure(err, contract, .write_attempted);
         }
     }
     if (need_dir_sync and !skipDurabilitySync()) {
@@ -9568,7 +9586,7 @@ pub fn appendWalBytesSynced(
     // One bump per batch, before the append, under the leader's
     // write lock (task 180).
     noteCommitEpochBeforePublish(allocator, root_dir, table_name);
-    try walAppendSync(allocator, root_dir, table_name, bytes);
+    try walAppendSync(allocator, root_dir, table_name, bytes, .existing_epoch);
 }
 
 /// Record one committed unit in the checkpoint-threshold
@@ -9597,7 +9615,7 @@ pub fn appendEpochCommitWal(
 
     const pre_len = walFileSize(allocator, root_dir, table_name);
     noteCommitEpochBeforePublish(allocator, root_dir, table_name);
-    try walAppendSync(allocator, root_dir, table_name, frame);
+    try walAppendSync(allocator, root_dir, table_name, frame, .existing_epoch);
     walCheckpointStateOnCommit(allocator, root_dir, table_name);
     epochTipCacheNoteAppend(root_dir, table_name, base_epoch, base_meta_hash, pre_len, pre_len + frame.len, files, meta_json);
 }
@@ -10659,7 +10677,7 @@ fn commitWriteTransactionWal(allocator: std.mem.Allocator, tx: *WriteTransaction
     // The single durability barrier for this commit: everything needed to
     // replay the transaction is on stable storage before we ack.
     noteCommitEpochBeforePublish(allocator, tx.root_dir, tx.table_name);
-    try walAppendSync(allocator, tx.root_dir, tx.table_name, frame.items);
+    try walAppendSync(allocator, tx.root_dir, tx.table_name, frame.items, .explicit_tx);
     walCheckpointStateOnCommit(allocator, tx.root_dir, tx.table_name);
 
     // Mirror the legacy commit tail so a second commit is a no-op.

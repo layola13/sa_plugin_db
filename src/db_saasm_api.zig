@@ -369,6 +369,7 @@ fn tableStatus(err: table.TableError) u32 {
         error.CursorOverflow => SA_DB_ERR_CURSOR_OVERFLOW,
         error.VerifyFailed => SA_DB_ERR_VERIFY_FAILED,
         error.ConstraintViolation => SA_DB_ERR_CONSTRAINT,
+        error.CommitUncertain => SA_DB_ERR_COMMIT_UNCERTAIN,
     };
 }
 
@@ -2281,6 +2282,7 @@ fn explicitCommitReceipt(slot: *SaDbTableInfo, info: table.TableInfo, confirmed:
 }
 
 test "explicit commit receipt distinguishes a confirmed outcome from an unknown one" {
+    try std.testing.expectEqual(SA_DB_ERR_COMMIT_UNCERTAIN, tableStatus(error.CommitUncertain));
     const info = table.TableInfo{ .row_count = 3, .segment_count = 1, .epoch = 4, .locked = false };
     var slot: SaDbTableInfo = undefined;
     try std.testing.expectEqual(SA_DB_OK, explicitCommitReceipt(&slot, info, true));

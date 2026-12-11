@@ -184,3 +184,16 @@ sa db row Orders_2026 0 --checkpointed \
 ```sh
 python3 verification/check_published_row_cli.py "$SCOPED_SA" "$TEST_PLUGIN_HOME" "$TEST_PLUGIN_HOME/installed/db/current/libdb.so" "$OWNED_WORK_DISK"
 ```
+
+### P0-B：开始写事务 WAL 以后，I/O 失败不再被误作确定拒绝
+
+打开 WAL、取长度和寻址等尚未开始写入的失败不因此变成“已提交”。但事务帧的
+write 已经尝试，或者写完后 fdatasync/file sync 无法确认，均有可能已有完整或部分字节：
+现在沿引擎、FFI、命令映射返回 `COMMIT_UNCERTAIN`（10），而不是依靠通用文件错误猜成
+格式错误/回滚。原显式事务句柄已消费，回执保持全零；按业务编号重新核对。成功路径仍执行原同步，
+不跳过完整帧、索引约束或目录确认。现有其他 epoch-group/background 写入路径没有拿到同样结论；
+legacy 发布的中途 I/O 结果等仍需分别界定。
+
+具名纯状态检查和真实 13/13 ReleaseSafe 构建/常规 WAL、独立作者、唯一约束与业务对账通过；
+底层 Linux 产物 SHA-256 `941dcd0c8af4fca4887b3e0d1ec2aa144a178a4ab3d3de04f2c25129e451d1a3`。
+两项纯检查验证阶段分类和 ABI 10 的表示，未注入 I/O 故障、未宣称设备真返回错误或经历断电。
