@@ -10780,17 +10780,20 @@ fn commitWriteTransactionWal(allocator: std.mem.Allocator, tx: *WriteTransaction
 
     // The single durability barrier for this commit: everything needed to
     // replay the transaction is on stable storage before we ack.
-    noteCommitEpochBeforePublish(allocator, tx.root_dir, tx.table_name);
     if (comptime builtin.os.tag == .linux) {
         // A pathname captured at begin is not the object that owns the lock.
         // Open/append the canonical WAL and sync its creation in that directory.
         const dir = tx.write_lock.receipt_dir orelse return error.StorageUnavailable;
+        try @import("pinned_wal.zig").advanceEpoch(sio.io(), dir.fd(), tx.table_name);
         if (test_sync_gate) |gate| gate.wait();
         @import("pinned_wal.zig").append(dir.fd(), tx.table_name, frame.items) catch |err| return switch (err) {
             error.StorageUnavailable => error.StorageUnavailable,
             error.CommitUncertain => error.CommitUncertain,
         };
-    } else try walAppendSync(allocator, tx.root_dir, tx.table_name, frame.items, .explicit_tx);
+    } else {
+        noteCommitEpochBeforePublish(allocator, tx.root_dir, tx.table_name);
+        try walAppendSync(allocator, tx.root_dir, tx.table_name, frame.items, .explicit_tx);
+    }
     walCheckpointStateOnCommit(allocator, tx.root_dir, tx.table_name);
 
     // Mirror the legacy commit tail so a second commit is a no-op.
@@ -10860,7 +10863,14 @@ fn commitWriteTransactionLegacy(allocator: std.mem.Allocator, tx: *WriteTransact
     try flushPendingDictWrites(allocator, tx);
     // Cross-process epoch signal (task 180): bump before the
     // manifest publish below, under the tx's write lock.
-    noteCommitEpochBeforePublish(allocator, tx.root_dir, tx.table_name);
+    if (track and tx.write_lock.requiresDirectoryReceipt()) {
+        const dir = tx.write_lock.receipt_dir orelse return error.StorageUnavailable;
+        try @import("pinned_wal.zig").advanceEpoch(sio.io(), dir.fd(), tx.table_name);
+    } else {
+        // An internal checkpoint can already have a lock held outside this tx.
+        // Do not pretend it supplied an object; keep that distinct legacy path.
+        noteCommitEpochBeforePublish(allocator, tx.root_dir, tx.table_name);
+    }
     if (unsafe_no_sync) {
         try writeCompatMeta(allocator, tx.root_dir, tx.table_name, tx.meta);
         unsafeInitCacheRefreshFromMeta(allocator, tx.root_dir, tx.table_name, tx.meta);

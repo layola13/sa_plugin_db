@@ -41,9 +41,9 @@ fn regular(fd: i32) error{Unavailable}!Identity {
 }
 
 const Target = struct { fd: i32, created: bool, id: Identity };
-const Kind = enum { wal, writer_lock };
+const Kind = enum { wal, writer_lock, epoch_signal };
 fn openFlags(kind: Kind, creating: bool) linux.O {
-    return .{ .ACCMODE = if (kind == .wal) .WRONLY else .RDWR, .APPEND = kind == .wal, .CREAT = creating, .EXCL = creating, .NOFOLLOW = creating, .CLOEXEC = true, .NOCTTY = true, .NONBLOCK = !creating or kind == .writer_lock };
+    return .{ .ACCMODE = if (kind == .writer_lock) .RDWR else .WRONLY, .APPEND = kind == .wal, .CREAT = creating, .EXCL = creating, .NOFOLLOW = creating, .CLOEXEC = true, .NOCTTY = true, .NONBLOCK = !creating or kind == .writer_lock };
 }
 fn acquire(dir: i32, path: [*:0]const u8, kind: Kind) error{StorageUnavailable}!Target {
     // No existing device or named pipe is opened for writing in order to
@@ -126,6 +126,38 @@ pub fn lock(io: std.Io, dir: i32, table_name: []const u8, wait: Wait) error{ Sto
     // still belongs to this same open object after waiting, not just before.
     if (!stillNamed(dir, leaf.ptr, target.id)) return error.StorageUnavailable;
     return file;
+}
+
+/// Advance the cache invalidation mtime in THIS writer-lock directory before
+/// publication. If the namespace or timestamp cannot be confirmed, the caller
+/// must not start publishing: an unchanged signal must never imply fresh data.
+pub fn advanceEpoch(io: std.Io, dir: i32, table_name: []const u8) error{StorageUnavailable}!void {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
+    var buf: [256]u8 = undefined;
+    const leaf = std.fmt.bufPrintSentinel(&buf, "{s}.epoch", .{table_name}, 0) catch return error.StorageUnavailable;
+    const target = try acquire(dir, leaf.ptr, .epoch_signal);
+    const file: std.Io.File = .{ .handle = target.fd, .flags = .{ .nonblocking = !target.created } };
+    defer file.close(io);
+    const before = file.stat(io) catch return error.StorageUnavailable;
+    if (before.size != 0) return error.StorageUnavailable;
+    const successor = std.math.add(i96, before.mtime.nanoseconds, 1) catch return error.StorageUnavailable;
+    const next = @max(successor, std.Io.Clock.real.now(io).nanoseconds);
+    file.setTimestamps(io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = next } } }) catch return error.StorageUnavailable;
+    // mtime is the data contract here; fsync the metadata, not just file bytes.
+    try epochSync(target.fd);
+    if (target.created) try epochSync(dir);
+    const after = file.stat(io) catch return error.StorageUnavailable;
+    if (after.size != 0 or after.mtime.nanoseconds <= before.mtime.nanoseconds or !stillNamed(dir, leaf.ptr, target.id))
+        return error.StorageUnavailable;
+}
+
+fn epochSync(fd: i32) error{StorageUnavailable}!void {
+    while (true) switch (linux.errno(linux.fsync(fd))) {
+        .SUCCESS => return,
+        .INTR => continue,
+        else => return error.StorageUnavailable,
+    };
 }
 
 pub fn append(dir: i32, table_name: []const u8, bytes: []const u8) Error!void {
@@ -212,4 +244,23 @@ test "normal writer elections share the held lock and independent tables do not 
         next.unlock(io);
         next.close(io);
     }
+}
+
+test "an existing ordinary change listener sees a later epoch in the archived directory" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(io, "orders", .default_dir);
+    var object = try tmp.dir.openDir(io, "orders", .{ .iterate = true });
+    defer object.close(io);
+    try advanceEpoch(io, object.handle, "Orders_2026");
+    const watcher = try object.openFile(io, "Orders_2026.epoch", .{});
+    defer watcher.close(io);
+    const first = try watcher.stat(io);
+    try tmp.dir.rename("orders", tmp.dir, "archive", io);
+    try advanceEpoch(io, object.handle, "Orders_2026");
+    const second = try watcher.stat(io);
+    try std.testing.expect(second.mtime.nanoseconds > first.mtime.nanoseconds);
+    try std.testing.expectEqual(@as(u64, 0), second.size);
 }

@@ -409,3 +409,25 @@ WAL 中的记录，本接口没有错报可见或改动它。12 个既有逐行 
 zig test src/read_select.zig -OReleaseSafe
 python3 verification/check_bound_select_cli.py "$SCOPED_SA" "$TEST_PLUGIN_HOME" "$TEST_PLUGIN_HOME/installed/db/current/libdb.so" "$OWNED_WORK_DISK"
 ```
+
+### P0：显式事务把跨进程通知与 WAL 绑定在同一目录
+
+跨进程只读缓存把 `TABLE.epoch` 的修改时间当变更提示，不是数据库的事务 epoch 或成功回执。
+Linux 持锁的显式持久 WAL 提交现在在写 WAL 前，从该锁已绑定的目录打开真正的通知对象；
+小事务在它自己持同一目录锁时也走此路径。保持空文件，在同一个已识别的普通单链接 inode 上把
+时间推进，fsync 元数据（新建还要确认父目录），重读时间并核对仍是同名对象，才继续发布。
+不能确认证明时返回存储不可用，不回退 cwd、不删除对象，也不把未呈递的新业务事务记为已确认。
+没有改内部由调用方持锁的 checkpoint、通用 qmod/epoch 发布或其余按路径写的文件；
+尚非完整的任意项目写授权。未引入对物理断电或所有故障时序的结论。
+
+Linux ReleaseSafe 原生库 SHA-256 `9cdac09eced6e907862b49a65f28d64ffc97381b059b189ee3afed36f3802f6f`。
+具名单位用例 1/1：目录改名之前已持有通知文件的正常观察者，看到了同一对象的 mtime 继续向前。
+实际 C ABI 也在持写事务期间把自有私有目录归档：首次提交后新通知和 9,786 字节 WAL 都在原目录对象，
+第二独立进程向相同 WAL 追加至 19,572 字节；通知文件 inode 相同而修改时间向前。第三读者核对了
+512 条 ID / 金额、epoch 3，旧路径没有重新出现。相关构建 15/15，包括干净重开的多进程快照、回执、
+订单核对与既有小事务流程。这不是异常输入或故障注入测试，不申报性能。
+
+```sh
+zig test -OReleaseSafe --dep sio -Mroot=src/pinned_wal.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'an existing ordinary change listener'
+zig build -j2 -Doptimize=ReleaseSafe check-pinned-wal check-cross-process-order-snapshots check-acknowledged-writers check-direct-order-receipts check-order-reconciliation --summary all
+```

@@ -34,19 +34,30 @@ with tempfile.TemporaryDirectory(dir=a.work.resolve(),prefix="work-archive-") as
         assert put(tx,*span(struct.pack("<Qq",key,key*10-900)),o(info))==0
     # The test owns both names. No substituted directory, links or other
     # principal: this is the ordinary rename of the already-open project.
+    previous_signal=root/"Orders_2026.epoch"
+    initial_signal=previous_signal.stat() if previous_signal.exists() else None
     root.rename(archive)
     assert api("tx_commit",h,C.POINTER(Info))(tx,o(info))==0
     assert (info.rows,info.epoch)==(256,epoch+1)
     wal=archive/"Orders_2026.wal";first=wal.read_bytes()
     assert first and not root.exists()
+    signal=archive/"Orders_2026.epoch"; first_signal=signal.stat()
+    assert first_signal.st_size==0
+    if initial_signal:
+        assert (first_signal.st_dev,first_signal.st_ino)==(initial_signal.st_dev,initial_signal.st_ino)
+        assert first_signal.st_mtime_ns>initial_signal.st_mtime_ns
     # A new process opens the *existing same* WAL by the new directory name.
     second=existing("new",archive)
     assert (second["receipt"][0],second["receipt"][2])==(512,epoch+2)
+    second_signal=signal.stat()
+    assert second_signal.st_size==0 and second_signal.st_mtime_ns>first_signal.st_mtime_ns
+    assert (second_signal.st_dev,second_signal.st_ino)==(first_signal.st_dev,first_signal.st_ino)
     combined=wal.read_bytes()
     assert len(combined)>len(first) and combined.startswith(first)
     check=existing("read",archive,512)
     assert check=={"rows":512,"epoch":epoch+2} and not root.exists()
     print(json.dumps({"new_wal_bytes":len(first),"appended_wal_bytes":len(combined),
-                      "earlier_prefix_unchanged":True,"original_directory_recreated":False,
+                      "earlier_prefix_unchanged":True,"held_directory_signal_present_after_first_commit":True,"later_mtime_on_same_inode":True,
+                      "initial_signal_existed":initial_signal is not None,"original_directory_recreated":False,
                       "fresh_reader":check,"libdb_sha256":hashlib.sha256(so.read_bytes()).hexdigest(),
                       "physical_power_loss_test":False},sort_keys=True))
