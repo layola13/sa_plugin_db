@@ -196,9 +196,26 @@ fn selectColumn(ctx: *const plugin.Context, a: std.mem.Allocator, m: Metadata, s
     return bytes;
 }
 
+const prepared = @import("prepared_select.zig");
+
+/// Ephemeral adapter: callers may keep the owned statement, never this
+/// adapter or its capability context beyond the current host invocation.
+pub const StatementReader = struct {
+    ctx: *const plugin.Context,
+    table_name: []const u8,
+    current: bool,
+
+    pub fn load(reader: *const StatementReader, a: std.mem.Allocator, plan: sql.Plan, binding: sql.Binding) !prepared.Snapshot {
+        return if (reader.current)
+            selectCurrent(reader.ctx, a, reader.table_name, plan, binding)
+        else
+            select(reader.ctx, a, reader.table_name, plan, binding);
+    }
+};
+
 /// Execute solely against a single verified manifest generation. No WAL opens,
 /// implicit checkpoint, SQL strings as paths, or partial output on later denial.
-pub fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []const u8, plan: sql.Plan, binding: sql.Binding) ![]u8 {
+fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []const u8, plan: sql.Plan, binding: sql.Binding) !prepared.Snapshot {
     if (!std.ascii.eqlIgnoreCase(plan.from, table_name)) return error.UnsupportedSelect;
     const document = try details(ctx, a, table_name);
     defer document.deinit();
@@ -208,7 +225,7 @@ pub fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []co
 /// Present state at a successful shared-lock capture during this invocation.
 /// Immutable checkpoint bytes read afterwards must verify against this exact
 /// generation; missing grants/older hosts/busy or mixed logs cannot yield a miss.
-pub fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const u8,plan:sql.Plan,binding:sql.Binding)![]u8 {
+fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const u8,plan:sql.Plan,binding:sql.Binding)!prepared.Snapshot {
     if(!schema.isTableIdentifier(name) or !std.ascii.eqlIgnoreCase(plan.from,name))return error.UnsupportedSelect;
     const leaf=try std.fmt.allocPrint(a,"{s}.manifest",.{name});defer a.free(leaf);
     const bytes=try plugin.projectLeafBytes(ctx,a,leaf);defer a.free(bytes);
@@ -239,7 +256,7 @@ pub fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const 
     return selectView(ctx,a,m,plan,binding,view);
 }
 
-fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.Plan,binding:sql.Binding,current:?@import("table.zig").PlainView)![]u8 {
+fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.Plan,binding:sql.Binding,current:?@import("table.zig").PlainView)!prepared.Snapshot {
     if (m.columns.len == 0 or m.columns.len > 64 or m.row_count > 1024 * 1024 or m.segments.len > 4096) return error.SelectLimit;
     const pred = try resolveColumn(m, plan.predicate);
     var project: [sql.max_columns]usize = undefined;
@@ -249,19 +266,11 @@ fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.
         project[n] = try resolveColumn(m,name);
         needed[project[n]] = true;
     }
-    var out: std.Io.Writer.Allocating = .init(a);
-    defer out.deinit();
-    const w = &out.writer;
-    if(current)|v| try w.print("{{\"view\":\"current-locked\",\"wal_tip\":\"read\",\"epoch\":{d},\"columns\":[", .{v.tip_epoch})
-    else try w.print("{{\"view\":\"checkpointed-manifest\",\"wal_tip\":\"not-read\",\"epoch\":{d},\"columns\":[", .{m.epoch});
-    for (project[0..plan.len],0..) |index,n| {
-        if (n != 0) try w.writeByte(',');
-        // Exact case-insensitive match to an ASCII identifier, not untrusted
-        // free-form metadata copied into JSON.
-        try w.print("\"{s}\"", .{m.columns[index].name});
-    }
-    try w.writeAll("],\"rows\":[");
-    var rows: usize = 0;
+    var out: prepared.Snapshot = .{ .allocator = a, .current = current != null,
+        .epoch = if (current) |v| v.tip_epoch else m.epoch };
+    errdefer out.deinit();
+    for (project[0..plan.len]) |index| try out.addColumn(m.columns[index].name);
+    var cell_values: [sql.max_columns]i64 = undefined;
     var total_bytes: u64 = 0;
     for (m.segments) |seg| {
         if (seg.files.len != m.columns.len) return error.VerifyFailed;
@@ -276,18 +285,12 @@ fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.
         for (0..@intCast(seg.rows)) |r| {
             const c = m.columns[pred];
             if (try sql.cell(data[pred].?,r,c.stride,c.ty[0]=='i') != value) continue;
-            if (rows >= 4096) return error.SelectLimit;
-            if (rows != 0) try w.writeByte(',');
-            try w.writeByte('[');
             for (project[0..plan.len],0..) |index,n| {
                 const col = m.columns[index];
                 const number = try sql.cell(data[index].?,r,col.stride,col.ty[0]=='i');
-                const bounded = std.math.cast(i64,number) orelse return error.SelectLimit;
-                if (n != 0) try w.writeByte(',');
-                try w.print("{d}", .{bounded});
+                cell_values[n] = std.math.cast(i64,number) orelse return error.SelectLimit;
             }
-            try w.writeByte(']');
-            rows += 1;
+            try out.appendRow(cell_values[0..plan.len]);
         }
     }
     if(current)|v|{
@@ -297,21 +300,15 @@ fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.
         if(binding==.integer) for(v.rows)|row|{
             const c=m.columns[pred];
             if(try sql.cell(row[offsets[pred]..],0,c.stride,c.ty[0]=='i')!=binding.integer)continue;
-            if(rows>=4096)return error.SelectLimit;
-            if(rows!=0)try w.writeByte(',');
-            try w.writeByte('[');
             for(project[0..plan.len],0..)|index,n|{
                 const col=m.columns[index];
                 const value=try sql.cell(row[offsets[index]..],0,col.stride,col.ty[0]=='i');
-                const bounded=std.math.cast(i64,value) orelse return error.SelectLimit;
-                if(n!=0)try w.writeByte(',');
-                try w.print("{d}",.{bounded});
+                cell_values[n] = std.math.cast(i64,value) orelse return error.SelectLimit;
             }
-            try w.writeByte(']');rows+=1;
+            try out.appendRow(cell_values[0..plan.len]);
         };
     }
-    try w.writeAll("]}\n");
-    return a.dupe(u8,out.written());
+    return out;
 }
 
 /// Fetch only canonical source objects to prepare a single managed append.

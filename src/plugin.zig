@@ -926,7 +926,8 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
         if (!current and !std.mem.eql(u8, argv[4], "--checkpointed")) return error.UnexpectedArgument;
         const query = @import("read_select.zig");
         const name = try cliTableIdentifier(argv[3]);
-        const plan = try query.prepare(argv[5]);
+        var statement = try @import("prepared_select.zig").Statement.init(allocator, argv[5]);
+        defer statement.deinit();
         const prefix = "--bind-i64=";
         const binding: query.Binding = if (std.mem.eql(u8, argv[6], "--bind-null"))
             .sql_null
@@ -937,7 +938,9 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
             if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read=")) return error.UnexpectedArgument;
         }
         const view=@import("published_status.zig");
-        const result = if(current) try view.selectCurrent(ctx,allocator,name,plan,binding) else try view.select(ctx, allocator, name, plan, binding);
+        try statement.bind(1, binding);
+        const reader: view.StatementReader = .{ .ctx = ctx, .table_name = name, .current = current };
+        const result = try statement.json(&reader);
         defer allocator.free(result);
         try stdout.writeAll(result);
         return 0;

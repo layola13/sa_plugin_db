@@ -548,3 +548,12 @@ nm -D --defined-only "$NODE_TREE/zig-out/lib/libnode.so" | grep -c ' sa_node_plu
 python3 verification/check_shipped_statement_abi.py "$NODE_TREE/zig-out/lib/libnode.so" "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$PRIVATE_WORK"
 ```
 [精确产物、实际符号和三行结果](../verification/evidence/shipped-statement-abi.json)。下一条产品门槛要验证 session 拥有的语句、绑定持有期和 ROW→DONE 的差异，尤其不能跨调用留住临时的宿主 Context 或授权 FD，也不能悄悄把旧 SQLite 加载作为 fallback。
+
+**受管 SELECT 自有 statement（产品内部，不是假装 Node 已经换库）**：两种既有 `sa db select` 现在都使用同一条“准备 → 单独绑定 → ROW → DONE → 释放”的路径。语句复制 SQL；列名与结果整数也归本次语句所有，宿主权限对象、目录 FD、解析器 scratch、磁盘页的引用均不留在语句里。第一次取行前必须完成旧有的整批对象授权和校验；即使参数为 NULL 也不能跳过。reset 只释放当前结果，保留绑定；clear 影响下一次执行，不改变正在迭代的行。只对此只读 SELECT，DONE 后再 step 会重新经过授权取得新的视图；授权拒绝后无旧行可取，不自动重试。同一行为在真实 Node 参考中得到两行普通查询的实测，**不适用于自动重发写事务**。
+
+具名 Zig 用例覆盖调用者复用 SQL 内存、两行/空行、clear 在两行之间、reset 保留绑定、重取/权限撤回且结果不可见。原 CLI 未新增命令，14 项完整 checkpointed 查询全部通过，当前视图的 8 项缺权拒绝、持有快照/新 WAL、完整 68 行原子批次和真实 Node 订单对照仍通过。正常安装库 SHA-256 `56addd28d9cb61b64fc6e860ade77a7c120c0302b3e0057874a7908735f362c5`；Linux ReleaseSafe 构建与 ABI/常规核对 11/11，309 个原有 db.sai 声明与导出相等。扩展后的 Node 参考先后释放 16 份返回缓冲。这里的跨 step 生命周期仅支持既有单整数参数只读子集、在同一获准调用内；尚未给 Node 暴露跨调用数据库会话，不等于实现了五种自有持久表字段类型、事务回滚或去除 SQLite。
+```sh
+zig test src/prepared_select.zig -OReleaseSafe --test-filter 'owned SELECT reauthorizes'
+zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-table-identifiers check-order-reconciliation --summary all
+```
+[本阶段实装证据](../verification/evidence/owned-select-statement.json)。

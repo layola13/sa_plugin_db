@@ -124,6 +124,16 @@ def node_reference(node,where):
             node.ok("reset",s);assert node.all(s)==[records[0]]
             node.ok("reset",s);node.ok("clear_bindings",s);assert node.all(s)==[]
             node.ok("reset",s);node.ok("bind_int",s,1,62404);assert node.all(s)==[]
+        with node.statement(db,"SELECT ID FROM Orders_2026 WHERE CENTS=?1 ORDER BY ID") as s:
+            node.ok("bind_int",s,1,-495)
+            assert node.step(s)==("row",{"ID":ids[0]})
+            node.ok("clear_bindings",s)
+            assert node.step(s)==("row",{"ID":ids[1]})
+            node.done(s);node.done(s) # automatic fresh execution, now with NULL
+            assert node.rc("bind_int",s,1,-495)!=0 # explicit reset before rebinding
+            node.ok("reset",s);node.ok("bind_int",s,1,-495)
+            assert node.all(s)==[{"ID":ids[0]},{"ID":ids[1]}]
+            assert node.step(s)==("row",{"ID":ids[0]}) # read-only restart after DONE
         with node.statement(db,"SELECT ?1 AS label, ?2 AS cents, ?3 AS ratio, ?4 AS sample, ?5 AS absent") as s:
             label="普通订单".encode();blob=b"order-v1"
             node.ok("bind_text",s,1,label,len(label));node.ok("bind_int",s,2,-495)
@@ -186,6 +196,6 @@ def main():
         "owned_json_buffers_released":compiled.freed,"scoped_db_sha256":sha(home/"installed/db/current/libdb.so"),
         "scoped_host_sha256":sha(host),"matching_complete_order_rows":managed,
         "node_rollback_missing_id":62404,"node_prepared_reset_preserves":True,"node_clear_preserves_statement_sets_NULL":True,
-        "node_reopened":True,"managed_comparison":"unique typed batch + single and current point reads; no statement ABI adapter",
+        "node_reopened":True,"node_clear_mid_cursor_retains_current_rows":True,"node_readonly_step_after_DONE_reexecutes":True,"managed_comparison":"unique typed batch + single and current point reads; no statement ABI adapter",
         "shipped_default_changed":False},sort_keys=True,ensure_ascii=False))
 if __name__=="__main__":main()

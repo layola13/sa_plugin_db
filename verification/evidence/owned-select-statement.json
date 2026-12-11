@@ -1,0 +1,148 @@
+{
+  "atomic_batch": {
+    "actual_io_fault": false,
+    "confirmed_batch_rows": [
+      2,
+      2,
+      64
+    ],
+    "confirmed_epochs": [
+      2,
+      3,
+      4
+    ],
+    "cross_table": false,
+    "final_complete_rows": 68,
+    "final_epoch": 4,
+    "hardware_power_loss_test": false,
+    "held_rows_epoch": [
+      0,
+      1
+    ],
+    "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "installed_sha256": "56addd28d9cb61b64fc6e860ade77a7c120c0302b3e0057874a7908735f362c5",
+    "losing_only_row_absent": true,
+    "missing_index_or_key_leaf_unchanged": 2,
+    "overlapping_batches_confirmed": 1,
+    "previous_host_refused": true,
+    "reference": "WAL/FULL, one explicit transaction per submission",
+    "single_64row_wal_bytes": 2490,
+    "single_two_row_wal_bytes": 134,
+    "sqlite_oracle": "3.53.1",
+    "timing_claim": false,
+    "whole_batch_refusals": [
+      "duplicate within proposal",
+      "already committed pending WAL",
+      "checkpointed key",
+      "last binding out of unsigned range"
+    ]
+  },
+  "base_and_current": {
+    "concurrent_attempts": 2,
+    "concurrent_confirmed": 1,
+    "concurrent_definite_nonpublication": 1,
+    "current_missing_read_grants_unchanged": 8,
+    "current_mixed_checkpoint_wal_rows_verified": 2,
+    "current_refused_held_writer": true,
+    "existing_unique_index_refused": true,
+    "first_wal_bytes": 96,
+    "fresh_complete_rows": 4,
+    "held_native_snapshot_rows_epoch": [
+      0,
+      0
+    ],
+    "held_writer_definite_refusal": true,
+    "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "installed_sha256": "56addd28d9cb61b64fc6e860ade77a7c120c0302b3e0057874a7908735f362c5",
+    "managed_unique_reconciliation": false,
+    "missing_individual_grants_unchanged": 12,
+    "new_checkpoint_base_accepted": true,
+    "normal_sequential_commits_before_checkpoint": 2,
+    "physical_power_loss_test": false,
+    "precheckpoint_current_read_signed_orders": 2,
+    "precheckpoint_select_was_explicitly_not_current": true,
+    "previous_host_refused": false,
+    "previous_view_host_refused": false,
+    "retried_orders": 0,
+    "same_wal_and_signal_inodes": true,
+    "second_wal_bytes": 192,
+    "sqlite_oracle": "3.53.1"
+  },
+  "checkpointed": {
+    "cases": [
+      "empty authorized view",
+      "duplicate values, two projections",
+      "highest signed integer",
+      "lowest signed integer",
+      "NULL equality is no match",
+      "no matching amount",
+      "case insensitive physical names, only id granted",
+      "projection duplicates preserved",
+      "required amount object not granted in last segment",
+      "NULL binding does not grant access",
+      "referenced ordinary column not in schema",
+      "different ordinary logical table not this authority",
+      "unsupported count is diagnosed",
+      "pending WAL not read or mutated"
+    ],
+    "count": 14,
+    "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "installed_sha256": "56addd28d9cb61b64fc6e860ade77a7c120c0302b3e0057874a7908735f362c5",
+    "latest_wal_view": false,
+    "sqlite_oracle": "3.53.1",
+    "workflows_migrated": 0
+  },
+  "external_session_abi": false,
+  "node_and_managed": {
+    "managed_comparison": "unique typed batch + single and current point reads; no statement ABI adapter",
+    "matching_complete_order_rows": [
+      {
+        "CENTS": -495,
+        "ID": 62401
+      },
+      {
+        "CENTS": -495,
+        "ID": 62402
+      },
+      {
+        "CENTS": 725,
+        "ID": 62403
+      }
+    ],
+    "node_clear_mid_cursor_retains_current_rows": true,
+    "node_clear_preserves_statement_sets_NULL": true,
+    "node_prepared_reset_preserves": true,
+    "node_readonly_step_after_DONE_reexecutes": true,
+    "node_reopened": true,
+    "node_rollback_missing_id": 62404,
+    "node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+    "node_sqlite_exports_executed": [
+      "bind_blob",
+      "bind_double",
+      "bind_int",
+      "bind_null",
+      "bind_text",
+      "changes",
+      "clear_bindings",
+      "close",
+      "exec",
+      "finalize",
+      "last_insert_rowid",
+      "open",
+      "prepare",
+      "reset",
+      "step_json",
+      "version_json"
+    ],
+    "owned_json_buffers_released": 16,
+    "scoped_db_sha256": "56addd28d9cb61b64fc6e860ade77a7c120c0302b3e0057874a7908735f362c5",
+    "scoped_host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "shipped_default_changed": false,
+    "sqlite_dso": "libsqlite3.so.0.8.6",
+    "sqlite_dso_sha256": "317d80bf5d592f98a71e14d2330591d6a339f631f37c5977835af748a1f26715",
+    "sqlite_loaded_on_first_node_call": true,
+    "sqlite_version": "3.46.1"
+  },
+  "release_build": "11/11, 309/309 public sa_db declarations/exports",
+  "unit": "owned SELECT reauthorizes after DONE or reset and retains only verified rows: 1/1 ReleaseSafe"
+}
