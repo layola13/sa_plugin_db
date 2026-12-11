@@ -775,6 +775,25 @@ fn runDbUnlock(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *
     return 0;
 }
 
+/// Produce the canonical interface on stdout without mutating the project.
+/// Additional flags are only host-side read grant selectors; their text is
+/// never consulted as an authorization decision by the plugin.
+fn runDbInitStdout(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
+    for (argv[5..]) |flag| {
+        if (std.mem.eql(u8, flag, "--allow-read") or std.mem.startsWith(u8, flag, "--allow-read=")) continue;
+        return error.UnexpectedArgument;
+    }
+    const source = try plugin.projectSchemaBytes(ctx, allocator, argv[3]);
+    defer allocator.free(source);
+    var parsed = schema.compile(allocator, source, argv[3]) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.InvalidFormat,
+    };
+    defer parsed.deinit();
+    try schema.writeIface(stdout, parsed);
+    return 0;
+}
+
 fn runDbCommandImpl(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer, stderr: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 2) return null;
     if (!std.mem.eql(u8, argv[1], "db")) return null;
@@ -846,7 +865,6 @@ fn makeAnyWriter(stream: plugin.HostStream, storage: *StreamWriterCtx) ?*std.Io.
 }
 
 fn runDbCommandAbi(ctx: *const plugin.Context, argv: [*]const [*:0]const u8, argv_len: usize, stdout: plugin.HostStream, stderr: plugin.HostStream, out_code: *u8) callconv(.c) u32 {
-    _ = ctx;
     out_code.* = 0;
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -859,7 +877,12 @@ fn runDbCommandAbi(ctx: *const plugin.Context, argv: [*]const [*:0]const u8, arg
     const stdout_writer = makeAnyWriter(stdout, &stdout_storage) orelse return @intFromEnum(plugin.AbiStatus.failed);
     const stderr_writer = makeAnyWriter(stderr, &stderr_storage) orelse return @intFromEnum(plugin.AbiStatus.failed);
 
-    const result = runDbCommandImpl(allocator, args, stdout_writer, stderr_writer) catch |err| {
+    const readonly_init = args.len >= 5 and std.mem.eql(u8, args[1], "db") and std.mem.eql(u8, args[2], "init") and std.mem.eql(u8, args[4], "--stdout");
+    const action = if (readonly_init)
+        runDbInitStdout(ctx, allocator, args, stdout_writer)
+    else
+        runDbCommandImpl(allocator, args, stdout_writer, stderr_writer);
+    const result = action catch |err| {
         if (!isDbCliError(err)) return @intFromEnum(plugin.AbiStatus.failed);
         writeDbCliError(stderr_writer, args, err) catch return @intFromEnum(plugin.AbiStatus.failed);
         stdout_writer.flush() catch return @intFromEnum(plugin.AbiStatus.failed);

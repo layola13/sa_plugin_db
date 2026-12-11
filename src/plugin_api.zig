@@ -47,6 +47,8 @@ pub const BrokerOp = enum(u32) {
     fs_read = 2,
     http_request = 3,
     process_spawn = 4,
+    // Optional v1 SCI host operation. Never substitute the old ambient fs_read.
+    project_read_leaf = 7,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -58,6 +60,47 @@ pub const BrokerStatus = enum(u32) {
     insufficient_buffer = 5,
     failed = 6,
 };
+
+pub const BrokerFsReadRequest = extern struct {
+    path_ptr: [*]const u8,
+    path_len: usize,
+    value_ptr: ?[*]u8,
+    value_cap: usize,
+};
+pub const BrokerFsReadResponse = extern struct { value_len: usize };
+
+/// Read exactly the regular file in the host-pinned project directory. No
+/// callback, unrecognized operation, or absent grant is not permission to open
+/// the CLI process's CWD. The host returns a complete file or no contents.
+pub fn projectSchemaBytes(ctx: *const Context, a: std.mem.Allocator, leaf: []const u8) ![]u8 {
+    if (ctx.broker_abi_version < broker_abi_version or ctx.broker_ctx == null) return error.AccessDenied;
+    const call = ctx.broker_call orelse return error.AccessDenied;
+    const cap: usize = 16 * 1024 * 1024;
+    var capacity: usize = 4096;
+    for (0..2) |_| {
+        const bytes = try a.alloc(u8, capacity);
+        var keep = false;
+        defer if (!keep) a.free(bytes);
+        const req = BrokerFsReadRequest{ .path_ptr = leaf.ptr, .path_len = leaf.len, .value_ptr = bytes.ptr, .value_cap = bytes.len };
+        var resp = BrokerFsReadResponse{ .value_len = 0 };
+        const status = call(ctx.broker_ctx, @intFromEnum(BrokerOp.project_read_leaf), &req, &resp);
+        if (status == @intFromEnum(BrokerStatus.ok)) {
+            if (resp.value_len > capacity) return error.InvalidFormat;
+            const owned = try a.realloc(bytes, resp.value_len);
+            keep = true;
+            return owned;
+        }
+        if (status == @intFromEnum(BrokerStatus.not_found)) return error.FileNotFound;
+        if (status == @intFromEnum(BrokerStatus.insufficient_buffer)) {
+            if (resp.value_len <= capacity or resp.value_len > cap) return error.InvalidFormat;
+            capacity = resp.value_len;
+            continue;
+        }
+        if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidPath;
+        return error.AccessDenied;
+    }
+    return error.InvalidFormat;
+}
 
 pub const PluginDescriptor = extern struct {
     abi_version: u32,
