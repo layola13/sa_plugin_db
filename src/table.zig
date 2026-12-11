@@ -413,6 +413,12 @@ pub const WriteTransaction = struct {
     /// excluded because unique-constraint errors would be deferred to
     /// checkpoint time on the WAL path).
     force_wal: bool = false,
+    /// Rows replayed from the WAL into pending_append_buffers at begin
+    /// (memtable overlay). If a same-thread read folds the WAL while
+    /// this tx is active, those rows land on disk; a later legacy
+    /// commit must not append them again.
+    wal_overlay_row_count: u64 = 0,
+    wal_overlay_folded: bool = false,
 
     pub fn deinit(self: *WriteTransaction, allocator: std.mem.Allocator) void {
         self.write_lock.release();
@@ -855,6 +861,7 @@ fn activePath(allocator: std.mem.Allocator, root_dir: []const u8, basename: []co
 }
 
 fn tableMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try allocPrintPath(allocator, "{s}.meta", .{table_name});
     errdefer allocator.free(basename);
     const path = try activePath(allocator, root_dir, basename);
@@ -863,6 +870,7 @@ fn tableMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name:
 }
 
 fn tableManifestPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try allocPrintPath(allocator, "{s}.manifest", .{table_name});
     errdefer allocator.free(basename);
     const path = try activePath(allocator, root_dir, basename);
@@ -871,10 +879,12 @@ fn tableManifestPath(allocator: std.mem.Allocator, root_dir: []const u8, table_n
 }
 
 fn tableVersionedMetaName(allocator: std.mem.Allocator, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.meta.{d}", .{ table_name, epoch });
 }
 
 fn tableVersionedMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try tableVersionedMetaName(allocator, table_name, epoch);
     errdefer allocator.free(basename);
     const path = try activePath(allocator, root_dir, basename);
@@ -883,14 +893,17 @@ fn tableVersionedMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, ta
 }
 
 fn txPendingMarkerName(allocator: std.mem.Allocator, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.tx.{d}.pending", .{ table_name, epoch });
 }
 
 fn txCommitMarkerName(allocator: std.mem.Allocator, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.tx.{d}.commit", .{ table_name, epoch });
 }
 
 fn txPendingMarkerPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try txPendingMarkerName(allocator, table_name, epoch);
     errdefer allocator.free(basename);
     const path = try activePath(allocator, root_dir, basename);
@@ -899,6 +912,7 @@ fn txPendingMarkerPath(allocator: std.mem.Allocator, root_dir: []const u8, table
 }
 
 fn txCommitMarkerPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try txCommitMarkerName(allocator, table_name, epoch);
     errdefer allocator.free(basename);
     const path = try activePath(allocator, root_dir, basename);
@@ -907,10 +921,12 @@ fn txCommitMarkerPath(allocator: std.mem.Allocator, root_dir: []const u8, table_
 }
 
 fn tableWriteLockName(allocator: std.mem.Allocator, table_name: []const u8) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.write.lock", .{table_name});
 }
 
 fn tableWriteLockPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try tableWriteLockName(allocator, table_name);
     errdefer allocator.free(basename);
     const path = try activePath(allocator, root_dir, basename);
@@ -919,6 +935,7 @@ fn tableWriteLockPath(allocator: std.mem.Allocator, root_dir: []const u8, table_
 }
 
 pub fn acquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!TableWriteLock {
+    try validateTableName(table_name);
     if (isMemoryRoot(root_dir) or skipDurabilitySync()) {
         const path = try tableWriteLockPath(allocator, root_dir, table_name);
         defer allocator.free(path);
@@ -1009,6 +1026,7 @@ pub fn tryAcquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const 
 }
 
 fn schemaMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try allocPrintPath(allocator, "{s}.sadb-schema", .{table_name});
     errdefer allocator.free(basename);
     const path = try activePath(allocator, root_dir, basename);
@@ -1017,42 +1035,52 @@ fn schemaMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name
 }
 
 fn segmentFileName(allocator: std.mem.Allocator, table_name: []const u8, seg_id: u64, column_index: usize) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.col{d}.{d}.dat", .{ table_name, column_index, seg_id });
 }
 
 fn indexFileName(allocator: std.mem.Allocator, table_name: []const u8, kind: []const u8, column_index: u64, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{d}.dat", .{ table_name, kind, column_index, epoch });
 }
 
 fn pairIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, kind: []const u8, column_index: u64, column_index2: u64, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{d}.{d}.dat", .{ table_name, kind, column_index, column_index2, epoch });
 }
 
 fn blobEqIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_EQ_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn blobTokenIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_TOKEN_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn blobPrefixIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_PREFIX_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn blobContainsIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_CONTAINS_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn dictFileName(allocator: std.mem.Allocator, table_name: []const u8, dict_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.dict.{s}.{d}.dat", .{ table_name, dict_name, epoch });
 }
 
 fn blobStoreFileName(allocator: std.mem.Allocator, table_name: []const u8, store_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     return allocPrintPath(allocator, "{s}.blob.{s}.{d}.dat", .{ table_name, store_name, epoch });
 }
 
 fn snapshotDir(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateTableName(table_name);
     const epoch_text = try allocPrintPath(allocator, "{d}", .{epoch});
     errdefer allocator.free(epoch_text);
     if (isMemoryRoot(root_dir)) {
@@ -3782,6 +3810,8 @@ pub fn createIndexes(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
+
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
     return createIndexesForTableLocked(allocator, root_dir, table_name, &meta, requests);
@@ -4612,6 +4642,24 @@ const DICT_MAX_NAME_BYTES: usize = 64;
 const DICT_MAX_VALUE_BYTES: usize = 1024 * 1024;
 const BLOB_STORE_MAX_NAME_BYTES: usize = 64;
 const BLOB_MAX_VALUE_BYTES: usize = 16 * 1024 * 1024;
+
+const TABLE_MAX_NAME_BYTES: usize = 64;
+
+/// Table names become filesystem path components everywhere
+/// (`<table>.meta`, `<table>.manifest`, snapshot dirs, WAL, locks),
+/// so an unvalidated name is a path-traversal primitive: a name like
+/// `../../victim` reaches deleteTree in removeTable. Whitelist the
+/// same identifier shape the schema parser accepts (isIdentStart /
+/// isIdentChar in schema.zig) and the dict/blob-store validators use.
+fn validateTableName(table_name: []const u8) TableError!void {
+    if (table_name.len == 0 or table_name.len > TABLE_MAX_NAME_BYTES) return TableError.InvalidFormat;
+    const first = table_name[0];
+    if (!((first >= 'a' and first <= 'z') or (first >= 'A' and first <= 'Z') or first == '_')) return TableError.InvalidFormat;
+    for (table_name[1..]) |c| {
+        const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+        if (!ok) return TableError.InvalidFormat;
+    }
+}
 
 fn validateDictName(dict_name: []const u8) TableError!void {
     if (dict_name.len == 0 or dict_name.len > DICT_MAX_NAME_BYTES) return TableError.InvalidFormat;
@@ -5814,7 +5862,22 @@ pub fn commitTableMetaUnlocked(allocator: std.mem.Allocator, root_dir: []const u
 pub fn commitTableMeta(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, meta: TableMeta) TableError!void {
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
+    try rejectStaleEpochMeta(allocator, root_dir, table_name, meta);
     try commitTableMetaUnlocked(allocator, root_dir, table_name, meta);
+}
+
+/// An externally-built meta must not publish an epoch behind the
+/// currently published one: that rewinds the manifest over acked
+/// commits. Same-epoch republish (index rebuild write-back) stays legal.
+fn rejectStaleEpochMeta(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, meta: TableMeta) TableError!void {
+    if (isMemoryRoot(root_dir) or skipDurabilitySync()) return;
+    var current = loadActiveMeta(allocator, root_dir, table_name) catch |err| switch (err) {
+        TableError.NotFound => return,
+        else => return err,
+    };
+    defer current.deinit(allocator);
+    if (meta.epoch < current.epoch) return TableError.VerifyFailed;
 }
 
 pub fn commitTableMetaWithRebuiltIndexesUnlocked(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, meta: TableMeta) TableError!void {
@@ -5827,6 +5890,8 @@ pub fn commitTableMetaWithRebuiltIndexesUnlocked(allocator: std.mem.Allocator, r
 pub fn commitTableMetaWithRebuiltIndexes(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, meta: TableMeta) TableError!void {
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
+    try rejectStaleEpochMeta(allocator, root_dir, table_name, meta);
     try commitTableMetaWithRebuiltIndexesUnlocked(allocator, root_dir, table_name, meta);
 }
 
@@ -6000,6 +6065,9 @@ pub fn initTableFromSchemaBytes(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, schema_obj.table_name);
     defer write_lock.release();
 
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, schema_obj.table_name);
+    walDeleteIfExists(allocator, root_dir, schema_obj.table_name);
+
     const schema_path = try schemaMetaPath(allocator, root_dir, schema_obj.table_name);
     defer allocator.free(schema_path);
     if (!skipDurabilitySync()) {
@@ -6014,6 +6082,7 @@ pub fn initTableFromSchemaBytes(
 }
 
 pub fn removeTable(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!TableInfo {
+    try validateTableName(table_name);
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
@@ -6066,6 +6135,8 @@ pub fn ingestRawColumns(
 
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
@@ -6168,8 +6239,14 @@ pub fn commitColumnIngestSession(
     var write_lock = try acquireTableWriteLock(allocator, session.root_dir, session.table_name);
     defer write_lock.release();
 
+    // Fold acked WAL commits before advancing the epoch from the
+    // begin-time snapshot; after a fold the snapshot is stale, so
+    // force a fresh meta load below.
+    const wal_was_dirty = !isMemoryRoot(session.root_dir) and !skipDurabilitySync() and walIsDirty(allocator, session.root_dir, session.table_name);
+    if (wal_was_dirty) try checkpointWalLocked(allocator, session.root_dir, session.table_name);
+
     const current_generation = unsafeInitCacheGeneration(allocator, session.root_dir, session.table_name) catch 0;
-    var meta = if (session.meta_snapshot != null and session.meta_generation != 0 and current_generation == session.meta_generation) blk: {
+    var meta = if (!wal_was_dirty and session.meta_snapshot != null and session.meta_generation != 0 and current_generation == session.meta_generation) blk: {
         const snapshot = session.meta_snapshot.?;
         session.meta_snapshot = null;
         break :blk snapshot;
@@ -7517,8 +7594,9 @@ pub fn beginWriteTransaction(
             allocator.destroy(tx);
             return err;
         };
+        tx.wal_overlay_row_count = tx.pending_append_row_count;
     }
-    walThreadPush(root_dir, table_name);
+    walThreadPush(root_dir, table_name, tx);
     return tx;
 }
 
@@ -8241,6 +8319,7 @@ fn walShouldCheckpoint(allocator: std.mem.Allocator, root_dir: []const u8, table
     return false;
 }
 threadlocal var wal_thread_tx_committed: [16]bool = std.mem.zeroes([16]bool);
+threadlocal var wal_thread_tx_ptrs: [16]?*WriteTransaction = std.mem.zeroes([16]?*WriteTransaction);
 
 fn walThreadKey(root_dir: []const u8, table_name: []const u8) u64 {
     var h = std.hash.Wyhash.init(0x9e3779b97f4a7c15);
@@ -8250,11 +8329,20 @@ fn walThreadKey(root_dir: []const u8, table_name: []const u8) u64 {
     return h.final();
 }
 
-fn walThreadPush(root_dir: []const u8, table_name: []const u8) void {
+fn walThreadPush(root_dir: []const u8, table_name: []const u8, tx: *WriteTransaction) void {
     if (wal_thread_tx_count >= wal_thread_tx_keys.len) return;
     wal_thread_tx_keys[wal_thread_tx_count] = walThreadKey(root_dir, table_name);
     wal_thread_tx_committed[wal_thread_tx_count] = false;
+    wal_thread_tx_ptrs[wal_thread_tx_count] = tx;
     wal_thread_tx_count += 1;
+}
+
+fn walThreadActiveTx(root_dir: []const u8, table_name: []const u8) ?*WriteTransaction {
+    const key = walThreadKey(root_dir, table_name);
+    for (wal_thread_tx_keys[0..wal_thread_tx_count], wal_thread_tx_committed[0..wal_thread_tx_count], wal_thread_tx_ptrs[0..wal_thread_tx_count]) |k, committed, tx| {
+        if (k == key and !committed) return tx;
+    }
+    return null;
 }
 
 fn walThreadMarkCommitted(root_dir: []const u8, table_name: []const u8) void {
@@ -8276,6 +8364,7 @@ fn walThreadPop(root_dir: []const u8, table_name: []const u8) void {
             wal_thread_tx_count -= 1;
             wal_thread_tx_keys[i] = wal_thread_tx_keys[wal_thread_tx_count];
             wal_thread_tx_committed[i] = wal_thread_tx_committed[wal_thread_tx_count];
+            wal_thread_tx_ptrs[i] = wal_thread_tx_ptrs[wal_thread_tx_count];
             return;
         }
     }
@@ -8303,6 +8392,7 @@ fn walThreadHasCommittedTx(root_dir: []const u8, table_name: []const u8) bool {
 // --- paths -----------------------------------------------------------------
 
 fn walFilePath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try allocPrintPath(allocator, "{s}" ++ wal_file_suffix, .{table_name});
     defer allocator.free(basename);
     return activePath(allocator, root_dir, basename);
@@ -9602,6 +9692,18 @@ fn walParseValidPrefix(allocator: std.mem.Allocator, data: []const u8) TableErro
 // are skipped. The WAL is truncated + fdatasync'd only after every
 // unit's new epoch is published.
 
+/// Fold a dirty WAL before a direct-write entry (intern/putBlob/
+/// createIndex/ingest/...) loads meta and advances the epoch. Caller
+/// must hold the table write lock. Without this, an acked WAL commit
+/// whose tip epoch lives only in the WAL is overtaken by the direct
+/// write's epoch publish and later skipped as stale: a lost commit.
+fn foldWalBeforeDirectWriteLocked(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!void {
+    if (isMemoryRoot(root_dir)) return;
+    if (skipDurabilitySync()) return;
+    if (!walIsDirty(allocator, root_dir, table_name)) return;
+    try checkpointWalLocked(allocator, root_dir, table_name);
+}
+
 pub fn checkpointWalIfDirty(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!void {
     if (isMemoryRoot(root_dir)) return;
     if (skipDurabilitySync()) return;
@@ -10524,23 +10626,93 @@ pub fn commitWriteTransaction(allocator: std.mem.Allocator, tx: *WriteTransactio
     // Match legacy: a non-dirty transaction commits as a no-op without
     // touching the WAL (staged records net to zero; nothing to replay).
     if (!tx.dirty) return tableInfo(tx.meta);
-    // WAL Phase 1 targets large transactions where the legacy commit's many
-    // fsyncs dominate (e.g. T2's 500-row batches). Small transactions keep
-    // the legacy synchronous path, which the existing tests observe directly
-    // (constraint errors, blob file materialization, segment counts, index
-    // paths). The WAL still guarantees durability via fdatasync-before-ack.
-    // One-op single-row wrappers (upsert/update/delete) set tx.force_wal to
-    // take the WAL path: their error semantics are identical on both paths.
-    if (!tx.force_wal and tx.wal_ops.items.len < 4096) return commitWriteTransactionLegacy(allocator, tx);
+    // Blob-eq unique indexes enforce uniqueness by value, which the
+    // WAL precheck below cannot decide from handle ids alone; tables
+    // carrying one keep the legacy synchronous commit.
+    if (txHasUniqueBlobEqIndex(tx)) return commitWriteTransactionLegacy(allocator, tx);
+    // All durable transactions commit through the WAL: staged records
+    // plus TX_BEGIN/TX_COMMIT framing, one fdatasync before ack, lazy
+    // checkpoint folds into the durable state. Small transactions used
+    // to take the legacy synchronous path (many fsyncs per commit);
+    // routing them through the WAL removes that cost and, with the
+    // direct-write fold guards, keeps a single epoch chain: WAL ack
+    // first, direct writes fold before advancing the epoch.
     return commitWriteTransactionWal(allocator, tx);
 }
 
 // WAL Phase 1 commit: append staged records + TX_BEGIN/TX_COMMIT framing to
 // the table WAL with a single fdatasync, then ack. The durable on-disk state
 // is updated lazily by the synchronous checkpointer (next begin / dirty read).
+fn txHasUniqueBlobEqIndex(tx: *const WriteTransaction) bool {
+    for (tx.meta.indexes) |index| {
+        if (index.unique and std.mem.eql(u8, index.kind, BLOB_EQ_INDEX_KIND)) return true;
+    }
+    return false;
+}
+
+/// Enforce unique indexes over the transaction's final row set before
+/// the WAL ack. Keys are compared by raw column bytes (integer and
+/// float bit patterns alike), matching the sorted-adjacency check the
+/// index builders run on the legacy path.
+fn validateTxUniqueConstraints(tx: *WriteTransaction) TableError!void {
+    var has_unique = false;
+    for (tx.meta.indexes) |index| {
+        if (index.unique) {
+            has_unique = true;
+            break;
+        }
+    }
+    if (!has_unique or !tx.rows_dirty) return;
+
+    try materializeTransactionBuffers(tx);
+    try validateTransactionBuffers(tx);
+
+    for (tx.meta.indexes) |index| {
+        if (!index.unique) continue;
+        const col1: usize = @intCast(index.column_index);
+        if (col1 >= tx.meta.columns.len) return TableError.VerifyFailed;
+        const stride1: usize = @intCast(tx.meta.columns[col1].stride);
+        var col2: ?usize = null;
+        var stride2: usize = 0;
+        if (index.column_index2) |c2| {
+            col2 = @intCast(c2);
+            if (col2.? >= tx.meta.columns.len) return TableError.VerifyFailed;
+            stride2 = @intCast(tx.meta.columns[col2.?].stride);
+        }
+
+        var seen = std.StringHashMap(void).init(tx.allocator);
+        defer {
+            var keys = seen.keyIterator();
+            while (keys.next()) |key| tx.allocator.free(key.*);
+            seen.deinit();
+        }
+        var row: u64 = 0;
+        while (row < tx.meta.row_count) : (row += 1) {
+            const off1: usize = @intCast(row * @as(u64, @intCast(stride1)));
+            const key1 = tx.buffers[col1].items[off1 .. off1 + stride1];
+            if (col2) |c2| {
+                const off2: usize = @intCast(row * @as(u64, @intCast(stride2)));
+                const key2 = tx.buffers[c2].items[off2 .. off2 + stride2];
+                const combined = try tx.allocator.alloc(u8, stride1 + stride2);
+                defer tx.allocator.free(combined);
+                @memcpy(combined[0..stride1], key1);
+                @memcpy(combined[stride1..], key2);
+                const entry = try seen.getOrPut(combined);
+                if (entry.found_existing) return TableError.ConstraintViolation;
+                entry.key_ptr.* = try tx.allocator.dupe(u8, combined);
+            } else {
+                const entry = try seen.getOrPut(key1);
+                if (entry.found_existing) return TableError.ConstraintViolation;
+                entry.key_ptr.* = try tx.allocator.dupe(u8, key1);
+            }
+        }
+    }
+}
+
 fn commitWriteTransactionWal(allocator: std.mem.Allocator, tx: *WriteTransaction) TableError!TableInfo {
     // No staged ops: no-op (mirrors the dispatcher's !tx.dirty early return).
     if (tx.wal_ops.items.len == 0) return tableInfo(tx.meta);
+    try validateTxUniqueConstraints(tx);
     const base_epoch = tx.meta.epoch;
     const new_epoch = std.math.add(u64, base_epoch, 1) catch return TableError.CursorOverflow;
     const txid = walNextTxId();
@@ -10580,6 +10752,22 @@ fn commitWriteTransactionWal(allocator: std.mem.Allocator, tx: *WriteTransaction
 
 fn commitWriteTransactionLegacy(allocator: std.mem.Allocator, tx: *WriteTransaction) TableError!TableInfo {
     if (!tx.dirty) return tableInfo(tx.meta);
+    if (tx.wal_overlay_folded and tx.buffers.len == 0 and tx.wal_overlay_row_count != 0) {
+        // A same-thread read folded the WAL under this tx: the overlay
+        // rows at the head of pending_append_buffers are already on
+        // disk. Drop them so the append below writes only this tx's
+        // own rows; the on-disk base grows by the overlay count.
+        const overlay = tx.wal_overlay_row_count;
+        for (tx.meta.columns, 0..) |column, col_idx| {
+            const stride: usize = @intCast(column.stride);
+            const drop_bytes: usize = @intCast(overlay * @as(u64, @intCast(stride)));
+            removeBufferRange(&tx.pending_append_buffers[col_idx], 0, drop_bytes);
+        }
+        tx.pending_append_row_count -= overlay;
+        tx.base_row_count += overlay;
+        tx.wal_overlay_row_count = 0;
+        tx.wal_overlay_folded = false;
+    }
     const previous_epoch = tx.meta.epoch;
     const target_epoch = std.math.add(u64, previous_epoch, 1) catch return TableError.CursorOverflow;
     const unsafe_no_sync = skipDurabilitySync();
@@ -11175,6 +11363,8 @@ pub fn internStringDict(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
+
     var bootstrap_ids = [_]u64{0};
     var bootstrap_inserted = [_]bool{false};
     const bootstrap_values = [_][]const u8{value};
@@ -11257,6 +11447,8 @@ pub fn internStringDictMany(
 
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     if (try unsafeInitCacheInternStringDictMany(allocator, root_dir, table_name, dict_name, values, out_ids, out_inserted)) |bootstrap| {
         return bootstrap;
@@ -11354,13 +11546,25 @@ pub fn internStringDictMany(
 
 fn walCheckpointForDirectRead(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!void {
     // Direct (non-snapshot) dict/blob reads bypass openReadSnapshot; fold a
-    // dirty WAL first. If this thread holds a *committed* tx it already owns
-    // the write lock, so checkpoint directly; if it holds an *active* tx,
-    // skip (same-thread re-entry would self-deadlock on the blocking lock).
+    // dirty WAL first so acked WAL commits are visible.
+    try foldWalForSameThreadRead(allocator, root_dir, table_name);
+}
+
+/// Fold a dirty WAL before a same-thread read. If this thread holds a
+/// tx (active or committed) it already owns the write lock, so fold
+/// directly instead of re-taking the blocking lock. Folding under an
+/// active tx lands its overlay rows on disk; mark the tx so a later
+/// legacy commit does not append them a second time.
+fn foldWalForSameThreadRead(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!void {
     if (isMemoryRoot(root_dir)) return;
     if (walThreadHasCommittedTx(root_dir, table_name)) {
         if (walIsDirty(allocator, root_dir, table_name)) {
             try checkpointWalLocked(allocator, root_dir, table_name);
+        }
+    } else if (walThreadActiveTx(root_dir, table_name)) |tx| {
+        if (walIsDirty(allocator, root_dir, table_name)) {
+            try checkpointWalLocked(allocator, root_dir, table_name);
+            tx.wal_overlay_folded = true;
         }
     } else if (!walThreadHasTx(root_dir, table_name)) {
         try checkpointWalIfDirty(allocator, root_dir, table_name);
@@ -11453,6 +11657,8 @@ pub fn putBlobValues(
 
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
@@ -11580,6 +11786,8 @@ pub fn createU64Index(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
+
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
     const request = [_]CreateIndexRequest{.{
@@ -11599,6 +11807,8 @@ pub fn createI64Index(
 ) TableError!TableInfo {
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
@@ -11640,6 +11850,8 @@ fn createSmallIntegerIndex(
 ) TableError!TableInfo {
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
@@ -11734,6 +11946,8 @@ pub fn createU64PairIndex(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
+
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
     const request = [_]CreateIndexRequest{.{
@@ -11755,6 +11969,8 @@ pub fn createU64I64PairIndex(
 ) TableError!TableInfo {
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
     defer meta.deinit(allocator);
@@ -15212,21 +15428,11 @@ pub fn openReadSnapshot(
     };
     errdefer snapshot.destroy();
 
-    // WAL Phase 1: a dirty WAL holds committed-but-uncheckpointed data; fold
-    // it into the durable state before building the snapshot. If this thread
-    // holds a *committed* tx it already owns the write lock, so checkpoint
-    // directly; if it holds an *active* tx, skip (same-thread re-entry would
-    // self-deadlock on the blocking exclusive lock — in that case the caller
-    // observes its own transaction state through the tx handle instead).
-    if (!isMemoryRoot(root_dir)) {
-        if (walThreadHasCommittedTx(root_dir, table_name)) {
-            if (walIsDirty(backing_allocator, root_dir, table_name)) {
-                try checkpointWalLocked(backing_allocator, root_dir, table_name);
-            }
-        } else if (!walThreadHasTx(root_dir, table_name)) {
-            try checkpointWalIfDirty(backing_allocator, root_dir, table_name);
-        }
-    }
+    // A dirty WAL holds committed-but-uncheckpointed data; fold it
+    // into the durable state before building the snapshot, including
+    // when this thread holds the active write tx (its uncommitted ops
+    // stay invisible: only acked WAL commits fold).
+    try foldWalForSameThreadRead(backing_allocator, root_dir, table_name);
 
     const arena_allocator = snapshot.arena.allocator();
     const source = try readActiveMetaSource(backing_allocator, root_dir, table_name);
@@ -24842,6 +25048,7 @@ test "table write transaction commits blob handles with rows atomically" {
     const committed = try commitWriteTransaction(std.testing.allocator, tx);
     try std.testing.expectEqual(@as(u64, 1), committed.row_count);
     try std.testing.expectEqual(@as(u64, 2), committed.epoch);
+    try checkpointWalLocked(std.testing.allocator, ".", table_name);
     try std.testing.expect(fileExists(note_path));
     destroyWriteTransaction(std.testing.allocator, tx);
 
@@ -24868,6 +25075,7 @@ test "table write transaction commits blob handles with rows atomically" {
     const blob_only_commit = try commitWriteTransaction(std.testing.allocator, tx);
     try std.testing.expectEqual(@as(u64, 1), blob_only_commit.row_count);
     try std.testing.expectEqual(@as(u64, 3), blob_only_commit.epoch);
+    try checkpointWalLocked(std.testing.allocator, ".", table_name);
     try std.testing.expect(fileExists(blob_only_path));
     destroyWriteTransaction(std.testing.allocator, tx);
     const blob_only_len = try blobValueLen(std.testing.allocator, ".", table_name, "notes", blob_only.id);
@@ -27355,6 +27563,7 @@ test "table write transaction row replace rebuilds only indexes for changed colu
     _ = try writeTransactionUpdateRawRowU64Key(tx, 0, 1, &note_only_row);
     _ = try commitWriteTransaction(std.testing.allocator, tx);
     destroyWriteTransaction(std.testing.allocator, tx);
+    try checkpointWalIfDirty(std.testing.allocator, ".", table_name);
 
     var after_note_meta = try loadActiveMeta(std.testing.allocator, ".", table_name);
     defer after_note_meta.deinit(std.testing.allocator);
@@ -27370,6 +27579,7 @@ test "table write transaction row replace rebuilds only indexes for changed colu
     _ = try writeTransactionUpdateRawRowU64Key(tx, 0, 1, &points_row);
     _ = try commitWriteTransaction(std.testing.allocator, tx);
     destroyWriteTransaction(std.testing.allocator, tx);
+    try checkpointWalIfDirty(std.testing.allocator, ".", table_name);
 
     var after_points_meta = try loadActiveMeta(std.testing.allocator, ".", table_name);
     defer after_points_meta.deinit(std.testing.allocator);
@@ -28908,7 +29118,9 @@ test "table recover completes committed transaction marker when manifest is stal
     writeU64LE(&row, 0, 1);
     writeU64LE(&row, 8, 10);
     _ = try writeTransactionInsertRawRow(tx, &row);
-    const committed = try commitWriteTransaction(std.testing.allocator, tx);
+    // Legacy commit directly: this scenario exercises tx-marker
+    // recovery, which WAL commits do not produce.
+    const committed = try commitWriteTransactionLegacy(std.testing.allocator, tx);
     try std.testing.expectEqual(@as(u64, 2), committed.epoch);
     destroyWriteTransaction(std.testing.allocator, tx);
 
@@ -30077,6 +30289,9 @@ fn walTestInsertLegacy(allocator: std.mem.Allocator, table_name: []const u8, id:
     _ = try writeTransactionInsertRawRow(tx, &row);
     _ = try commitWriteTransaction(allocator, tx);
     destroyWriteTransaction(allocator, tx);
+    // Small transactions commit via WAL now; fold so callers observe
+    // the landed on-disk state this helper promises.
+    try checkpointWalIfDirty(allocator, ".", table_name);
 }
 
 test "wal group frontier fast path serves published state and falls back cleanly" {
@@ -30535,4 +30750,134 @@ test "wal collector chains row transactions and epoch units in order" {
     }
     // A disk epoch behind the chain head is a gap, not a skip.
     try std.testing.expectError(TableError.VerifyFailed, walCollectUnits(allocator, parsed.records, 4));
+}
+
+test "probe p0-1: table name traversal is rejected and victim dir stays intact" {
+    var original_cwd = try sio.cwd().openDir(".", .{});
+    defer original_cwd.close();
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+    try (sio.Dir{ .inner = tmp_dir.dir }).setAsCwd();
+    defer original_cwd.setAsCwd() catch {};
+
+    // Victim directory outside the db root, with a sentinel file.
+    try sio.cwd().makePath("victim/sub");
+    {
+        var f = try sio.cwd().createFile("victim/sub/sentinel.txt", .{});
+        defer f.close();
+        try f.writeAll("keep me");
+    }
+    try sio.cwd().makePath("dbroot");
+
+    const bad_names = [_][]const u8{
+        "../victim",
+        "../../victim",
+        "a/b",
+        "a.b",
+        "",
+        "9abc",
+        "a b",
+        "a-b",
+        "..",
+        ".",
+        "/abs",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", // 65 > 64 cap
+    };
+    for (bad_names) |bad| {
+        try std.testing.expectError(TableError.InvalidFormat, removeTable(std.testing.allocator, "dbroot", bad));
+        try std.testing.expectError(TableError.InvalidFormat, acquireTableWriteLock(std.testing.allocator, "dbroot", bad));
+        try std.testing.expectError(TableError.InvalidFormat, tableMetaPath(std.testing.allocator, "dbroot", bad));
+        try std.testing.expectError(TableError.InvalidFormat, snapshotDir(std.testing.allocator, "dbroot", bad, 1));
+    }
+
+    // Victim untouched.
+    {
+        var f = try sio.cwd().openFile("victim/sub/sentinel.txt", .{});
+        defer f.close();
+        const content = try f.readToEndAlloc(std.testing.allocator, 64);
+        defer std.testing.allocator.free(content);
+        try std.testing.expectEqualStrings("keep me", content);
+    }
+
+    // A legal table still creates and removes cleanly.
+    try walTestInitTable(std.testing.allocator, "probe_legal");
+    _ = try removeTable(std.testing.allocator, ".", "probe_legal");
+}
+
+test "probe p0-2: direct write after wal commit does not lose the wal commit" {
+    var original_cwd = try sio.cwd().openDir(".", .{});
+    defer original_cwd.close();
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+    try (sio.Dir{ .inner = tmp_dir.dir }).setAsCwd();
+    defer original_cwd.setAsCwd() catch {};
+
+    const table_name = "probe_dual_write";
+    try walTestInitTable(std.testing.allocator, table_name);
+
+    // Acked WAL commit: tip epoch lives only in the WAL.
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        const row1 = walTestRow(1, 100);
+        const row2 = walTestRow(2, 200);
+        _ = try writeTransactionInsertRawRow(tx, &row1);
+        _ = try writeTransactionInsertRawRow(tx, &row2);
+        _ = try commitWriteTransaction(std.testing.allocator, tx);
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+    try std.testing.expect(walIsDirty(std.testing.allocator, ".", table_name));
+
+    // Direct write advancing the epoch: must fold the WAL first instead
+    // of overtaking the acked commit (which walCollectApplicableTxs
+    // would then skip as stale).
+    const interned = try internStringDict(std.testing.allocator, ".", table_name, "probe_dict", "probe_value");
+    try std.testing.expect(interned.inserted);
+
+    // Both the WAL rows and the dict value survive.
+    {
+        const snapshot = try openReadSnapshot(std.testing.allocator, ".", table_name);
+        defer snapshot.destroy();
+        try std.testing.expectEqual(@as(u64, 2), snapshot.row_count);
+        const found = try snapshotFindU64(snapshot, 0, 2);
+        try std.testing.expect(found.found);
+        try std.testing.expectEqual(@as(u64, 200), try snapshotGetU64(snapshot, 1, found.row_index));
+    }
+    const looked = try lookupStringDict(std.testing.allocator, ".", table_name, "probe_dict", "probe_value");
+    try std.testing.expect(looked.found);
+}
+
+test "probe perf: small transaction commits via wal" {
+    var original_cwd = try sio.cwd().openDir(".", .{});
+    defer original_cwd.close();
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+    try (sio.Dir{ .inner = tmp_dir.dir }).setAsCwd();
+    defer original_cwd.setAsCwd() catch {};
+
+    const table_name = "probe_small_wal";
+    try walTestInitTable(std.testing.allocator, table_name);
+
+    const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+    const row = walTestRow(7, 700);
+    _ = try writeTransactionInsertRawRow(tx, &row);
+    const committed = try commitWriteTransaction(std.testing.allocator, tx);
+    destroyWriteTransaction(std.testing.allocator, tx);
+    try std.testing.expectEqual(@as(u64, 1), committed.row_count);
+
+    // Proof of the WAL path: the commit is durable in the WAL and the
+    // on-disk meta has not advanced until a checkpoint folds it.
+    try std.testing.expect(walIsDirty(std.testing.allocator, ".", table_name));
+    {
+        var disk_meta = try loadActiveMeta(std.testing.allocator, ".", table_name);
+        defer disk_meta.deinit(std.testing.allocator);
+        try std.testing.expectEqual(@as(u64, 0), disk_meta.row_count);
+    }
+    {
+        const snapshot = try openReadSnapshot(std.testing.allocator, ".", table_name);
+        defer snapshot.destroy();
+        try std.testing.expectEqual(@as(u64, 1), snapshot.row_count);
+        const found = try snapshotFindU64(snapshot, 0, 7);
+        try std.testing.expect(found.found);
+        try std.testing.expectEqual(@as(u64, 700), try snapshotGetU64(snapshot, 1, found.row_index));
+    }
 }
