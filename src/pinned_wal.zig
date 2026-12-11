@@ -88,6 +88,24 @@ fn stillNamed(dir: i32, path: [*:0]const u8, expected: Identity) bool {
     return std.meta.eql(expected, regular(current) catch return false);
 }
 
+/// Called while this table's pinned exclusive lock is held. Schema files may
+/// legitimately be staged before first creation. These generated engine-owned
+/// names instead indicate a published or recoverable table; never reset it.
+pub fn requireNewTable(dir: i32, table_name: []const u8) error{ StorageUnavailable, TableAlreadyExists }!void {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
+    for ([_][]const u8{ ".manifest", ".meta", ".meta.0", ".wal" }) |suffix| {
+        var name: [256]u8 = undefined;
+        const leaf = std.fmt.bufPrintSentinel(&name, "{s}{s}", .{ table_name, suffix }, 0) catch return error.StorageUnavailable;
+        const fd = under(dir, leaf.ptr, .{ .PATH = true, .CLOEXEC = true }, 0) catch |err| switch (err) {
+            error.Absent => continue,
+            else => return error.StorageUnavailable,
+        };
+        _ = linux.close(fd);
+        return error.TableAlreadyExists;
+    }
+}
+
 pub const Wait = enum { blocking, nonblocking };
 /// The owner keeps dir alive until the resulting lock is released. No caller
 /// pathname/suffix is accepted. No unvalidated existing object is locked.

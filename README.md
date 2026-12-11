@@ -23,6 +23,13 @@ ABI has been removed. Query code must use read handles.
 - Permissions: project-local filesystem read/write/create/delete only; no net,
   no env access, no process spawning
 
+On durable Linux storage, `sa_db_init_schema` creates a new table; it is not
+an implicit reset or migration. A published manifest or retained `.meta`,
+`.meta.0` or `.wal` state under the table's exclusive lock returns
+`SA_DB_ERR_TABLE_EXISTS` (11) and a zero receipt. Open and reconcile existing
+storage instead. Concurrent creators must observe the result. This check does
+not authorize a raw native caller's initial root or modify in-memory semantics.
+
 ## Build And Install
 
 ```bash

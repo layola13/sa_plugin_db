@@ -111,6 +111,7 @@ pub const TableError = error{
     ConstraintViolation,
     CommitUncertain,
     StorageUnavailable,
+    TableAlreadyExists,
 };
 
 pub const TableInfo = struct {
@@ -6049,6 +6050,14 @@ pub fn initTableFromSchemaBytes(
 
     var write_lock = try acquireTableWriteLock(allocator, root_dir, schema_obj.table_name);
     defer write_lock.release();
+
+    if (comptime builtin.os.tag == .linux) {
+        // An ordinary schema-creation call is not permission to reset an
+        // existing published or recoverable table. Hold the same object lock
+        // across the check and the normal creation/publication below.
+        const dir = write_lock.receipt_dir orelse return error.StorageUnavailable;
+        try @import("pinned_wal.zig").requireNewTable(dir.fd(), schema_obj.table_name);
+    }
 
     const schema_path = try schemaMetaPath(allocator, root_dir, schema_obj.table_name);
     defer allocator.free(schema_path);

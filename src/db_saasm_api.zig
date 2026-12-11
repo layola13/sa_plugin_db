@@ -15,6 +15,7 @@ const SA_DB_ERR_IO: u32 = 8;
 const SA_DB_ERR_CONSTRAINT: u32 = 9;
 // Data was published, but the directory barrier could not be confirmed.
 const SA_DB_ERR_COMMIT_UNCERTAIN: u32 = 10;
+const SA_DB_ERR_TABLE_EXISTS: u32 = 11;
 
 const DECIMAL_MAX_SCALE: u32 = 18;
 const MS_PER_DAY: u64 = 86_400_000;
@@ -371,6 +372,7 @@ fn tableStatus(err: table.TableError) u32 {
         error.ConstraintViolation => SA_DB_ERR_CONSTRAINT,
         error.CommitUncertain => SA_DB_ERR_COMMIT_UNCERTAIN,
         error.StorageUnavailable => SA_DB_ERR_IO,
+        error.TableAlreadyExists => SA_DB_ERR_TABLE_EXISTS,
     };
 }
 
@@ -863,6 +865,8 @@ pub export fn sa_db_init_schema(
     schema_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    const slot = out_info orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    slot.* = std.mem.zeroes(SaDbTableInfo);
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const schema_path = requiredBytes(schema_path_ptr, schema_path_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const schema_source = requiredBytes(schema_ptr, schema_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;

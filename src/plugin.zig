@@ -387,6 +387,7 @@ fn isDbCliError(err: anyerror) bool {
         error.ConstraintViolation,
         error.CommitUncertain,
         error.StorageUnavailable,
+        error.TableAlreadyExists,
         error.FuelExhausted,
         error.InvalidFuelLimit,
         error.AotLibraryInvalid,
@@ -447,6 +448,7 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
         error.StaleMetadata => "retry the DB operation after refreshing table metadata",
         error.ConstraintViolation => "use unique values for columns with unique DB indexes",
         error.CommitUncertain => "reconcile using a fresh reader and a stable business ID; do not blindly retry",
+        error.TableAlreadyExists => "open the existing table; schema creation does not reset it",
         error.StorageUnavailable => "check support for the bound table directory and regular WAL/lock objects; no pathname fallback is used",
         error.FuelExhausted => "raise the limit with --fuel <steps> or SA_DB_QMOD_FUEL, or simplify the query module",
         error.InvalidFuelLimit => "use a positive integer step budget for --fuel or SA_DB_QMOD_FUEL",
@@ -489,6 +491,7 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.StaleMetadata => "DB table metadata changed during exec",
         error.ConstraintViolation => "DB constraint violation",
         error.CommitUncertain => "DB commit result is uncertain",
+        error.TableAlreadyExists => "DB table already exists or has retained storage state",
         error.StorageUnavailable => "DB durable storage object unavailable",
         error.FuelExhausted => "DB query fuel exhausted",
         error.InvalidFuelLimit => "invalid DB fuel limit",
@@ -556,6 +559,7 @@ fn mapTableError(err: table.TableError) anyerror {
         error.ConstraintViolation => error.ConstraintViolation,
         error.CommitUncertain => error.CommitUncertain,
         error.StorageUnavailable => error.StorageUnavailable,
+        error.TableAlreadyExists => error.TableAlreadyExists,
     };
 }
 
@@ -581,6 +585,7 @@ fn mapQmodError(err: qmod.ExecError) anyerror {
         error.ConstraintViolation => error.ConstraintViolation,
         error.CommitUncertain => error.CommitUncertain,
         error.StorageUnavailable => error.StorageUnavailable,
+        error.TableAlreadyExists => error.TableAlreadyExists,
         error.FuelExhausted => error.FuelExhausted,
         error.InvalidFuelLimit => error.InvalidFuelLimit,
         error.AotLibraryInvalid => error.AotLibraryInvalid,

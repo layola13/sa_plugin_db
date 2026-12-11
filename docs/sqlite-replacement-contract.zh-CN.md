@@ -260,3 +260,23 @@ checkpoint 帮另一个掩盖陈旧缓存。每次按全部 512 项 ID 查存在
 已验证真实 Linux ReleaseSafe `5afdcf83…`（上节完整 SHA）；3/3，测试专用 SQLite 3.53.1
 `WAL` + `synchronous=FULL` 两种顺序的五个业务观察点均相同。不是跨表事务，未测试重启系统、
 设备断电或真实生产数据，也没有并发性能结论。
+
+### P0：持久化建表不等于重置现有业务表
+
+Linux 的 `sa_db_init_schema` 在原已打开目录的同一排他 `.write.lock` 内，先检查固定引擎对象
+`.manifest`、`.meta`、`.meta.0`、`.wal`。已存在时明确返回 **`SA_DB_ERR_TABLE_EXISTS`（11）**
+并清空结果，不把新旧 schema 当成删除/迁移许可。无法确定对象是否缺失时拒绝；调用方应打开核对，不能
+以移除文件、忽略错误或静默清库重试。预置的普通输入 schema 仍可用于第一次创建。此阶段不推断每种历史
+孤儿文件的含义，不改变内存/显式非持久模式或其他系统；原始 FFI 根参数仍不是宿主能力。已有隐式重置
+预期的调用方必须显式处理状态 11；这不是 SQLite 的 SQL 解析器或一般迁移工具。
+
+实际 ReleaseSafe `74fd24d1d1dbb714299dbeaed23196bec8a0c9871bfb954c8c9b7089caf97fd2`：
+256 张真实合成订单已提交，分 WAL 尚未折叠和已 checkpoint 两种状态，各由新进程提交同一或另一份
+合法 schema，四个结果都是状态 11 且回执全零，所有文件名与内容 SHA 不变。新进程核完所有金额，
+仍是 256 行、epoch 2。两个并发正常初建同一张空表，恰好一个成功、一个得到 11，独立读者随后能打开。
+
+```sh
+zig build -j2 -Doptimize=ReleaseSafe install check-create-keeps-orders check-pinned-wal check-unique-order-ack check-acknowledged-wal check-acknowledged-writers check-order-reconciliation check-cross-process-order-snapshots check-sal-facade --summary all
+```
+
+21/21。以上只在新建自有夹具上验证新版本，没有操作真实数据库或在旧版重演事故。

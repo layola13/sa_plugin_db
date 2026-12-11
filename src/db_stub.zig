@@ -105,6 +105,7 @@ pub const ScopedTimer = struct {
 };
 
 pub const ExecError = error{
+    TableAlreadyExists,
     StorageUnavailable,
     CommitUncertain,
     OutOfMemory,
@@ -534,6 +535,7 @@ fn mapTableError(err: table_mod.TableError) ExecError {
         error.ConstraintViolation => ExecError.ConstraintViolation,
         error.CommitUncertain => ExecError.CommitUncertain,
         error.StorageUnavailable => ExecError.StorageUnavailable,
+        error.TableAlreadyExists => ExecError.TableAlreadyExists,
     };
 }
 

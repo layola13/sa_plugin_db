@@ -118,6 +118,14 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const create_contract = b.step("check-create-keeps-orders", "Check cooperative Linux creators never reset a published orders table.");
+    const create_orders = b.addSystemCommand(&.{ "python3", "verification/check_create_keeps_orders.py" });
+    create_orders.addFileInput(b.path("verification/check_create_keeps_orders.py"));
+    create_orders.addFileInput(b.path("verification/check_unique_order_ack.py"));
+    create_orders.addFileArg(lib.getEmittedBin());
+    create_orders.addArg(pathFromRoot(b, ".zig-cache/db-create-keeps-orders"));
+    create_contract.dependOn(&create_orders.step);
+
     const cross_snapshots = b.step("check-cross-process-order-snapshots", "Compare held and new order snapshots around independent commits (SQLite test oracle only).");
     const mixed_orders = b.addSystemCommand(&.{ "python3", "verification/check_cross_process_order_snapshots.py" });
     mixed_orders.addFileInput(b.path("verification/check_cross_process_order_snapshots.py"));
