@@ -7645,31 +7645,43 @@ pub fn beginWriteTransaction(
     var write_lock_transferred = false;
     errdefer if (!write_lock_transferred) write_lock.release();
 
+    var meta = try loadWritableMeta(allocator, root_dir, table_name);
+    var meta_transferred = false;
+    errdefer if (!meta_transferred) meta.deinit(allocator);
+    if (meta.locked) return TableError.Locked;
+
     // WAL Phase 2: a dirty WAL means un-checkpointed commits exist (possibly
     // from a crashed process). If the checkpoint threshold is reached, fold
     // them into the durable state via a disk checkpoint. Otherwise replay
     // the committed WAL prefix into the new transaction's in-memory state
     // (memtable overlay), so the tx observes un-checkpointed rows without
-    // paying a synchronous full checkpoint on every begin.
-    // (We already hold the write lock, so call the locked variant directly.)
-    var wal_overlay_replay = false;
+    // paying a synchronous full checkpoint on every begin. The WAL is read
+    // and parsed once here (incrementally, from the overlay cache point
+    // when possible); epoch units (docs §10) force the disk checkpoint
+    // because the row overlay cannot absorb a wholesale segment
+    // replacement. (We already hold the write lock, so call the locked
+    // variants directly.)
+    var overlay: ?WalOverlayWork = null;
+    defer if (overlay) |*work| work.deinit(allocator);
     if (!isMemoryRoot(root_dir) and !skipDurabilitySync()) {
-        if (walIsDirty(allocator, root_dir, table_name)) {
-            // Epoch units (docs §10) also force the disk
-            // checkpoint: the row overlay cannot absorb a
-            // wholesale segment replacement.
-            if (walShouldCheckpoint(allocator, root_dir, table_name) or walContainsEpochRecords(allocator, root_dir, table_name)) {
+        const wal_size = walFileSize(allocator, root_dir, table_name);
+        if (wal_size > 0) {
+            var fold = walShouldCheckpoint(allocator, root_dir, table_name);
+            if (!fold) {
+                overlay = try walOverlayPrepare(allocator, root_dir, table_name, meta, wal_size);
+                // Null means epoch units or an unreadable WAL: fold through
+                // the checkpoint, which surfaces any real error.
+                fold = overlay == null;
+            }
+            if (fold) {
                 try checkpointWalLocked(allocator, root_dir, table_name);
-            } else {
-                wal_overlay_replay = true;
+                const fresh_meta = try loadWritableMeta(allocator, root_dir, table_name);
+                meta.deinit(allocator);
+                meta = fresh_meta;
+                if (meta.locked) return TableError.Locked;
             }
         }
     }
-
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    var meta_transferred = false;
-    errdefer if (!meta_transferred) meta.deinit(allocator);
-    if (meta.locked) return TableError.Locked;
 
     const tx = try allocator.create(WriteTransaction);
     errdefer allocator.destroy(tx);
@@ -7688,12 +7700,12 @@ pub fn beginWriteTransaction(
     };
     write_lock_transferred = true;
     meta_transferred = true;
-    if (wal_overlay_replay) {
+    if (overlay) |*work| {
         // Memtable overlay: replay the committed WAL prefix into this tx.
         // wal_capture is held false during replay so replayed ops are not
         // re-staged for commit; tx.meta.epoch advances to the WAL tip so the
         // eventual commit chains its base_epoch correctly.
-        walOverlayReplayIntoTx(allocator, tx) catch |err| {
+        walOverlayApply(allocator, tx, work) catch |err| {
             tx.deinit(allocator);
             allocator.destroy(tx);
             return err;
@@ -7704,32 +7716,332 @@ pub fn beginWriteTransaction(
     return tx;
 }
 
-/// Replay the committed WAL prefix (below the checkpoint threshold) into a
-/// freshly begun write transaction: the memtable overlay. After this, the tx
-/// observes un-checkpointed rows (upsert key lookups hit them) while the
-/// durable state on disk is untouched.
-fn walOverlayReplayIntoTx(allocator: std.mem.Allocator, tx: *WriteTransaction) TableError!void {
-    const path = try walFilePath(allocator, tx.root_dir, tx.table_name);
-    defer allocator.free(path);
-    const data = sio.cwd().readFileAlloc(allocator, path, std.math.maxInt(usize)) catch |err| switch (err) {
-        error.FileNotFound => return, // raced with a checkpoint; tx stays at disk state
-        else => return mapFileError(err),
+// --- overlay replay cache -------------------------------------------------
+// Process-local cache of the memtable-overlay replay result for one table:
+// the pending-append column buffers produced by replaying the WAL's
+// committed prefix, validated by (disk_epoch, valid WAL bytes consumed).
+// Begin otherwise re-reads, re-parses (CRC-64) and re-replays the whole WAL
+// on every transaction, so one large un-checkpointed batch makes every
+// following small begin O(batch). With the cache, begin clones the buffers
+// and replays only the WAL tail appended since the cached point. The WAL
+// on disk stays authoritative: a fold advances the disk epoch (cache miss),
+// a truncate shrinks the WAL below the cached length (miss), and appends
+// only extend the tail the incremental replay parses; the cached length
+// stops at the valid prefix, so a torn tail mirrors full-parse behavior
+// exactly. Only append-shaped overlay results are cached (no materialized
+// buffers, no dict/blob ops); anything else drops the entry and replays in
+// full. Crash safety is unchanged: the cache never reaches disk.
+const WalOverlayCacheEntry = struct {
+    disk_epoch: u64,
+    wal_valid_bytes: u64,
+    tip_epoch: u64,
+    pending_row_count: u64,
+    columns: [][]u8, // owned by unsafe_init_cache_allocator
+};
+var wal_overlay_cache_mutex: std.atomic.Mutex = .unlocked;
+var wal_overlay_cache: std.StringHashMap(WalOverlayCacheEntry) = undefined;
+var wal_overlay_cache_init: bool = false;
+const WAL_OVERLAY_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+fn walOverlayCacheFreeEntry(entry: *WalOverlayCacheEntry) void {
+    for (entry.columns) |col| unsafe_init_cache_allocator.free(col);
+    unsafe_init_cache_allocator.free(entry.columns);
+}
+
+fn walOverlayCacheDrop(root_dir: []const u8, table_name: []const u8) void {
+    while (!wal_overlay_cache_mutex.tryLock()) std.atomic.spinLoopHint();
+    defer wal_overlay_cache_mutex.unlock();
+    if (!wal_overlay_cache_init) return;
+    const key = walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name) catch return;
+    defer unsafe_init_cache_allocator.free(key);
+    if (wal_overlay_cache.fetchRemove(key)) |kv| {
+        unsafe_init_cache_allocator.free(kv.key);
+        var entry = kv.value;
+        walOverlayCacheFreeEntry(&entry);
+    }
+}
+
+const WalOverlaySnapshot = struct {
+    wal_valid_bytes: u64,
+    tip_epoch: u64,
+    pending_row_count: u64,
+    columns: [][]u8, // owned by the caller's allocator
+
+    fn deinit(self: *WalOverlaySnapshot, allocator: std.mem.Allocator) void {
+        for (self.columns) |col| allocator.free(col);
+        allocator.free(self.columns);
+    }
+};
+
+/// Clone the cached overlay for this table if it still describes the WAL
+/// prefix at `disk_epoch` within `wal_size`. Any mismatch, shape drift or
+/// allocation failure answers null and the caller replays in full.
+fn walOverlayCacheSnapshot(
+    allocator: std.mem.Allocator,
+    root_dir: []const u8,
+    table_name: []const u8,
+    meta: TableMeta,
+    wal_size: u64,
+) ?WalOverlaySnapshot {
+    while (!wal_overlay_cache_mutex.tryLock()) std.atomic.spinLoopHint();
+    defer wal_overlay_cache_mutex.unlock();
+    if (!wal_overlay_cache_init) return null;
+    const key = walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name) catch return null;
+    defer unsafe_init_cache_allocator.free(key);
+    const entry = wal_overlay_cache.get(key) orelse return null;
+    if (entry.disk_epoch != meta.epoch) return null;
+    if (entry.wal_valid_bytes > wal_size) return null;
+    if (entry.columns.len != meta.columns.len) return null;
+    for (entry.columns, meta.columns) |col, column| {
+        const expected = std.math.mul(u64, entry.pending_row_count, column.stride) catch return null;
+        if (col.len != expected) return null;
+    }
+    const columns = allocator.alloc([]u8, entry.columns.len) catch return null;
+    var filled: usize = 0;
+    for (entry.columns, 0..) |col, idx| {
+        columns[idx] = allocator.dupe(u8, col) catch {
+            for (columns[0..filled]) |done| allocator.free(done);
+            allocator.free(columns);
+            return null;
+        };
+        filled += 1;
+    }
+    return .{
+        .wal_valid_bytes = entry.wal_valid_bytes,
+        .tip_epoch = entry.tip_epoch,
+        .pending_row_count = entry.pending_row_count,
+        .columns = columns,
     };
-    defer allocator.free(data);
-    if (data.len == 0) return;
+}
+
+/// Store the overlay result of a begin for the next one. Best-effort: any
+/// failure just leaves the next begin to replay in full.
+fn walOverlayCacheStore(
+    root_dir: []const u8,
+    table_name: []const u8,
+    disk_epoch: u64,
+    wal_valid_bytes: u64,
+    tip_epoch: u64,
+    tx: *const WriteTransaction,
+) void {
+    var total_bytes: usize = 0;
+    for (tx.pending_append_buffers) |buf| total_bytes += buf.items.len;
+    if (total_bytes > WAL_OVERLAY_CACHE_MAX_BYTES) {
+        walOverlayCacheDrop(root_dir, table_name);
+        return;
+    }
+    const columns = unsafe_init_cache_allocator.alloc([]u8, tx.meta.columns.len) catch return;
+    var filled: usize = 0;
+    var stored = false;
+    defer if (!stored) {
+        for (columns[0..filled]) |col| unsafe_init_cache_allocator.free(col);
+        unsafe_init_cache_allocator.free(columns);
+    };
+    for (tx.meta.columns, 0..) |_, idx| {
+        const items = if (idx < tx.pending_append_buffers.len) tx.pending_append_buffers[idx].items else &.{};
+        columns[idx] = unsafe_init_cache_allocator.dupe(u8, items) catch return;
+        filled += 1;
+    }
+
+    while (!wal_overlay_cache_mutex.tryLock()) std.atomic.spinLoopHint();
+    defer wal_overlay_cache_mutex.unlock();
+    if (!wal_overlay_cache_init) {
+        wal_overlay_cache = std.StringHashMap(WalOverlayCacheEntry).init(unsafe_init_cache_allocator);
+        wal_overlay_cache_init = true;
+    }
+    const key = walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name) catch return;
+    const gop = wal_overlay_cache.getOrPut(key) catch {
+        unsafe_init_cache_allocator.free(key);
+        return;
+    };
+    if (gop.found_existing) {
+        unsafe_init_cache_allocator.free(key);
+        walOverlayCacheFreeEntry(gop.value_ptr);
+    }
+    gop.value_ptr.* = .{
+        .disk_epoch = disk_epoch,
+        .wal_valid_bytes = wal_valid_bytes,
+        .tip_epoch = tip_epoch,
+        .pending_row_count = tx.pending_append_row_count,
+        .columns = columns,
+    };
+    stored = true;
+}
+
+/// Prepared memtable overlay for one begin: the WAL bytes not yet covered
+/// by the cache (the whole WAL on a cache miss), parsed once, with the
+/// applicable transactions collected. `applicable` payloads borrow `data`.
+const WalOverlayWork = struct {
+    data: []u8,
+    records: []WalParsedRecord,
+    applicable: std.array_list.Managed(WalApplicableTx),
+    snapshot: ?WalOverlaySnapshot,
+    disk_epoch: u64,
+    base_valid_bytes: u64,
+    valid_bytes: usize,
+    tip_epoch_start: u64,
+    has_dict_blob_ops: bool,
+
+    fn deinit(self: *WalOverlayWork, allocator: std.mem.Allocator) void {
+        for (self.applicable.items) |*t| t.ops.deinit();
+        self.applicable.deinit();
+        allocator.free(self.records);
+        allocator.free(self.data);
+        if (self.snapshot) |*snap| snap.deinit(allocator);
+    }
+};
+
+/// Overlay work for a WAL that vanished under us (raced fold): no rows to
+/// replay, cache dropped, tx stays at disk state.
+fn walOverlayEmptyWork(
+    allocator: std.mem.Allocator,
+    root_dir: []const u8,
+    table_name: []const u8,
+    meta: TableMeta,
+    snapshot: *?WalOverlaySnapshot,
+) TableError!?WalOverlayWork {
+    walOverlayCacheDrop(root_dir, table_name);
+    if (snapshot.*) |*snap| snap.deinit(allocator);
+    snapshot.* = null;
+    return .{
+        .data = try allocator.dupe(u8, &.{}),
+        .records = try allocator.alloc(WalParsedRecord, 0),
+        .applicable = std.array_list.Managed(WalApplicableTx).init(allocator),
+        .snapshot = null,
+        .disk_epoch = meta.epoch,
+        .base_valid_bytes = 0,
+        .valid_bytes = 0,
+        .tip_epoch_start = meta.epoch,
+        .has_dict_blob_ops = false,
+    };
+}
+
+/// Read and parse the WAL once for the overlay decision. Returns null when
+/// the WAL carries epoch units or cannot be read: the caller folds through
+/// the disk checkpoint instead (the pre-cache behavior for both cases).
+fn walOverlayPrepare(
+    allocator: std.mem.Allocator,
+    root_dir: []const u8,
+    table_name: []const u8,
+    meta: TableMeta,
+    wal_size: u64,
+) TableError!?WalOverlayWork {
+    var snapshot = walOverlayCacheSnapshot(allocator, root_dir, table_name, meta, wal_size);
+    errdefer if (snapshot) |*snap| snap.deinit(allocator);
+    const base_valid_bytes: u64 = if (snapshot) |snap| snap.wal_valid_bytes else 0;
+
+    const path = try walFilePath(allocator, root_dir, table_name);
+    defer allocator.free(path);
+    const data: []u8 = blk: {
+        if (base_valid_bytes == 0) {
+            break :blk sio.cwd().readFileAlloc(allocator, path, std.math.maxInt(usize)) catch |err| switch (err) {
+                error.FileNotFound => return walOverlayEmptyWork(allocator, root_dir, table_name, meta, &snapshot), // raced a fold; tx stays at disk state
+                else => {
+                    if (snapshot) |*snap| snap.deinit(allocator);
+                    snapshot = null;
+                    return null;
+                },
+            };
+        }
+        var file = sio.cwd().openFile(path, .{ .mode = .read_only }) catch |err| switch (err) {
+            error.FileNotFound => return walOverlayEmptyWork(allocator, root_dir, table_name, meta, &snapshot),
+            else => {
+                if (snapshot) |*snap| snap.deinit(allocator);
+                snapshot = null;
+                return null;
+            },
+        };
+        defer file.close();
+        file.seekTo(base_valid_bytes) catch {
+            if (snapshot) |*snap| snap.deinit(allocator);
+            snapshot = null;
+            return null;
+        };
+        break :blk file.readToEndAlloc(allocator, std.math.maxInt(usize)) catch {
+            if (snapshot) |*snap| snap.deinit(allocator);
+            snapshot = null;
+            return null;
+        };
+    };
+    errdefer allocator.free(data);
+
     const parsed = try walParseValidPrefix(allocator, data);
-    defer allocator.free(parsed.records);
-    const disk_epoch = tx.meta.epoch;
-    var applicable = try walCollectApplicableTxs(allocator, parsed.records, disk_epoch);
-    defer {
+    errdefer allocator.free(parsed.records);
+    for (parsed.records) |rec| {
+        if (walIsEpochRecordTag(rec.tag)) {
+            // Epoch units fold through the checkpoint; the cached row
+            // overlay no longer describes the WAL prefix.
+            walOverlayCacheDrop(root_dir, table_name);
+            allocator.free(parsed.records);
+            allocator.free(data);
+            if (snapshot) |*snap| snap.deinit(allocator);
+            return null;
+        }
+    }
+    const tip_epoch_start: u64 = if (snapshot) |snap| snap.tip_epoch else meta.epoch;
+    var applicable = try walCollectApplicableTxs(allocator, parsed.records, tip_epoch_start);
+    errdefer {
         for (applicable.items) |*t| t.ops.deinit();
         applicable.deinit();
     }
-    if (applicable.items.len == 0) return;
-    const tip_epoch = try walReplayApplicableTxsIntoTx(allocator, tx, applicable.items, disk_epoch);
+    var has_dict_blob_ops = false;
+    for (applicable.items) |tx_rec| {
+        for (tx_rec.ops.items) |op| {
+            if (op.tag != WAL_RECORD_ROW) has_dict_blob_ops = true;
+        }
+    }
+    return .{
+        .data = data,
+        .records = parsed.records,
+        .applicable = applicable,
+        .snapshot = snapshot,
+        .disk_epoch = meta.epoch,
+        .base_valid_bytes = base_valid_bytes,
+        .valid_bytes = parsed.valid_bytes,
+        .tip_epoch_start = tip_epoch_start,
+        .has_dict_blob_ops = has_dict_blob_ops,
+    };
+}
+
+/// Apply a prepared overlay to a freshly begun write transaction: install
+/// the cached pending buffers (if any), replay the applicable tail without
+/// staging it for commit, advance tx.meta.epoch to the WAL tip, and refresh
+/// the cache for the next begin. After this, the tx observes
+/// un-checkpointed rows while the durable state on disk is untouched.
+fn walOverlayApply(allocator: std.mem.Allocator, tx: *WriteTransaction, work: *WalOverlayWork) TableError!void {
+    if (work.snapshot) |snap| {
+        tx.pending_append_buffers = try allocateColumnBuffers(tx.allocator, tx.meta.columns.len);
+        for (snap.columns, 0..) |col, idx| {
+            try tx.pending_append_buffers[idx].appendSlice(col);
+        }
+        tx.pending_append_row_count = snap.pending_row_count;
+        tx.meta.row_count = tx.base_row_count + snap.pending_row_count;
+        if (snap.pending_row_count != 0) {
+            tx.dirty = true;
+            tx.rows_dirty = true;
+        }
+    }
+    const tip_epoch = walReplayApplicableTxsIntoTx(allocator, tx, work.applicable.items, work.tip_epoch_start) catch |err| {
+        walOverlayCacheDrop(tx.root_dir, tx.table_name);
+        return err;
+    };
     // base_row_count stays at the on-disk count: replayed rows land in
     // pending_append_buffers (or materialized buffers), indexed from there.
     tx.meta.epoch = tip_epoch;
+
+    const cacheable = tx.buffers.len == 0 and tx.deleted_rows.len == 0 and !work.has_dict_blob_ops;
+    if (cacheable) {
+        walOverlayCacheStore(
+            tx.root_dir,
+            tx.table_name,
+            work.disk_epoch,
+            work.base_valid_bytes + @as(u64, @intCast(work.valid_bytes)),
+            tip_epoch,
+            tx,
+        );
+    } else {
+        walOverlayCacheDrop(tx.root_dir, tx.table_name);
+    }
 }
 
 pub fn destroyWriteTransaction(allocator: std.mem.Allocator, tx: *WriteTransaction) void {
@@ -8638,6 +8950,7 @@ fn walDeleteIfExists(allocator: std.mem.Allocator, root_dir: []const u8, table_n
     defer allocator.free(path);
     walForgetDirSynced(path);
     epochTipCacheDrop(root_dir, table_name);
+    walOverlayCacheDrop(root_dir, table_name);
     sio.cwd().deleteFile(path) catch {};
 }
 
@@ -10504,6 +10817,7 @@ fn checkpointWalLockedBudget(allocator: std.mem.Allocator, root_dir: []const u8,
 
 pub fn checkpointWalLocked(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!void {
     _ = try checkpointWalLockedBudget(allocator, root_dir, table_name, null);
+    walOverlayCacheDrop(root_dir, table_name);
 }
 
 /// Fold at most `max_units` committed units, taking and
@@ -10779,6 +11093,24 @@ fn txHasUniqueBlobEqIndex(tx: *const WriteTransaction) bool {
 /// the WAL ack. Keys are compared by raw column bytes (integer and
 /// float bit patterns alike), matching the sorted-adjacency check the
 /// index builders run on the legacy path.
+fn uniqueScanInsert(
+    seen: *std.StringHashMap(void),
+    key_arena: *std.heap.ArenaAllocator,
+    key1: []const u8,
+    key2: ?[]const u8,
+) TableError!void {
+    if (key2) |k2| {
+        const combined = try key_arena.allocator().alloc(u8, key1.len + k2.len);
+        @memcpy(combined[0..key1.len], key1);
+        @memcpy(combined[key1.len..], k2);
+        const entry = try seen.getOrPut(combined);
+        if (entry.found_existing) return TableError.ConstraintViolation;
+    } else {
+        const entry = try seen.getOrPut(key1);
+        if (entry.found_existing) return TableError.ConstraintViolation;
+    }
+}
+
 fn validateTxUniqueConstraints(tx: *WriteTransaction) TableError!void {
     var has_unique = false;
     for (tx.meta.indexes) |index| {
@@ -10788,6 +11120,91 @@ fn validateTxUniqueConstraints(tx: *WriteTransaction) TableError!void {
         }
     }
     if (!has_unique or !tx.rows_dirty) return;
+
+    // Append-shaped transactions (the small-tx WAL commit shape: overlay
+    // plus staged rows in pending_append_buffers, nothing materialized,
+    // no deletes) scan keys in place: base rows from the unique columns'
+    // segment mappings (hash-validated, as materialization would) and
+    // pending rows from the pending buffers. The previous shape
+    // materialized every column first — mmap, SHA-256 and a full copy of
+    // the whole table per commit — so a one-row commit on a large
+    // unique-index table paid O(table) before its single fdatasync.
+    // Non-unique columns are no longer hash-validated at commit; their
+    // corruption still surfaces at fold/read verification. Any other
+    // transaction shape keeps the materializing scan below.
+    const append_shaped = tx.buffers.len == 0 and tx.deleted_rows.len == 0 and
+        tx.meta.row_count == tx.base_row_count + tx.pending_append_row_count;
+    if (append_shaped) {
+        try validateTransactionBuffers(tx);
+        var segment_rows: u64 = 0;
+        for (tx.meta.segments) |segment| {
+            segment_rows = std.math.add(u64, segment_rows, segment.rows) catch return TableError.CursorOverflow;
+        }
+        if (segment_rows != tx.base_row_count) return TableError.VerifyFailed;
+
+        for (tx.meta.indexes) |index| {
+            if (!index.unique) continue;
+            const col1: usize = @intCast(index.column_index);
+            if (col1 >= tx.meta.columns.len) return TableError.VerifyFailed;
+            const stride1: usize = @intCast(tx.meta.columns[col1].stride);
+            var col2: ?usize = null;
+            var stride2: usize = 0;
+            if (index.column_index2) |c2| {
+                col2 = @intCast(c2);
+                if (col2.? >= tx.meta.columns.len) return TableError.VerifyFailed;
+                stride2 = @intCast(tx.meta.columns[col2.?].stride);
+            }
+
+            var seen = std.StringHashMap(void).init(tx.allocator);
+            defer seen.deinit();
+            try seen.ensureTotalCapacity(@intCast(tx.meta.row_count));
+            var key_arena = std.heap.ArenaAllocator.init(tx.allocator);
+            defer key_arena.deinit();
+
+            // Segment mappings stay alive while `seen` borrows their keys.
+            var mapped = std.array_list.Managed(MappedReadRegion).init(tx.allocator);
+            defer {
+                for (mapped.items) |region| releaseMappedRegion(tx.allocator, region);
+                mapped.deinit();
+            }
+            for (tx.meta.segments) |segment| {
+                const mapped1 = try mappedSegmentColumnBytes(tx.allocator, tx.root_dir, segment, col1, tx.meta.columns[col1].stride);
+                try mapped.append(mapped1);
+                const bytes1 = mappedRegionBytes(mapped1);
+                try validateFileMetaBytes(segment.files[col1], bytes1);
+                var bytes2: []const u8 = &.{};
+                if (col2) |c2| {
+                    const mapped2 = try mappedSegmentColumnBytes(tx.allocator, tx.root_dir, segment, c2, tx.meta.columns[c2].stride);
+                    try mapped.append(mapped2);
+                    bytes2 = mappedRegionBytes(mapped2);
+                    try validateFileMetaBytes(segment.files[c2], bytes2);
+                }
+                var row: u64 = 0;
+                while (row < segment.rows) : (row += 1) {
+                    const off1: usize = @intCast(row * @as(u64, @intCast(stride1)));
+                    const key1 = bytes1[off1 .. off1 + stride1];
+                    const key2: ?[]const u8 = if (col2 != null) blk: {
+                        const off2: usize = @intCast(row * @as(u64, @intCast(stride2)));
+                        break :blk bytes2[off2 .. off2 + stride2];
+                    } else null;
+                    try uniqueScanInsert(&seen, &key_arena, key1, key2);
+                }
+            }
+            if (tx.pending_append_buffers.len != 0) {
+                var row: u64 = 0;
+                while (row < tx.pending_append_row_count) : (row += 1) {
+                    const off1: usize = @intCast(row * @as(u64, @intCast(stride1)));
+                    const key1 = tx.pending_append_buffers[col1].items[off1 .. off1 + stride1];
+                    const key2: ?[]const u8 = if (col2) |c2| blk: {
+                        const off2: usize = @intCast(row * @as(u64, @intCast(stride2)));
+                        break :blk tx.pending_append_buffers[c2].items[off2 .. off2 + stride2];
+                    } else null;
+                    try uniqueScanInsert(&seen, &key_arena, key1, key2);
+                }
+            }
+        }
+        return;
+    }
 
     try materializeTransactionBuffers(tx);
     try validateTransactionBuffers(tx);
@@ -31284,4 +31701,110 @@ test "probe abi9011: compact/lock/unlock after wal commit do not lose the wal co
     const found = try snapshotFindU64(snapshot, 0, 3);
     try std.testing.expect(found.found);
     try std.testing.expectEqual(@as(u64, 30), try snapshotGetU64(snapshot, 1, found.row_index));
+}
+
+test "probe smalltx: overlay cache begins observe wal rows, unique dup rejected, fold keeps rows" {
+    var original_cwd = try sio.cwd().openDir(".", .{});
+    defer original_cwd.close();
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+    try (sio.Dir{ .inner = tmp_dir.dir }).setAsCwd();
+    defer original_cwd.setAsCwd() catch {};
+
+    const table_name = "probe_smalltx";
+    try walTestInitTable(std.testing.allocator, table_name);
+
+    // One batch transaction: 40 rows acked into the WAL only. Every later
+    // begin must observe them through the memtable overlay (first begin
+    // replays in full and populates the overlay cache; later begins clone
+    // the cache and replay only the appended tail).
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        var i: u64 = 1;
+        while (i <= 40) : (i += 1) {
+            const row = walTestRow(i, i * 10);
+            _ = try writeTransactionInsertRawRow(tx, &row);
+        }
+        const committed = try commitWriteTransaction(std.testing.allocator, tx);
+        destroyWriteTransaction(std.testing.allocator, tx);
+        try std.testing.expectEqual(@as(u64, 40), committed.row_count);
+    }
+    try std.testing.expect(walIsDirty(std.testing.allocator, ".", table_name));
+
+    // Small transaction on top of the un-checkpointed batch.
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        try std.testing.expectEqual(@as(u64, 40), writeTransactionInfo(tx).row_count);
+        const row = walTestRow(41, 410);
+        _ = try writeTransactionInsertRawRow(tx, &row);
+        const committed = try commitWriteTransaction(std.testing.allocator, tx);
+        destroyWriteTransaction(std.testing.allocator, tx);
+        try std.testing.expectEqual(@as(u64, 41), committed.row_count);
+    }
+
+    // Duplicate unique key against an overlay row must still be rejected
+    // at commit by the append-shaped unique scan.
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        try std.testing.expectEqual(@as(u64, 41), writeTransactionInfo(tx).row_count);
+        const row = walTestRow(41, 999);
+        _ = try writeTransactionInsertRawRow(tx, &row);
+        try std.testing.expectError(
+            TableError.ConstraintViolation,
+            commitWriteTransaction(std.testing.allocator, tx),
+        );
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+
+    // Duplicate against a batch (overlay) row, then a clean small commit.
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        const dup = walTestRow(7, 999);
+        _ = try writeTransactionInsertRawRow(tx, &dup);
+        try std.testing.expectError(
+            TableError.ConstraintViolation,
+            commitWriteTransaction(std.testing.allocator, tx),
+        );
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        try std.testing.expectEqual(@as(u64, 41), writeTransactionInfo(tx).row_count);
+        const row = walTestRow(42, 420);
+        _ = try writeTransactionInsertRawRow(tx, &row);
+        const committed = try commitWriteTransaction(std.testing.allocator, tx);
+        destroyWriteTransaction(std.testing.allocator, tx);
+        try std.testing.expectEqual(@as(u64, 42), committed.row_count);
+    }
+
+    // Fold the WAL into segments; begins after the fold (cache dropped,
+    // disk epoch advanced) must observe the same rows, and the unique
+    // scan must now reject duplicates against segment rows.
+    try checkpointWalIfDirty(std.testing.allocator, ".", table_name);
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        try std.testing.expectEqual(@as(u64, 42), writeTransactionInfo(tx).row_count);
+        const dup = walTestRow(42, 999);
+        _ = try writeTransactionInsertRawRow(tx, &dup);
+        try std.testing.expectError(
+            TableError.ConstraintViolation,
+            commitWriteTransaction(std.testing.allocator, tx),
+        );
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+    {
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        const row = walTestRow(43, 430);
+        _ = try writeTransactionInsertRawRow(tx, &row);
+        const committed = try commitWriteTransaction(std.testing.allocator, tx);
+        destroyWriteTransaction(std.testing.allocator, tx);
+        try std.testing.expectEqual(@as(u64, 43), committed.row_count);
+    }
+
+    const snapshot = try openReadSnapshot(std.testing.allocator, ".", table_name);
+    defer snapshot.destroy();
+    try std.testing.expectEqual(@as(u64, 43), snapshot.row_count);
+    const found = try snapshotFindU64(snapshot, 0, 41);
+    try std.testing.expect(found.found);
+    try std.testing.expectEqual(@as(u64, 410), try snapshotGetU64(snapshot, 1, found.row_index));
 }
