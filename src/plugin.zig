@@ -678,10 +678,14 @@ fn runDbExec(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *st
     }
 }
 
+fn cliTableIdentifier(name: []const u8) error{InvalidPath}![]const u8 {
+    return if (schema.isTableIdentifier(name)) name else error.InvalidPath;
+}
+
 fn runDbIngest(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 5) return error.MissingSourcePath;
     if (argv.len > 5) return error.UnexpectedArgument;
-    const info = table.ingestTable(allocator, ".", argv[3], argv[4]) catch |err| return mapTableError(err);
+    const info = table.ingestTable(allocator, ".", try cliTableIdentifier(argv[3]), argv[4]) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -694,7 +698,7 @@ fn runDbIndexU64(allocator: std.mem.Allocator, argv: []const []const u8, stdout:
         if (!std.mem.eql(u8, argv[5], "unique")) return error.UnexpectedArgument;
         break :blk true;
     } else false;
-    const info = table.createU64Index(allocator, ".", argv[3], column_index, unique) catch |err| return mapTableError(err);
+    const info = table.createU64Index(allocator, ".", try cliTableIdentifier(argv[3]), column_index, unique) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -709,7 +713,7 @@ fn runDbInspect(allocator: std.mem.Allocator, argv: []const []const u8, stdout: 
         return 0;
     }
     if (isHashLength(argv[3])) return error.InvalidQueryHash;
-    const info = try loadInfo(allocator, argv[3]);
+    const info = try loadInfo(allocator, try cliTableIdentifier(argv[3]));
     try printInfo(stdout, info);
     return 0;
 }
@@ -717,7 +721,7 @@ fn runDbInspect(allocator: std.mem.Allocator, argv: []const []const u8, stdout: 
 fn runDbSnapshot(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
     if (argv.len > 4) return error.UnexpectedArgument;
-    const info = table.snapshotTable(allocator, ".", argv[3]) catch |err| return mapTableError(err);
+    const info = table.snapshotTable(allocator, ".", try cliTableIdentifier(argv[3])) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -726,7 +730,7 @@ fn runDbRestore(allocator: std.mem.Allocator, argv: []const []const u8, stdout: 
     if (argv.len < 5) return error.MissingSourcePath;
     if (argv.len > 5) return error.UnexpectedArgument;
     const epoch = std.fmt.parseInt(u64, argv[4], 10) catch return error.InvalidFormat;
-    const info = table.restoreTable(allocator, ".", argv[3], epoch) catch |err| return mapTableError(err);
+    const info = table.restoreTable(allocator, ".", try cliTableIdentifier(argv[3]), epoch) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -734,7 +738,7 @@ fn runDbRestore(allocator: std.mem.Allocator, argv: []const []const u8, stdout: 
 fn runDbRecover(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
     if (argv.len > 4) return error.UnexpectedArgument;
-    const info = table.recoverTable(allocator, ".", argv[3]) catch |err| return mapTableError(err);
+    const info = table.recoverTable(allocator, ".", try cliTableIdentifier(argv[3])) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -742,7 +746,7 @@ fn runDbRecover(allocator: std.mem.Allocator, argv: []const []const u8, stdout: 
 fn runDbVerify(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
     if (argv.len > 4) return error.UnexpectedArgument;
-    const info = table.verifyTable(allocator, ".", argv[3]) catch |err| return mapTableError(err);
+    const info = table.verifyTable(allocator, ".", try cliTableIdentifier(argv[3])) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -750,7 +754,7 @@ fn runDbVerify(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *
 fn runDbCompact(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
     if (argv.len > 4) return error.UnexpectedArgument;
-    const info = table.compactTable(allocator, ".", argv[3]) catch |err| return mapTableError(err);
+    const info = table.compactTable(allocator, ".", try cliTableIdentifier(argv[3])) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -758,7 +762,7 @@ fn runDbCompact(allocator: std.mem.Allocator, argv: []const []const u8, stdout: 
 fn runDbLock(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
     if (argv.len > 4) return error.UnexpectedArgument;
-    const info = table.lockTable(allocator, ".", argv[3]) catch |err| return mapTableError(err);
+    const info = table.lockTable(allocator, ".", try cliTableIdentifier(argv[3])) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }
@@ -766,7 +770,7 @@ fn runDbLock(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *st
 fn runDbUnlock(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
     if (argv.len > 4) return error.UnexpectedArgument;
-    const info = table.unlockTable(allocator, ".", argv[3]) catch |err| return mapTableError(err);
+    const info = table.unlockTable(allocator, ".", try cliTableIdentifier(argv[3])) catch |err| return mapTableError(err);
     try printInfo(stdout, info);
     return 0;
 }

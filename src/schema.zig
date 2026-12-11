@@ -187,6 +187,14 @@ fn isIdentChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_';
 }
 
+/// The public table namespace is exactly the schema compiler's ASCII identifier
+/// namespace. It is not a pathname or an authorization token.
+pub fn isTableIdentifier(name: []const u8) bool {
+    if (name.len == 0 or !isIdentStart(name[0])) return false;
+    for (name[1..]) |c| if (!isIdentChar(c)) return false;
+    return true;
+}
+
 fn parseTableName(path: []const u8) []const u8 {
     const basename = std.fs.path.basename(path);
     if (std.mem.endsWith(u8, basename, ".sadb-schema")) return basename[0 .. basename.len - ".sadb-schema".len];
@@ -370,10 +378,7 @@ fn compileWithOptions(
 ) ParseError!Schema {
     const table_name = try allocator.dupe(u8, parseTableName(source_path));
     errdefer allocator.free(table_name);
-    if (table_name.len == 0 or !isIdentStart(table_name[0])) return ParseError.InvalidFormat;
-    for (table_name[1..]) |c| {
-        if (!isIdentChar(c)) return ParseError.InvalidFormat;
-    }
+    if (!isTableIdentifier(table_name)) return ParseError.InvalidFormat;
 
     var max_rows: ?u64 = null;
     var row_bytes: ?u64 = null;
@@ -626,4 +631,14 @@ test "schema init fast compiler duplicate check falls back past inline capacity"
     try source.appendSlice("#def COL_C0_STRIDE = 8 // u64\n");
 
     try std.testing.expectError(ParseError.DuplicateDef, compileInitFast(std.testing.allocator, source.items, "dup_fallback_fast.sadb-schema"));
+}
+
+test "table identifier contract is shared with schema creation" {
+    const long_name: [70]u8 = @splat('a');
+    for ([_][]const u8{ "_", "Orders_2026", &long_name }) |name| {
+        try std.testing.expect(isTableIdentifier(name));
+    }
+    for ([_][]const u8{ "", "2026Orders", "Quarterly totals", "Two-words" }) |label| {
+        try std.testing.expect(!isTableIdentifier(label));
+    }
 }

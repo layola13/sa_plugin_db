@@ -919,6 +919,7 @@ fn tableWriteLockPath(allocator: std.mem.Allocator, root_dir: []const u8, table_
 }
 
 pub fn acquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!TableWriteLock {
+    if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     if (isMemoryRoot(root_dir) or skipDurabilitySync()) {
         const path = try tableWriteLockPath(allocator, root_dir, table_name);
         defer allocator.free(path);
@@ -969,6 +970,7 @@ pub fn acquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const u8,
 /// the snapshot itself is still installed, governed by the
 /// pre-epoch gates.
 pub fn tryAcquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) ?TableWriteLock {
+    if (!schema.isTableIdentifier(table_name)) return null;
     if (isMemoryRoot(root_dir) or skipDurabilitySync()) {
         const path = tableWriteLockPath(allocator, root_dir, table_name) catch return null;
         defer allocator.free(path);
@@ -1816,6 +1818,7 @@ fn scanManifestWitness(source: []const u8, table_name: []const u8) ?ActiveManife
 }
 
 pub fn readActiveMetaSource(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
+    if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     if (skipDurabilitySync()) {
         return readCompatMetaSource(allocator, root_dir, table_name) catch |err| switch (err) {
             TableError.NotFound => return try loadRecoveredActiveMetaSource(allocator, root_dir, table_name),
@@ -1852,6 +1855,7 @@ pub fn readActiveMetaSource(allocator: std.mem.Allocator, root_dir: []const u8, 
 }
 
 pub fn loadActiveMeta(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!TableMeta {
+    if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     if (skipDurabilitySync()) {
         if (unsafeInitCachePeek(allocator, root_dir, table_name) catch null) |meta| return meta;
         return loadCompatMeta(allocator, root_dir, table_name) catch |err| switch (err) {
@@ -3405,6 +3409,7 @@ fn stageRawColumnFiles(
     table_name: []const u8,
     columns: []const RawColumnBytes,
 ) TableError![]StagedColumnFile {
+    if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     const batch_id = temp_write_counter.fetchAdd(1, .monotonic);
     const files = try allocator.alloc(StagedColumnFile, columns.len);
     initStagedColumnFiles(files);
@@ -15196,6 +15201,7 @@ pub fn openReadSnapshot(
     root_dir: []const u8,
     table_name: []const u8,
 ) TableError!*ReadSnapshot {
+    if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     const snapshot = backing_allocator.create(ReadSnapshot) catch return TableError.OutOfMemory;
     snapshot.* = .{
         .backing_allocator = backing_allocator,
@@ -22336,6 +22342,7 @@ pub fn snapshotTable(
     root_dir: []const u8,
     table_name: []const u8,
 ) TableError!TableInfo {
+    if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     // Lock-free in durable mode: pins the active epoch, then copies immutable
     // artifacts. Segment/index/blob files are never modified or deleted by
     // concurrent writers (old epochs persist until explicit remove), so
@@ -22427,6 +22434,7 @@ pub fn verifyTable(
     root_dir: []const u8,
     table_name: []const u8,
 ) TableError!TableInfo {
+    if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     // WAL: fold committed-but-uncheckpointed data into the durable state
     // before verifying, otherwise we'd validate a stale pre-WAL epoch.
     // Mirrors openReadSnapshot's logic.

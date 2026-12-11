@@ -94,6 +94,15 @@ pub fn build(b: *std.Build) void {
     abi_symbols.step.dependOn(b.getInstallStep());
     abi_symbols_step.dependOn(&abi_symbols.step);
 
+    const identifiers_step = b.step("check-table-identifiers", "Verify the ordinary table-name contract against the built DB library.");
+    const identifiers = b.addSystemCommand(&.{ "python3", "tests/check_table_identifiers.py" });
+    identifiers.addFileInput(b.path("tests/check_table_identifiers.py"));
+    identifiers.addFileInput(b.path("db.sai"));
+    identifiers.addFileInput(b.path("src/db_saasm_api.zig"));
+    identifiers.addFileArg(lib.getEmittedBin());
+    identifiers.addArg(pathFromRoot(b, ".zig-cache/db-table-identifier-check"));
+    identifiers_step.dependOn(&identifiers.step);
+
     const sal_facade_step = b.step("check-sal-facade", "Verify db.sal references every db.sai extern and no undeclared db symbols.");
     const sal_facade = b.addSystemCommand(&.{ "bash", "tests/check_sal_facade.sh" });
     sal_facade.addFileInput(b.path("tests/check_sal_facade.sh"));
@@ -295,6 +304,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(b.getInstallStep());
     test_step.dependOn(interface_step);
     test_step.dependOn(abi_symbols_step);
+    test_step.dependOn(identifiers_step);
     test_step.dependOn(sal_facade_step);
     test_step.dependOn(manifest_layout_step);
     test_step.dependOn(install_smoke_step);

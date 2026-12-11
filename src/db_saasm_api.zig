@@ -1,6 +1,7 @@
 const std = @import("std");
 const sio = @import("sio");
 const table = @import("table.zig");
+const schema = @import("schema.zig");
 
 const SA_DB_OK: u32 = 0;
 const SA_DB_ERR_INVALID_ARGUMENT: u32 = 1;
@@ -175,7 +176,7 @@ pub export fn sa_db_blob_put_many(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const first_id_slot = out_first_id orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const info_slot = out_info orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -210,7 +211,7 @@ pub export fn sa_db_blob_put(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const value = inputBytes(value_ptr, value_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const id_slot = out_id orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -344,6 +345,11 @@ fn requiredBytes(ptr: ?[*]const u8, len: u64) ?[]const u8 {
     const bytes = inputBytes(ptr, len) orelse return null;
     if (bytes.len == 0) return null;
     return bytes;
+}
+
+fn tableIdentifierBytes(ptr: ?[*]const u8, len: u64) ?[]const u8 {
+    const name = requiredBytes(ptr, len) orelse return null;
+    return if (schema.isTableIdentifier(name)) name else null;
 }
 
 fn rootBytes(ptr: ?[*]const u8, len: u64) ?[]const u8 {
@@ -871,7 +877,7 @@ pub export fn sa_db_remove_table(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var arena = tempArenaAllocator();
     defer arena.deinit();
@@ -890,7 +896,7 @@ pub export fn sa_db_ingest_columns(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (columns_len > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const n: usize = @intCast(columns_len);
     if (n == 0) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -920,7 +926,7 @@ pub export fn sa_db_insert_row(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -942,7 +948,7 @@ pub export fn sa_db_upsert_row_u64_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -972,7 +978,7 @@ pub export fn sa_db_upsert_many_u64_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (rows_len == 0 or rows_len > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const n: usize = @intCast(rows_len);
@@ -1007,7 +1013,7 @@ pub export fn sa_db_update_row_u64_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1030,7 +1036,7 @@ pub export fn sa_db_upsert_row_u32_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1055,7 +1061,7 @@ pub export fn sa_db_update_row_u32_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1078,7 +1084,7 @@ pub export fn sa_db_upsert_row_i32_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1103,7 +1109,7 @@ pub export fn sa_db_update_row_i32_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1126,7 +1132,7 @@ pub export fn sa_db_upsert_row_u8_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1151,7 +1157,7 @@ pub export fn sa_db_update_row_u8_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1174,7 +1180,7 @@ pub export fn sa_db_upsert_row_i8_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1199,7 +1205,7 @@ pub export fn sa_db_update_row_i8_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1222,7 +1228,7 @@ pub export fn sa_db_upsert_row_u16_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1247,7 +1253,7 @@ pub export fn sa_db_update_row_u16_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1270,7 +1276,7 @@ pub export fn sa_db_upsert_row_i16_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1295,7 +1301,7 @@ pub export fn sa_db_update_row_i16_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1318,7 +1324,7 @@ pub export fn sa_db_upsert_row_i64_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const inserted_slot = out_inserted orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1343,7 +1349,7 @@ pub export fn sa_db_update_row_i64_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -1368,7 +1374,7 @@ pub export fn sa_db_upsert_row_u64_pair_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1397,7 +1403,7 @@ pub export fn sa_db_update_row_u64_pair_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1423,7 +1429,7 @@ pub export fn sa_db_upsert_row_u64_i64_pair_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1452,7 +1458,7 @@ pub export fn sa_db_update_row_u64_i64_pair_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1479,7 +1485,7 @@ pub export fn sa_db_upsert_row_blob_eq_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const value = inputBytes(value_ptr, value_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1510,7 +1516,7 @@ pub export fn sa_db_update_row_blob_eq_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const value = inputBytes(value_ptr, value_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1532,7 +1538,7 @@ pub export fn sa_db_tx_begin(
     const slot = out_handle orelse return SA_DB_ERR_INVALID_ARGUMENT;
     slot.* = null;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     // Fail fast on same-thread re-entrant begin (would self-deadlock on the
     // table file lock). Cross-thread contention blocks on the table lock.
@@ -2276,7 +2282,7 @@ pub export fn sa_db_coltx_begin(
     const slot = out_handle orelse return SA_DB_ERR_INVALID_ARGUMENT;
     slot.* = null;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     const session = table.beginColumnIngestSession(std.heap.page_allocator, root, table_name) catch |err| return tableStatus(err);
     if (!registerColumnIngestSession(session)) {
@@ -2342,7 +2348,7 @@ pub export fn sa_db_create_u64_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2361,7 +2367,7 @@ pub export fn sa_db_create_i64_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2380,7 +2386,7 @@ pub export fn sa_db_create_u32_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2399,7 +2405,7 @@ pub export fn sa_db_create_i32_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2418,7 +2424,7 @@ pub export fn sa_db_create_u8_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2437,7 +2443,7 @@ pub export fn sa_db_create_i8_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2456,7 +2462,7 @@ pub export fn sa_db_create_u16_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2475,7 +2481,7 @@ pub export fn sa_db_create_i16_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2494,7 +2500,7 @@ pub export fn sa_db_create_f32_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2513,7 +2519,7 @@ pub export fn sa_db_create_f64_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2533,7 +2539,7 @@ pub export fn sa_db_create_u64_pair_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -2554,7 +2560,7 @@ pub export fn sa_db_create_u64_i64_pair_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -2576,7 +2582,7 @@ pub export fn sa_db_create_blob_eq_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -2597,7 +2603,7 @@ pub export fn sa_db_create_blob_token_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -2618,7 +2624,7 @@ pub export fn sa_db_create_blob_prefix_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -2639,7 +2645,7 @@ pub export fn sa_db_create_blob_contains_index(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -2659,7 +2665,7 @@ pub export fn sa_db_create_indexes(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const requests_in = inputCreateIndexRequests(requests_ptr, requests_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2689,7 +2695,7 @@ pub export fn sa_db_dict_intern(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const dict_name = requiredBytes(dict_ptr, dict_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const value = requiredBytes(value_ptr, value_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const id_slot = out_id orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2722,7 +2728,7 @@ pub export fn sa_db_dict_intern_many(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const dict_name = requiredBytes(dict_ptr, dict_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const values_in = inputBytesInputs(values_ptr, values_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const out_ids = outputU64sAllowEmpty(out_ids_ptr, out_ids_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2767,7 +2773,7 @@ pub export fn sa_db_dict_lookup(
     out_id: ?*u64,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const dict_name = requiredBytes(dict_ptr, dict_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const value = requiredBytes(value_ptr, value_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const found_slot = out_found orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2795,7 +2801,7 @@ pub export fn sa_db_dict_value_len(
     out_len: ?*u64,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const dict_name = requiredBytes(dict_ptr, dict_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const found_slot = out_found orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const len_slot = out_len orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2824,7 +2830,7 @@ pub export fn sa_db_dict_value_copy(
     out_written: ?*u64,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const dict_name = requiredBytes(dict_ptr, dict_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const out_buf = outputBytes(out_buf_ptr, out_buf_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const found_slot = out_found orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2852,7 +2858,7 @@ pub export fn sa_db_blob_value_len(
     out_len: ?*u64,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const found_slot = out_found orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const len_slot = out_len orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2881,7 +2887,7 @@ pub export fn sa_db_blob_value_copy(
     out_written: ?*u64,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const out_buf = outputBytesAllowEmpty(out_buf_ptr, out_buf_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const found_slot = out_found orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2907,7 +2913,7 @@ pub export fn sa_db_delete_u64_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2926,7 +2932,7 @@ pub export fn sa_db_delete_u32_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2945,7 +2951,7 @@ pub export fn sa_db_delete_i32_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2964,7 +2970,7 @@ pub export fn sa_db_delete_u8_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -2983,7 +2989,7 @@ pub export fn sa_db_delete_i8_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -3002,7 +3008,7 @@ pub export fn sa_db_delete_u16_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -3021,7 +3027,7 @@ pub export fn sa_db_delete_i16_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -3040,7 +3046,7 @@ pub export fn sa_db_delete_i64_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -3061,7 +3067,7 @@ pub export fn sa_db_delete_u64_pair_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -3083,7 +3089,7 @@ pub export fn sa_db_delete_u64_i64_pair_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index2 > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -3106,7 +3112,7 @@ pub export fn sa_db_delete_blob_eq_key(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const value = inputBytes(value_ptr, value_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3125,7 +3131,7 @@ pub export fn sa_db_verify(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var arena = tempArenaAllocator();
     defer arena.deinit();
@@ -3141,7 +3147,7 @@ pub export fn sa_db_snapshot(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -3158,7 +3164,7 @@ pub export fn sa_db_restore(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -3174,7 +3180,7 @@ pub export fn sa_db_recover(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -3190,7 +3196,7 @@ pub export fn sa_db_compact(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -3206,7 +3212,7 @@ pub export fn sa_db_lock(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -3222,7 +3228,7 @@ pub export fn sa_db_unlock(
     out_info: ?*SaDbTableInfo,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -3242,7 +3248,7 @@ pub export fn sa_db_update_u64_add(
     out_updated: ?*u64,
 ) u32 {
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const updated_slot = out_updated orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
 
@@ -3263,7 +3269,7 @@ pub export fn sa_db_open_read_table(
     const slot = out_handle orelse return SA_DB_ERR_INVALID_ARGUMENT;
     slot.* = null;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
-    const table_name = requiredBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     const snapshot = table.openReadSnapshot(std.heap.page_allocator, root, table_name) catch |err| return tableStatus(err);
     if (!registerReadSnapshot(snapshot)) {

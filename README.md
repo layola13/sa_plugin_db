@@ -1,5 +1,8 @@
 # SA DB Plugin
 
+Table names use the same ASCII identifier grammar at schema creation, in named-table ABI calls and in direct CLI table operands: a letter or underscore first, then letters, digits or underscores. Display labels are not table names. A rejected ABI name returns `SA_DB_ERR_INVALID_ARGUMENT` before acquiring a table or touching storage. Root authorization and registered query grants are separate contracts. Run `zig build check-table-identifiers` for the ELF and normal-operation gate.
+
+
 > **Build requirement: Zig 0.17** — this plugin targets and is verified against **Zig 0.17.0**. Build and test with Zig 0.17; older toolchains such as 0.14.x are not supported.
 > 本插件需使用 **Zig 0.17** 编译与测试。
 
