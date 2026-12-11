@@ -30931,15 +30931,15 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
 /// No file opens, mutation or callback. Only bind ordinary non-null integer
 /// fields of an unindexed table; other constraints/types require native review.
 pub fn prepareBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, values: []const i64, txid: u64) !BoundAppendPlan {
-    return prepareBoundAppendImpl(a,name,manifest,meta,wal,null,values,txid);
+    return prepareBoundAppendImpl(a,name,manifest,meta,wal,null,values,txid,null);
 }
 
-pub fn prepareNamedBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: []const []const u8, values: []const i64) !BoundAppendPlan {
+pub fn prepareNamedBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: []const []const u8, values: []const i64,required_key:?[]const u8) !BoundAppendPlan {
     if (names.len != values.len) return error.BoundAppendUnsupported;
-    return prepareBoundAppendImpl(a,name,manifest,meta,wal,names,values,walNextTxId());
+    return prepareBoundAppendImpl(a,name,manifest,meta,wal,names,values,walNextTxId(),required_key);
 }
 
-fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: ?[]const []const u8, values: []const i64, txid: u64) !BoundAppendPlan {
+fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: ?[]const []const u8, values: []const i64, txid: u64, required_key:?[]const u8) !BoundAppendPlan {
     if (!schema.isTableIdentifier(name) or name.len > 128 or manifest.len > 32 * 1024 or meta.len > 1024 * 1024)
         return error.BoundAppendUnsupported;
     const mh = try parseTableManifest(a, manifest);
@@ -30954,7 +30954,15 @@ fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []co
     const v = md.value;
     if (!std.mem.eql(u8, v.table_name, name) or v.epoch != m.epoch or v.row_count > v.max_rows) return error.VerifyFailed;
     if (v.locked) return error.Locked;
-    if (v.indexes.len != 0 or v.dicts.len != 0 or v.blobs.len != 0 or v.columns.len == 0 or
+    if(required_key)|key|{
+        if(!schema.isTableIdentifier(key) or v.indexes.len!=1 or v.row_count>=65536)return error.BoundAppendUnsupported;
+        const ix=v.indexes[0];
+        if(!ix.unique or !std.mem.eql(u8,ix.kind,"u64") or ix.column_index2!=null or ix.store_name!=null or ix.column_index>=v.columns.len)return error.BoundAppendUnsupported;
+        const c=v.columns[@intCast(ix.column_index)];
+        if(c.stride!=8 or !std.mem.eql(u8,c.ty,"u64") or !std.ascii.eqlIgnoreCase(c.name,key))return error.BoundAppendUnsupported;
+        for(v.columns,0..) |other,i|if(i!=ix.column_index and std.ascii.eqlIgnoreCase(other.name,key))return error.BoundAppendUnsupported;
+    }else if(v.indexes.len!=0)return error.BoundAppendUnsupported;
+    if (v.dicts.len != 0 or v.blobs.len != 0 or v.columns.len == 0 or
         v.columns.len > 8 or v.columns.len != values.len or v.row_bytes == 0 or v.row_bytes > 64 or v.segments.len > 4096)
         return error.BoundAppendUnsupported;
     var sum: u64 = 0;

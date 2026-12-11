@@ -18,6 +18,7 @@ const Segment = struct { id: u64, rows: u64, files: []const File };
 const Column = struct {
     name: []const u8 = "", stride: u32, ty: []const u8, logical_type: u32 = 0, logical_scale: i64 = 0, nullable: bool = false,
 };
+const ReadIndex=struct{kind:[]const u8,column_index:u64,column_index2:?u64=null,store_name:?[]const u8=null,unique:bool};
 const Metadata = struct {
     magic: []const u8,
     version: u32,
@@ -29,7 +30,7 @@ const Metadata = struct {
     columns: []const Column,
     locked: bool,
     segments: []const Segment,
-    indexes: []const std.json.Value = &.{}, dicts: []const std.json.Value = &.{}, blobs: []const std.json.Value = &.{},
+    indexes: []const ReadIndex = &.{}, dicts: []const std.json.Value = &.{}, blobs: []const std.json.Value = &.{},
 };
 
 pub const View = struct { rows: u64, segments: usize, epoch: u64, locked: bool };
@@ -215,7 +216,14 @@ pub fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const 
     const doc=try detailsFromManifest(ctx,a,name,bytes);defer doc.deinit();
     const m=doc.value;
     if(m.locked or m.columns.len==0 or m.columns.len>8 or m.row_bytes==0 or m.row_bytes>64 or
-        m.indexes.len!=0 or m.dicts.len!=0 or m.blobs.len!=0) return error.CurrentSnapshotUnavailable;
+        m.indexes.len>1 or m.dicts.len!=0 or m.blobs.len!=0) return error.CurrentSnapshotUnavailable;
+    if(m.indexes.len==1){
+        const ix=m.indexes[0];
+        if(!ix.unique or !std.mem.eql(u8,ix.kind,"u64") or ix.column_index>=m.columns.len or ix.column_index2!=null or ix.store_name!=null or
+            !std.mem.eql(u8,m.columns[@intCast(ix.column_index)].ty,"u64"))return error.CurrentSnapshotUnavailable;
+    }
+    // A SELECT is a verified row scan; it neither opens an ungranted index
+    // object nor assumes that a read alone enforced a business constraint.
     var width:u64=0;
     for(m.columns)|c|{
         if(!supportedInteger(c))return error.CurrentSnapshotUnavailable;
@@ -307,7 +315,7 @@ fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.
 }
 
 /// Fetch only canonical source objects to prepare a single managed append.
-pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u8,plan:sql.Insert,values:[]const i64)!plugin.BoundAppendResponse {
+pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u8,plan:sql.Insert,values:[]const i64,key:?[]const u8)!plugin.BoundAppendResponse {
     if(!schema.isTableIdentifier(table_name) or !std.ascii.eqlIgnoreCase(table_name,plan.into))return error.BoundAppendUnsupported;
     const manifest_leaf=try std.fmt.allocPrint(a,"{s}.manifest",.{table_name});defer a.free(manifest_leaf);
     const manifest=try plugin.projectLeafBytes(ctx,a,manifest_leaf);defer a.free(manifest);
@@ -321,10 +329,10 @@ pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u
     const wal_leaf=try std.fmt.allocPrint(a,"{s}.wal",.{table_name});defer a.free(wal_leaf);
     const wal:?[]u8=plugin.projectLeafBytes(ctx,a,wal_leaf) catch |err|switch(err){error.FileNotFound=>null,else=>return err};
     defer if(wal)|raw|a.free(raw);
-    const p=try @import("table.zig").prepareNamedBoundAppend(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values);
+    const p=try @import("table.zig").prepareNamedBoundAppend(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values,key);
     defer a.free(p.frame);
     const req=plugin.BoundAppendRequest{.table_ptr=table_name.ptr,.table_len=table_name.len,.disk_epoch=p.disk_epoch,
         .before_rows=p.before_rows,.before_epoch=p.before_epoch,.wal_len=p.wal_len,.wal_present=@intFromBool(wal!=null),
         .manifest_sha=p.manifest_sha,.meta_sha=p.meta_sha,.wal_sha=p.wal_sha,.frame_ptr=p.frame.ptr,.frame_len=p.frame.len};
-    return plugin.postBoundAppend(ctx,&req);
+    return plugin.postBoundAppend(ctx,&req,key);
 }

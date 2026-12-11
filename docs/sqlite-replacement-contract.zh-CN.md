@@ -479,3 +479,15 @@ python3 verification/check_managed_insert_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_H
 python3 verification/check_managed_insert_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --previous-host "$PRE_INSERT_HOST" --previous-view-host "$PRE_CURRENT_HOST"
 ```
 仍是有界无索引整数表（WAL ≤1 MiB），不是通用事务会话，也没有在同一托管通道证明唯一业务键；这样的当前读不能单独提供跨次提交的幂等保证。未迁移或切换任何产品。
+
+### 已声明的 u64 业务键：同一路径写入、读最新并对账
+
+在普通参数 INSERT 后加 `--require-unique-u64=ID`。这要求正好存在一条声明的单列 UNIQUE u64 索引，列名、类型及格式都须吻合；不会给没有唯一约束的表补一个想象的主键，也不会在旧宿主上降级成普通写。插件生成完整原生 WAL 候选；SCI 操作 12 在持有同一写锁时，根据目录对象读权及完整哈希，核对索引、全部键列、键与物理行号的对应关系，以及所有尚未 checkpoint 的已提交行。包括待提议行最多 65,536 行，WAL 含新事务最多 1 MiB。合法重复返回明确“未发布/业务键已存在”；调用者应读最新行核对金额。锁忙或计划陈旧不是提交确认。普通无索引 INSERT 不变；不同的唯一约束、旧索引版本、多指标和超限状态明确拒绝。
+
+用真实宿主 SHA-256 `d27939a63865b8612893b4b34c43e3eccb373ddef35c8fee801a75bd2d55476c` 和实际安装插件 `34f6f9d012b93d0c5d531c08a5f663b0cf13658f3713df2ae045f638f6912227` 验证。夹具先用受信原生引擎声明真实唯一索引，此后测试中的订单写与对账均经安装后的 `sa db insert/select`。第一笔 #62401/−495 正常提交但故意不给应用回执：checkpoint 仍 miss，先前持有的读柄仍是 0 行/epoch 1；全新的 `--current` 按 ID+金额对账两次均确认，不同金额得到冲突，不存在的键为待核实，盲目重发 0 次。
+
+在 WAL 未 checkpoint、以及独立读者完成 checkpoint 后，分别有正常重复业务输入明确拒绝，全部项目文件 SHA/mtime 不变；两个合法并发请求用同一新 ID、不同金额，恰好一个获确认。分别不给落地索引或键列读权时也不改变文件。新增合法行后独立重开三笔完整订单、epoch 4，全部与测试专用 SQLite 3.53.1 一致。原无索引写、旧宿主拒绝以及 14 项 checkpoint SELECT 回归仍通过。应用未获回执不等于复现了设备故障；没有通用托管 CREATE INDEX、跨表事务、生产迁移或完整替换的结论。
+
+```sh
+python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --previous-host "$PRE_UNIQUE_HOST"
+```

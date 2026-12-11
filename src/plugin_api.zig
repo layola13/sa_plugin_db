@@ -53,6 +53,7 @@ pub const BrokerOp = enum(u32) {
     project_create_table = 9,
     project_append_row = 10,
     project_table_snapshot = 11,
+    project_unique_row = 12,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -161,11 +162,17 @@ pub const BoundAppendRequest = extern struct {
 };
 pub const BoundAppendResponse = extern struct { state:u32,rows:u64,epoch:u64 };
 
-pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest)!BoundAppendResponse {
+const UniqueBoundRequest=extern struct {base:BoundAppendRequest,name_ptr:[*]const u8,name_len:usize};
+pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest,key:?[]const u8)!BoundAppendResponse {
     if(ctx.broker_abi_version<broker_abi_version or ctx.broker_ctx==null)return error.AccessDenied;
     const call=ctx.broker_call orelse return error.AccessDenied;
     var out=BoundAppendResponse{.state=0,.rows=0,.epoch=0};
-    const status=call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_append_row),req,&out);
+    const status=if(key)|name| blk:{
+        const uq=UniqueBoundRequest{.base=req.*,.name_ptr=name.ptr,.name_len=name.len};
+        break :blk call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_unique_row),&uq,&out);
+    }else call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_append_row),req,&out);
+    if(key!=null and out.state==6 and status==@intFromEnum(BrokerStatus.failed) and out.rows==0 and out.epoch==0)return error.OrderKeyConflict;
+    if(key!=null and status==@intFromEnum(BrokerStatus.unsupported))return error.UniqueAppendHostUnsupported;
     if(out.state==2)return error.CommitUncertain;
     if(out.state==3)return error.BoundAppendStale;
     if(out.state==4)return error.BoundAppendUnsupported;

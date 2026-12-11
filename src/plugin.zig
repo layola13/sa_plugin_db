@@ -353,7 +353,7 @@ const skills = [_]plugin.SkillSection{
             "db unlock <table>",
             "db create <schema.sadb-schema>",
             "db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>",
-            "db insert <table> <SQL> <--bind-i64=N...>",
+            "db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]",
         },
     },
 };
@@ -388,6 +388,7 @@ fn isDbCliError(err: anyerror) bool {
         error.RowNotCheckpointed,
         error.UnsupportedPublishedRow,
         error.UnsupportedSelect,
+        error.OrderKeyConflict, error.UniqueAppendHostUnsupported,
         error.BoundAppendUnsupported, error.BoundAppendStale, error.BoundAppendBusy, error.BoundAppendHostUnsupported, error.CurrentSnapshotUnavailable,
         error.SelectLimit,
         error.UnsupportedOperation,
@@ -459,6 +460,8 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
         error.DbCapabilityEscalation => "add explicit db_read/db_write/db_atomic_cursor grants for the query instructions",
         error.StaleMetadata => "retry the DB operation after refreshing table metadata",
         error.ConstraintViolation => "use unique values for columns with unique DB indexes",
+        error.OrderKeyConflict => "do not resubmit; read the current row by its business key and compare the bound values",
+        error.UniqueAppendHostUnsupported => "use a host supporting object-bound declared-key writes; do not drop the constraint",
         error.CommitUncertain => "reconcile using a fresh reader and a stable business ID; do not blindly retry",
         error.TableAlreadyExists => "open the existing table; schema creation does not reset it",
         error.StorageUnavailable => "check support for the bound table directory and regular WAL/lock objects; no pathname fallback is used",
@@ -504,6 +507,8 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.DbCapabilityEscalation => "DB query capability escalation",
         error.StaleMetadata => "DB table metadata changed during exec",
         error.ConstraintViolation => "DB constraint violation",
+        error.OrderKeyConflict => "managed INSERT was not published: declared unique order key already exists; reconcile the current row",
+        error.UniqueAppendHostUnsupported => "DB host does not support object-bound unique INSERT",
         error.CommitUncertain => "DB commit result is uncertain",
         error.TableAlreadyExists => "DB table already exists or has retained storage state",
         error.StorageUnavailable => "DB durable storage object unavailable",
@@ -863,11 +868,18 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
             if(!std.mem.startsWith(u8,flag,prefix))return error.InvalidParams;
             bound[i]=std.fmt.parseInt(i64,flag[prefix.len..],10) catch return error.InvalidParams;
         }
+        var required:?[]const u8=null;
+        const key_option="--require-unique-u64=";
         for(argv[5+plan.len..])|flag|{
+            if(std.mem.startsWith(u8,flag,key_option)){
+                if(required!=null)return error.InvalidParams;
+                required=try cliTableIdentifier(flag[key_option.len..]);
+                continue;
+            }
             if(!std.mem.eql(u8,flag,"--allow-read") and !std.mem.startsWith(u8,flag,"--allow-read=") and
                 !std.mem.eql(u8,flag,"--allow-write") and !std.mem.startsWith(u8,flag,"--allow-write=")) return error.UnexpectedArgument;
         }
-        const receipt=try @import("published_status.zig").insert(ctx,allocator,name,plan,bound[0..plan.len]);
+        const receipt=try @import("published_status.zig").insert(ctx,allocator,name,plan,bound[0..plan.len],required);
         try stdout.print("publication: confirmed\nrows: {d}\nepoch: {d}\n",.{receipt.rows,receipt.epoch});
         return 0;
     }
@@ -1040,7 +1052,7 @@ test "db plugin wrapper exports runtime descriptor" {
     try std.testing.expectEqual(@as(usize, 1), exported.skills_len);
     const items = exported.skills_ptr[0].items;
     try std.testing.expectEqual(@as(usize, 18), items.len);
-    try std.testing.expectEqualStrings("db insert <table> <SQL> <--bind-i64=N...>", items[17]);
+    try std.testing.expectEqualStrings("db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]", items[17]);
     try std.testing.expectEqualStrings("db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>", items[16]);
     try std.testing.expectEqualStrings("db create <schema.sadb-schema>", items[15]);
     try std.testing.expectEqualStrings("db init <schema.sadb-schema>", items[0]);
