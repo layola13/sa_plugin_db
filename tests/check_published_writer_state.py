@@ -14,7 +14,8 @@ if not __debug__:
 p = argparse.ArgumentParser()
 p.add_argument("library", type=Path)
 p.add_argument("work_dir", type=Path)
-p.add_argument("--part", choices=["owner", "second", "reader"], default="owner")
+p.add_argument("--part", choices=["owner", "second", "reader", "parallel", "member"], default="owner")
+p.add_argument("--worker", type=int, default=0)
 a = p.parse_args()
 library = a.library.resolve(strict=True)
 db = C.CDLL(str(library))
@@ -65,6 +66,55 @@ if a.part=="second":
     print(json.dumps(append(os.fsencode(a.work_dir),102)))
 elif a.part=="reader":
     print(json.dumps(read(os.fsencode(a.work_dir))))
+elif a.part=="member":
+    # An ordinary control pipe starts all independent clients together.
+    assert sys.stdin.readline().strip() == "start"
+    root = os.fsencode(a.work_dir)
+    answers = []
+    for sequence in range(3):
+        value = 1000 + 10*a.worker + sequence
+        rows, epoch = append(root, value)
+        answers.append((rows, epoch, value))
+    print(json.dumps(answers), flush=True)
+elif a.part=="parallel":
+    if "SA_DB_UNSAFE_NO_SYNC" in os.environ:
+        raise SystemExit("run with SA_DB_UNSAFE_NO_SYNC unset")
+    import hashlib
+    a.work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="owned-orders-", dir=a.work_dir.resolve()) as d:
+        root=os.fsencode(d)
+        info=Info()
+        schema=b"#def MAX_ROWS = 32\n#def COL_ID_STRIDE = 8 // u64\n"
+        assert init(*buf(root),*buf(name+b".sadb-schema"),*buf(schema),C.byref(info))==0
+        base_epoch=info.epoch
+        command=[sys.executable,str(Path(__file__).resolve()),str(library),d]
+        workers=[]
+        try:
+            for which in range(3):
+                workers.append(subprocess.Popen(command+["--part","member","--worker",str(which)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+            for child in workers:
+                child.stdin.write("start\n")
+                child.stdin.flush()
+            receipts=[]
+            for child in workers:
+                out, err=child.communicate(timeout=30)
+                assert child.returncode==0, err
+                receipts.extend(json.loads(out))
+        finally:
+            for child in workers:
+                if child.poll() is None:
+                    child.terminate(); child.wait(timeout=3)
+        receipts.sort()
+        assert [r[0] for r in receipts]==list(range(1,10)), receipts
+        assert [r[1] for r in receipts]==list(range(base_epoch+1,base_epoch+10)), receipts
+        expected=[r[2] for r in receipts]
+        assert len(set(expected))==9
+        reopened=json.loads(subprocess.check_output(command+["--part","reader"],text=True,timeout=20))
+        assert reopened==expected, (receipts,reopened)
+        print(json.dumps({"mode":"disk, sync enabled, single-row explicit transactions",
+              "writers":3,"receipts":receipts, "fresh_reader":reopened,
+              "libdb_sha256":hashlib.sha256(library.read_bytes()).hexdigest()},sort_keys=True))
 else:
     a.work_dir.mkdir(parents=True, exist_ok=True)
     if "SA_DB_UNSAFE_NO_SYNC" in os.environ:

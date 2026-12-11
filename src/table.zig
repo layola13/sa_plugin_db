@@ -8201,7 +8201,12 @@ fn walCheckpointStateKey(allocator: std.mem.Allocator, root_dir: []const u8, tab
     return allocPrintPath(allocator, "{s}/{s}", .{ root_dir, table_name });
 }
 
-fn walCheckpointStateGet(_: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!*WalCheckpointState {
+const CheckpointEvent = enum { observe, committed, checkpointed };
+
+/// The map may grow whenever another table is touched. Never return a pointer
+/// to a bucket after dropping its mutex; update in the same critical section,
+/// and give callers only a value copy for policy decisions and file I/O.
+fn walCheckpointState(event: CheckpointEvent, root_dir: []const u8, table_name: []const u8) TableError!WalCheckpointState {
     while (!wal_checkpoint_states_mutex.tryLock()) std.atomic.spinLoopHint();
     defer wal_checkpoint_states_mutex.unlock();
     if (!wal_checkpoint_states_init) {
@@ -8209,37 +8214,34 @@ fn walCheckpointStateGet(_: std.mem.Allocator, root_dir: []const u8, table_name:
         wal_checkpoint_states_init = true;
     }
     const key = try walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name);
+    errdefer unsafe_init_cache_allocator.free(key);
     const entry = try wal_checkpoint_states.getOrPut(key);
     if (!entry.found_existing) {
         entry.value_ptr.* = .{ .committed_txs = 0, .last_checkpoint_ns = sio.nanoTimestamp() };
     } else {
         unsafe_init_cache_allocator.free(key);
     }
-    return entry.value_ptr;
+    switch (event) {
+        .observe => {},
+        .committed => entry.value_ptr.committed_txs +|= 1,
+        .checkpointed => entry.value_ptr.* = .{ .committed_txs = 0, .last_checkpoint_ns = sio.nanoTimestamp() },
+    }
+    return entry.value_ptr.*;
 }
 
-fn walCheckpointStateOnCommit(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) void {
-    const st = walCheckpointStateGet(allocator, root_dir, table_name) catch return;
-    while (!wal_checkpoint_states_mutex.tryLock()) std.atomic.spinLoopHint();
-    defer wal_checkpoint_states_mutex.unlock();
-    st.committed_txs += 1;
+fn walCheckpointStateOnCommit(_: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) void {
+    _ = walCheckpointState(.committed, root_dir, table_name) catch return;
 }
 
-fn walCheckpointStateOnCheckpoint(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) void {
-    const st = walCheckpointStateGet(allocator, root_dir, table_name) catch return;
-    while (!wal_checkpoint_states_mutex.tryLock()) std.atomic.spinLoopHint();
-    defer wal_checkpoint_states_mutex.unlock();
-    st.committed_txs = 0;
-    st.last_checkpoint_ns = sio.nanoTimestamp();
+fn walCheckpointStateOnCheckpoint(_: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) void {
+    _ = walCheckpointState(.checkpointed, root_dir, table_name) catch return;
 }
 
 /// True if the WAL has reached a sync-checkpoint threshold.
 fn walShouldCheckpoint(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) bool {
-    const st = walCheckpointStateGet(allocator, root_dir, table_name) catch return true;
-    while (!wal_checkpoint_states_mutex.tryLock()) std.atomic.spinLoopHint();
-    const committed = st.committed_txs;
-    const last_ns = st.last_checkpoint_ns;
-    wal_checkpoint_states_mutex.unlock();
+    const snapshot = walCheckpointState(.observe, root_dir, table_name) catch return true;
+    const committed = snapshot.committed_txs;
+    const last_ns = snapshot.last_checkpoint_ns;
     // 100 txs (was 1000): single-row one-op commits would otherwise let the
     // WAL grow unbounded between checkpoints, making the per-begin memtable
     // overlay replay O(N^2). Batch paths (hundreds of rows per tx) are
@@ -30548,4 +30550,21 @@ test "wal collector chains row transactions and epoch units in order" {
     }
     // A disk epoch behind the chain head is a gap, not a skip.
     try std.testing.expectError(TableError.VerifyFailed, walCollectUnits(allocator, parsed.records, 4));
+}
+
+test "WAL checkpoint counters return value snapshots for independent tables" {
+    const root = "owned-checkpoint-index-contract";
+    _ = try walCheckpointState(.checkpointed, root, "Orders");
+    _ = try walCheckpointState(.checkpointed, root, "Receipts");
+    const first = try walCheckpointState(.committed, root, "Orders");
+    _ = try walCheckpointState(.committed, root, "Orders");
+    _ = try walCheckpointState(.committed, root, "Receipts");
+    const second = try walCheckpointState(.observe, root, "Orders");
+    const receipts = try walCheckpointState(.observe, root, "Receipts");
+    try std.testing.expectEqual(@as(u64, 1), first.committed_txs);
+    try std.testing.expectEqual(@as(u64, 2), second.committed_txs);
+    try std.testing.expectEqual(@as(u64, 1), receipts.committed_txs);
+    _ = try walCheckpointState(.checkpointed, root, "Receipts");
+    try std.testing.expectEqual(@as(u64, 0), (try walCheckpointState(.observe, root, "Receipts")).committed_txs);
+    try std.testing.expectEqual(@as(u64, 2), (try walCheckpointState(.observe, root, "Orders")).committed_txs);
 }

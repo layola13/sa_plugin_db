@@ -110,6 +110,14 @@ pub fn build(b: *std.Build) void {
     writer_handoff.addArg(pathFromRoot(b, ".zig-cache/db-writer-handoff-check"));
     writer_handoff_step.dependOn(&writer_handoff.step);
 
+    const acknowledged = b.step("check-acknowledged-writers", "Verify ordinary independent writers' commit receipts against a fresh reader.");
+    const wave = b.addSystemCommand(&.{ "python3", "tests/check_published_writer_state.py" });
+    wave.addFileInput(b.path("tests/check_published_writer_state.py"));
+    wave.addFileArg(lib.getEmittedBin());
+    wave.addArg(pathFromRoot(b, ".zig-cache/db-acknowledged-writers"));
+    wave.addArgs(&.{ "--part", "parallel" });
+    acknowledged.dependOn(&wave.step);
+
     const sal_facade_step = b.step("check-sal-facade", "Verify db.sal references every db.sai extern and no undeclared db symbols.");
     const sal_facade = b.addSystemCommand(&.{ "bash", "tests/check_sal_facade.sh" });
     sal_facade.addFileInput(b.path("tests/check_sal_facade.sh"));

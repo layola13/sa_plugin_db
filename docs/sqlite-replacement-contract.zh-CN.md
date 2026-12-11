@@ -46,3 +46,19 @@ sa db init Orders_2026.sadb-schema --stdout '--allow-read=$PROJECT/Orders_2026.s
 四个普通场景：未授权、仅授权另一文件、精确授权、声明读取的大于首个缓冲区的正常 schema。
 允许输出逐字节 124 字节、两种拒绝无 stdout、均不生成文件。开发安装变量只用于加载这份隔离的插件；
 不给读许可的命令仍须失败。正式签名发布和其他平台不在此记录内。
+
+### P0-B：已验证的正常多写者子集
+
+WAL 检查点计数器现在在同一个互斥区内搜索、更新并复制结果，不再把可能随底层表扩容移动的桶指针带出锁。
+两个独立表的计数/重置用命名测试单独检验。另用 ReleaseSafe 真库，在同一个自有磁盘表上同时启动三个
+独立客户进程，各做三笔单行显式事务；九个成功回执的行数及 epoch 恰为 1…9，新进程完整校验后的
+实际行次序与按 epoch 排序的九张回执逐项相同。进程交错顺序不固定，不要求特定客户先提交。
+
+```sh
+zig build -j2 -Doptimize=ReleaseSafe check-acknowledged-writers check-writer-handoff
+zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe \
+  -Msio=../sci/src/sa_io.zig -lc --test-filter 'WAL checkpoint counters return value snapshots'
+```
+
+此处的九笔是正常同步磁盘、单表、小显式事务；该生产路径走 legacy 提交。不是吞吐对照、崩溃或断电证明，
+也不能证明 WAL 大批次、多表事务及其他写入口都正确。不能由此推断计数器问题是此前外部报告的根因。
