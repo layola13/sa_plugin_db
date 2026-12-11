@@ -30970,15 +30970,22 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
 /// No file opens, mutation or callback. Only bind ordinary non-null integer
 /// fields of an unindexed table; other constraints/types require native review.
 pub fn prepareBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, values: []const i64, txid: u64) !BoundAppendPlan {
-    return prepareBoundAppendImpl(a,name,manifest,meta,wal,null,values,txid,null);
+    return prepareBoundAppendImpl(a,name,manifest,meta,wal,null,values,txid,null,1);
 }
 
 pub fn prepareNamedBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: []const []const u8, values: []const i64,required_key:?[]const u8) !BoundAppendPlan {
     if (names.len != values.len) return error.BoundAppendUnsupported;
-    return prepareBoundAppendImpl(a,name,manifest,meta,wal,names,values,walNextTxId(),required_key);
+    return prepareBoundAppendImpl(a,name,manifest,meta,wal,names,values,walNextTxId(),required_key,1);
 }
 
-fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: ?[]const []const u8, values: []const i64, txid: u64, required_key:?[]const u8) !BoundAppendPlan {
+pub const max_managed_batch_rows=64;
+pub fn prepareNamedBoundBatch(a:std.mem.Allocator,name:[]const u8,manifest:[]const u8,meta:[]const u8,wal:[]const u8,names:[]const []const u8,values:[]const i64,key:[]const u8,n:usize)!BoundAppendPlan{
+    if(n<2 or n>max_managed_batch_rows or names.len==0 or names.len>8 or values.len!=n*names.len)return error.BoundAppendUnsupported;
+    return prepareBoundAppendImpl(a,name,manifest,meta,wal,names,values,walNextTxId(),key,n);
+}
+
+fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: ?[]const []const u8, values: []const i64, txid: u64, required_key:?[]const u8,n:usize) !BoundAppendPlan {
+    if (n==0 or n>max_managed_batch_rows or (n>1 and required_key==null))return error.BoundAppendUnsupported;
     if (!schema.isTableIdentifier(name) or name.len > 128 or manifest.len > 32 * 1024 or meta.len > 1024 * 1024)
         return error.BoundAppendUnsupported;
     const mh = try parseTableManifest(a, manifest);
@@ -31002,7 +31009,7 @@ fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []co
         for(v.columns,0..) |other,i|if(i!=ix.column_index and std.ascii.eqlIgnoreCase(other.name,key))return error.BoundAppendUnsupported;
     }else if(v.indexes.len!=0)return error.BoundAppendUnsupported;
     if (v.dicts.len != 0 or v.blobs.len != 0 or v.columns.len == 0 or
-        v.columns.len > 8 or v.columns.len != values.len or v.row_bytes == 0 or v.row_bytes > 64 or v.segments.len > 4096)
+        v.columns.len > 8 or v.columns.len*n != values.len or v.row_bytes == 0 or v.row_bytes > 64 or v.segments.len > 4096)
         return error.BoundAppendUnsupported;
     var sum: u64 = 0;
     for (v.segments) |segment| {
@@ -31010,39 +31017,44 @@ fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []co
         sum = std.math.add(u64, sum, segment.rows) catch return error.VerifyFailed;
     }
     if (sum != v.row_count) return error.VerifyFailed;
-    var row: [64]u8 = undefined;
-    var used: usize = 0;
-    var taken:[8]bool=@splat(false);
-    for (v.columns, 0..) |c, field_index| {
-        const source_index = if (names) |named| blk: {
-            var result:?usize=null;
-            for(named,0..) |candidate,i| if(std.ascii.eqlIgnoreCase(c.name,candidate)){
-                if(result!=null or taken[i])return error.BoundAppendUnsupported;
-                result=i;
+    if(names)|named|if(named.len!=v.columns.len)return error.BoundAppendUnsupported;
+    var ordinal:[8]usize=undefined;var offsets:[8]usize=undefined;
+    var width:usize=0;var taken:[8]bool=@splat(false);
+    for(v.columns,0..) |c,i|{
+        const source=if(names)|named| blk:{
+            var found:?usize=null;
+            for(named,0..) |k,j|if(std.ascii.eqlIgnoreCase(k,c.name)){
+                if(found!=null or taken[j])return error.BoundAppendUnsupported;
+                found=j;
             };
-            break :blk result orelse return error.BoundAppendUnsupported;
-        } else field_index;
-        taken[source_index]=true;
-        const value=values[source_index];
-        if (c.nullable or c.logical_type != 0 or c.logical_scale != 0 or c.stride == 0 or c.stride > row.len - used)
-            return error.BoundAppendUnsupported;
-        inline for (.{ u8, i8, u16, i16, u32, i32, u64, i64 }) |T| {
-            if (std.mem.eql(u8, c.ty, @typeName(T)) and c.stride == @sizeOf(T)) {
-                const bound = std.math.cast(T, value) orelse return error.BoundAppendUnsupported;
-                std.mem.writeInt(T, row[used..][0..@sizeOf(T)], bound, .little);
-                break;
-            }
-        } else return error.BoundAppendUnsupported;
-        used += c.stride;
+            break :blk found orelse return error.BoundAppendUnsupported;
+        }else i;
+        ordinal[i]=source;taken[source]=true;offsets[i]=width;
+        if(c.nullable or c.logical_type!=0 or c.logical_scale!=0 or c.stride==0 or c.stride>64-width)return error.BoundAppendUnsupported;
+        inline for(.{u8,i8,u16,i16,u32,i32,u64,i64})|T|{
+            if(std.mem.eql(u8,c.ty,@typeName(T)) and c.stride==@sizeOf(T)) break;
+        }else return error.BoundAppendUnsupported;
+        width+=c.stride;
     }
-    if (used != v.row_bytes) return error.VerifyFailed;
-    const frontier = try plainAppendFrontier(a, v, wal);
-    if (frontier.rows >= v.max_rows) return error.CursorOverflow;
-    const next = std.math.add(u64, frontier.epoch, 1) catch return error.CursorOverflow;
-    var frame = std.array_list.Managed(u8).init(a);
-    errdefer frame.deinit();
-    try walFrameTxBegin(&frame, txid, frontier.epoch);
-    try walFrameRowOp(&frame, a, WAL_ROW_OP_INSERT, frontier.rows, row[0..used]);
+    if(width!=v.row_bytes)return error.VerifyFailed;
+    const frontier=try plainAppendFrontier(a,v,wal);
+    if(n>v.max_rows-frontier.rows)return error.CursorOverflow;
+    const next=std.math.add(u64,frontier.epoch,1) catch return error.CursorOverflow;
+    var frame=std.array_list.Managed(u8).init(a);errdefer frame.deinit();
+    try walFrameTxBegin(&frame,txid,frontier.epoch);
+    for(0..n)|r|{
+        var row:[64]u8=undefined;
+        for(v.columns,0..) |c,i|{
+            const value=values[r*v.columns.len+ordinal[i]];
+            inline for(.{u8,i8,u16,i16,u32,i32,u64,i64})|T|{
+                if(std.mem.eql(u8,c.ty,@typeName(T))){
+                    const bound=std.math.cast(T,value) orelse return error.BoundAppendUnsupported;
+                    std.mem.writeInt(T,row[offsets[i]..][0..@sizeOf(T)],bound,.little);break;
+                }
+            }else return error.BoundAppendUnsupported;
+        }
+        try walFrameRowOp(&frame,a,WAL_ROW_OP_INSERT,frontier.rows+r,row[0..width]);
+    }
     try walFrameTxCommit(&frame, txid, next);
     return .{ .frame = try frame.toOwnedSlice(), .manifest_sha = hashBytes(manifest), .meta_sha = hashBytes(meta), .wal_sha = hashBytes(wal), .disk_epoch = v.epoch, .wal_len = wal.len, .before_rows = frontier.rows, .before_epoch = frontier.epoch };
 }
@@ -31143,4 +31155,36 @@ test "first unique order image equals ordinary native empty key declaration at e
         const actual=try sio.cwd().readFileAlloc(a,name,1024*1024);defer a.free(actual);
         try std.testing.expectEqualSlices(u8,expected,actual);
     }
+}
+
+test "bounded order batch emits exactly the native large ordinary transaction including all 64 bound rows" {
+    if(comptime builtin.os.tag!=.linux)return error.SkipZigTest;
+    const a=std.testing.allocator;const leaf="Orders_2026.sadb-schema";const name="Orders_2026";
+    const fixture="#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n#def COL_COUNT_STRIDE = 8 // i64\n#def COL_SHOP_STRIDE = 8 // i64\n#def COL_REGION_STRIDE = 8 // i64\n#def COL_LOT_STRIDE = 8 // i64\n#def COL_TIME_STRIDE = 8 // i64\n#def COL_FEE_STRIDE = 8 // i64\n";
+    var initial=try prepareFirstUniqueImage(a,leaf,fixture,"id");defer initial.deinit();
+    var prev=try sio.cwd().openDir(".",.{});defer prev.close();
+    var scratch=std.testing.tmpDir(.{.iterate=true});defer scratch.cleanup();
+    try (sio.Dir{.inner=scratch.dir}).setAsCwd();defer prev.setAsCwd() catch {};
+    _=try initTableFromSchemaBytes(a,".",leaf,fixture);_=try createU64Index(a,".",name,0,true);
+    const names=[_][]const u8{"CENTS","ID","COUNT","SHOP","REGION","LOT","TIME","FEE"};
+    var binds:[64*8]i64=undefined;const tx=try beginWriteTransaction(a,".",name);defer destroyWriteTransaction(a,tx);
+    for(0..64)|r|{
+        const i:i64=@intCast(r);const vals=[_]i64{60000+i,-495+i*3,i+1,17,2,11,1100+i,9};
+        var row:[64]u8=undefined;
+        for(vals,0..)|v,j|{std.mem.writeInt(i64,row[j*8..][0..8],v,.little);binds[r*8+(if(j==0)@as(usize,1) else if(j==1)@as(usize,0) else j)]=v;}
+        _=try writeTransactionInsertRawRow(tx,&row);
+    }
+    // This normal 64 x 64-byte transaction crosses the actual production WAL
+    // threshold; no forced backend, test override or synthetic prefix.
+    const receipt=try commitWriteTransaction(a,tx);try std.testing.expectEqual(@as(u64,64),receipt.row_count);try std.testing.expectEqual(@as(u64,2),receipt.epoch);
+    const data=try sio.cwd().readFileAlloc(a,"Orders_2026.wal",1024*1024);defer a.free(data);
+    try std.testing.expect(data.len>4096);
+    const id=std.mem.readInt(u64,data[5..13],.little);
+    const plan=try prepareBoundAppendImpl(a,name,initial.manifest,initial.meta,"",&names,&binds,id,"ID",64);defer a.free(plan.frame);
+    try std.testing.expectEqualSlices(u8,data,plan.frame);
+    const view=try currentPlainRows(a,0,1,4096,64,plan.frame);defer a.free(view.rows);
+    try std.testing.expectEqual(@as(usize,64),view.rows.len);try std.testing.expectEqual(@as(u64,2),view.tip_epoch);
+    try std.testing.expectEqual(@as(i64,-306),std.mem.readInt(i64,view.rows[63][8..16],.little));
+    binds[63*8+1]=-1;
+    try std.testing.expectError(error.BoundAppendUnsupported,prepareNamedBoundBatch(a,name,initial.manifest,initial.meta,"",&names,&binds,"ID",64));
 }

@@ -511,3 +511,8 @@ python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLU
 ```
 
 此处原生句柄只用于独立观察/重开，不再用于建索引或写业务订单；以前使用原生预声明索引及普通无索引建表的回归路径仍通过。这里没有给现有表加索引、物理掉电证据、跨表提交、一般 SQL 兼容或任何交付依赖的切换。
+
+**有界单表整批准备（不是产品回执）**：同一份绑定计划可以把 2–64 行组装成一个真实 WAL 事务；前后各一个事务边界，任一字段越界连候选都不返回。以 64 行、每行 8 个普通绑定整型、SQL 列序与物理列序不同的订单，真实原生事务自然超过 4 KiB 的 WAL 选择阈值。其整笔 WAL 与生成候选逐字节相同；独立遍历确认 64 行且只推进一次 epoch，同时原来的单行对照继续通过。仅有此生成器不代表托管 CLI 已批量发布或已有吞吐提升。
+```sh
+zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'bounded order batch emits'
+```
