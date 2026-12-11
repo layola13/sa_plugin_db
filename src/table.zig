@@ -3341,6 +3341,7 @@ fn validateIndexMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, ind
     const path = try activePath(allocator, root_dir, index.path);
     defer allocator.free(path);
     const mapped = try mappedReadFile(path, @intCast(index.bytes));
+    errdefer releaseMappedRegion(allocator, mapped);
     const bytes = mappedRegionBytes(mapped);
     try validateHashesSinglePass(allocator, index.sha256, index.block_size, index.block_sha256, bytes);
     return mapped;
@@ -10558,6 +10559,68 @@ fn walReplayBlobPut(allocator: std.mem.Allocator, tx: *WriteTransaction, payload
     _ = try writeTransactionPutBlobValue(allocator, tx, payload[5..name_end], payload[name_end + 4 .. value_end]);
 }
 
+/// Check an exact u64 index against the complete append overlay while the
+/// same table writer lock is held. The base of an uncheckpointed transaction
+/// remains the on-disk row count; its pending columns contain BOTH previously
+/// committed overlay rows and this transaction's additions.
+fn checkAppendU64Uniqueness(allocator: std.mem.Allocator, tx: *const WriteTransaction, idx: IndexMeta) TableError!void {
+    const column = std.math.cast(usize, idx.column_index) orelse return TableError.CursorOverflow;
+    try ensureSingleIndexColumn(tx.meta, column, .u64);
+    const pending = tx.pending_append_buffers[column].items;
+    const n = std.math.cast(usize, tx.pending_append_row_count) orelse return TableError.CursorOverflow;
+    if (pending.len != try expectedColumnBytes(tx.pending_append_row_count, 8)) return TableError.VerifyFailed;
+    var ascending = true;
+    for (1..n) |i| {
+        const prev = readU64LE(pending, (i - 1) * 8);
+        const curr = readU64LE(pending, i * 8);
+        if (prev == curr) return TableError.ConstraintViolation;
+        if (prev > curr) ascending = false;
+    }
+    // On the common already-sorted input, validate in-place *without modifying*
+    // caller storage or allocating. Unsorted appends use temporary sorted keys.
+    const sorted: ?[]u64 = if (ascending) null else try allocator.alloc(u64, n);
+    defer if (sorted) |keys| allocator.free(keys);
+    if (sorted) |keys| {
+        for (keys, 0..) |*key, i| key.* = readU64LE(pending, i * 8);
+        std.mem.sort(u64, keys, {}, std.sort.asc(u64));
+        for (1..keys.len) |i| if (keys[i-1] == keys[i]) return TableError.ConstraintViolation;
+    }
+    if (idx.bytes != try expectedIndexBytes(tx.base_row_count)) return TableError.VerifyFailed;
+    if (tx.base_row_count == 0) return;
+    const mapped = try validateIndexMetaPath(allocator, tx.root_dir, idx);
+    defer releaseMappedRegion(allocator, mapped);
+    const previous = mappedRegionBytes(mapped);
+    try validateIndexBytesShape(previous, tx.base_row_count, true);
+    var i: usize = 0;
+    var j: usize = 0;
+    while (i < previous.len / INDEX_RECORD_BYTES and j < n) {
+        const persisted = readIndexKey(previous, i);
+        const incoming = if (sorted) |keys| keys[j] else readU64LE(pending, j * 8);
+        if (persisted == incoming) return TableError.ConstraintViolation;
+        if (persisted < incoming) i += 1 else j += 1;
+    }
+}
+
+/// True only when *all* unique constraints can be confirmed before WAL
+/// publication. Unsupported unique index/update shapes retain the existing
+/// synchronous index-building path; checking one index cannot bless another.
+fn canAcknowledgeUniqueRowsViaWal(allocator: std.mem.Allocator, tx: *const WriteTransaction) TableError!bool {
+    if (!tx.rows_dirty) return true;
+    var any_unique = false;
+    for (tx.meta.indexes) |idx| {
+        if (!idx.unique) continue;
+        any_unique = true;
+        if (!std.mem.eql(u8, idx.kind, "u64") or idx.column_index2 != null or idx.store_name != null) return false;
+    }
+    if (!any_unique) return true;
+    if (tx.metadata_dirty or !transactionCanUseAppendOnlyIndexLookup(tx)) return false;
+    try validateAppendOnlyTransactionLookup(tx);
+    for (tx.meta.indexes) |idx| {
+        if (idx.unique) try checkAppendU64Uniqueness(allocator, tx, idx);
+    }
+    return true;
+}
+
 pub fn commitWriteTransaction(allocator: std.mem.Allocator, tx: *WriteTransaction) TableError!TableInfo {
     // Unsafe/no-sync mode and in-memory tables keep the legacy full-commit
     // path unchanged (no durable WAL file exists for them).
@@ -10573,6 +10636,7 @@ pub fn commitWriteTransaction(allocator: std.mem.Allocator, tx: *WriteTransactio
     // One-op single-row wrappers (upsert/update/delete) set tx.force_wal to
     // take the WAL path: their error semantics are identical on both paths.
     if (!tx.force_wal and tx.wal_ops.items.len < 4096) return commitWriteTransactionLegacy(allocator, tx);
+    if (!(try canAcknowledgeUniqueRowsViaWal(allocator, tx))) return commitWriteTransactionLegacy(allocator, tx);
     return commitWriteTransactionWal(allocator, tx);
 }
 

@@ -2249,6 +2249,8 @@ pub export fn sa_db_tx_delete_blob_eq_key(
 
 pub export fn sa_db_tx_commit(handle: ?*anyopaque, out_info: ?*SaDbTableInfo) u32 {
     const info_slot = out_info orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    // No rejected commit may return the caller's earlier staged row count as a receipt.
+    info_slot.* = .{ .row_count = 0, .segment_count = 0, .epoch = 0, .locked = 0 };
     var tx: ?*table.WriteTransaction = null;
     const status = unregisterWriteTransaction(handle, &tx);
     if (status != SA_DB_OK) return status;

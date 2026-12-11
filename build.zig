@@ -118,6 +118,13 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const unique_ack = b.step("check-unique-order-ack", "Check ordinary large order acceptance and atomic uniqueness refusals before acknowledgment.");
+    const unique_runner = b.addSystemCommand(&.{ "python3", "verification/check_unique_order_ack.py" });
+    unique_runner.addFileInput(b.path("verification/check_unique_order_ack.py"));
+    unique_runner.addFileArg(lib.getEmittedBin());
+    unique_runner.addArg(pathFromRoot(b, ".zig-cache/db-unique-order-ack"));
+    unique_ack.dependOn(&unique_runner.step);
+
     const reconcile = b.step("check-order-reconciliation", "Reconcile synthetic orders by business identity after an unavailable caller receipt.");
     const reader = b.addSystemCommand(&.{ "python3", "verification/check_order_reconciliation.py" });
     reader.addFileInput(b.path("verification/check_order_reconciliation.py"));
