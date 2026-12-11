@@ -128,3 +128,30 @@ u64 唯一索引的事务，校验包含三部分：本批订单彼此、之前�
 `55049dcd4cd5a313fd74e91e941ca0c60c9df74be86ab03d821deffc84686aa0`。
 不同索引形状可能有不同成本，历史批量数据不能作为此修补后的成绩；
 跨表约束、其他系统、真实物理掉电和整个产品的 SQLite 替换均未由此闭合。
+
+### P0-A：从受管目录读取已 checkpoint 的真实表状态（不碰 WAL）
+
+要观察**上一次落地的 manifest**而不触发恢复或写入，用：
+
+```sh
+sa db status Orders_2026 --checkpointed '--allow-read=$PROJECT/Orders_2026.manifest' '--allow-read=$PROJECT/Orders_2026.meta.2'
+```
+
+这里的 `2` 是本例中的已发布 epoch；grant 不覆盖当前版本时明确拒绝，不自行扩大权限。
+manifest 和版本化元数据都从宿主预先固定的项目目录对象分别读取，两次都需要清单与宿主许可。
+第二个文件名只由合法表名和 manifest 的数值 epoch 推导，还须匹配声明、字节数、SHA-256、
+表身份和各段行数总和。失败不流出半段状态，不打开列/索引/WAL，不调用可能 checkpoint 的
+旧 `verify` 路径。输出标明 `view: checkpointed-manifest` 和 `wal_tip: not-read`。
+因此它**不是最新已确认订单数**，不能拿它单独对账，也不证明所有列和索引文件内容正确。
+
+真实安装的 Linux 宿主 `a22fd264…` + 插件 `cbb8e6d4…`：五种缺失、单项或旧版本授权均拒绝；
+两个精确授权场景通过。256 笔已提交订单还在 WAL 时报告 epoch 1 / 0 行，WAL 内容未动。
+测试中的独立读者显式完成 checkpoint 后另一次查询报告 epoch 2 / 256 行。
+七次 CLI 调用都核对项目完整文件集与内容摘要不变。重跑：
+
+```sh
+python3 verification/check_checkpointed_status_cli.py "$SCOPED_SA" "$TEST_PLUGIN_HOME" "$TEST_PLUGIN_HOME/installed/db/current/libdb.so" "$OWNED_WORK_DISK"
+```
+
+只覆盖这个显式只读视图及当前 Linux 配套宿主。旧的无选项 status/inspect、verify、写入、
+锁、缓存/AOT/FFI 并未因此获得目录对象隔离；不向未受信任的调用者承诺这些入口已经安全。

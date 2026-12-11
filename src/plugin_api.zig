@@ -73,7 +73,9 @@ pub const BrokerFsReadResponse = extern struct { value_len: usize };
 /// Read exactly the regular file in the host-pinned project directory. No
 /// callback, unrecognized operation, or absent grant is not permission to open
 /// the CLI process's CWD. The host returns a complete file or no contents.
-pub fn projectSchemaBytes(ctx: *const Context, a: std.mem.Allocator, leaf: []const u8) ![]u8 {
+pub const projectSchemaBytes = projectLeafBytes;
+
+pub fn projectLeafBytes(ctx: *const Context, a: std.mem.Allocator, leaf: []const u8) ![]u8 {
     if (ctx.broker_abi_version < broker_abi_version or ctx.broker_ctx == null) return error.AccessDenied;
     const call = ctx.broker_call orelse return error.AccessDenied;
     const cap: usize = 16 * 1024 * 1024;

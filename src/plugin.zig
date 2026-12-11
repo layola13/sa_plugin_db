@@ -793,6 +793,16 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
     if (std.mem.eql(u8, sub, "exec")) return try runDbExec(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "ingest")) return try runDbIngest(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "index-u64")) return try runDbIndexU64(allocator, argv, stdout);
+    if (std.mem.eql(u8, sub, "status") and argv.len >= 5 and std.mem.eql(u8, argv[4], "--checkpointed")) {
+        for (argv[5..]) |flag| {
+            if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read="))
+                return error.UnexpectedArgument;
+        }
+        const view = try @import("published_status.zig").load(ctx, allocator, try cliTableIdentifier(argv[3]));
+        try stdout.writeAll("view: checkpointed-manifest\nwal_tip: not-read\n");
+        try printInfo(stdout, .{ .row_count = view.rows, .segment_count = view.segments, .epoch = view.epoch, .locked = view.locked });
+        return 0;
+    }
     if (std.mem.eql(u8, sub, "inspect") or std.mem.eql(u8, sub, "status")) return try runDbInspect(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "snapshot")) return try runDbSnapshot(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "restore")) return try runDbRestore(allocator, argv, stdout);
