@@ -13,6 +13,8 @@ const SA_DB_ERR_VERIFY_FAILED: u32 = 6;
 const SA_DB_ERR_OUT_OF_MEMORY: u32 = 7;
 const SA_DB_ERR_IO: u32 = 8;
 const SA_DB_ERR_CONSTRAINT: u32 = 9;
+// Data was published, but the directory barrier could not be confirmed.
+const SA_DB_ERR_COMMIT_UNCERTAIN: u32 = 10;
 
 const DECIMAL_MAX_SCALE: u32 = 18;
 const MS_PER_DAY: u64 = 86_400_000;
@@ -2252,14 +2254,38 @@ pub export fn sa_db_tx_commit(handle: ?*anyopaque, out_info: ?*SaDbTableInfo) u3
     if (status != SA_DB_OK) return status;
 
     const tkey = txTableKey(tx.?.root_dir, tx.?.table_name);
+    // A successful modifying explicit Linux disk transaction must not return
+    // success merely because the internal best-effort directory sync was tried.
+    const requires_receipt = tx.?.dirty and tx.?.write_lock.requiresDirectoryReceipt();
     const info = table.commitWriteTransaction(std.heap.page_allocator, tx.?) catch |err| {
         table.destroyWriteTransaction(std.heap.page_allocator, tx.?);
         txReentrancyPop(tkey);
         return tableStatus(err);
     };
+    const confirmed = !requires_receipt or tx.?.write_lock.confirmDirectoryReceipt();
+    // The transaction is already published. Always consume the handle; never
+    // roll it back or advise an unconditional retry on an uncertain result.
     table.destroyWriteTransaction(std.heap.page_allocator, tx.?);
     txReentrancyPop(tkey);
-    return fillInfo(info_slot, info);
+    return explicitCommitReceipt(info_slot, info, confirmed);
+}
+
+fn explicitCommitReceipt(slot: *SaDbTableInfo, info: table.TableInfo, confirmed: bool) u32 {
+    if (!confirmed) {
+        slot.* = .{ .row_count = 0, .segment_count = 0, .epoch = 0, .locked = 0 };
+        return SA_DB_ERR_COMMIT_UNCERTAIN;
+    }
+    return fillInfo(slot, info);
+}
+
+test "explicit commit receipt distinguishes a confirmed outcome from an unknown one" {
+    const info = table.TableInfo{ .row_count = 3, .segment_count = 1, .epoch = 4, .locked = false };
+    var slot: SaDbTableInfo = undefined;
+    try std.testing.expectEqual(SA_DB_OK, explicitCommitReceipt(&slot, info, true));
+    try std.testing.expectEqual(@as(u64, 4), slot.epoch);
+    try std.testing.expectEqual(SA_DB_ERR_COMMIT_UNCERTAIN, explicitCommitReceipt(&slot, info, false));
+    try std.testing.expectEqual(@as(u64, 0), slot.epoch);
+    try std.testing.expectEqual(@as(u64, 0), slot.row_count);
 }
 
 pub export fn sa_db_tx_rollback(handle: ?*anyopaque) u32 {

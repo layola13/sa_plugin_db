@@ -354,13 +354,36 @@ pub const I64RowsStats = struct {
 
 pub const TableWriteLock = struct {
     file: ?sio.File = null,
+    // Linux durable disk only. This is the directory in which THIS lock file
+    // was opened, not a pathname to reopen at acknowledgement time.
+    receipt_dir: ?sio.Dir = null,
     memory_path: ?[]u8 = null,
+
+    pub fn requiresDirectoryReceipt(self: *const TableWriteLock) bool {
+        return builtin.os.tag == .linux and self.file != null;
+    }
+
+    pub fn confirmDirectoryReceipt(self: *const TableWriteLock) bool {
+        if (comptime builtin.os.tag != .linux) return false;
+        const dir = self.receipt_dir orelse return false;
+        while (true) {
+            switch (std.os.linux.errno(std.os.linux.fsync(dir.fd()))) {
+                .SUCCESS => return true,
+                .INTR => continue,
+                else => return false,
+            }
+        }
+    }
 
     pub fn release(self: *TableWriteLock) void {
         if (self.file) |file| {
             var owned = file;
             owned.inner.unlock(sio.io());
             owned.close();
+        }
+        if (self.receipt_dir) |dir| {
+            var pinned = dir;
+            pinned.close();
         }
         if (self.memory_path) |path| {
             while (!process_write_locks_mutex.tryLock()) std.atomic.spinLoopHint();
@@ -950,11 +973,17 @@ pub fn acquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const u8,
     const path = try tableWriteLockPath(allocator, root_dir, table_name);
     defer allocator.free(path);
     try ensureParentDir(path);
-    const file = sio.cwd().createFile(path, .{
-        .read = true,
-        .truncate = false,
-        .lock = .exclusive,
-    }) catch |err| return mapFileError(err);
+    const flags = std.Io.Dir.CreateFileOptions{ .read = true, .truncate = false, .lock = .exclusive };
+    if (comptime builtin.os.tag == .linux) {
+        const parent = std.fs.path.dirname(path) orelse ".";
+        // On Linux .iterate requests an fsync-capable directory FD rather
+        // than O_PATH. The table lock and its receipt barrier share this FD.
+        var dir = sio.cwd().openDir(if (parent.len == 0) "." else parent, .{ .iterate = true }) catch |err| return mapFileError(err);
+        errdefer dir.close();
+        const file = dir.createFile(std.fs.path.basename(path), flags) catch |err| return mapFileError(err);
+        return .{ .file = file, .receipt_dir = dir };
+    }
+    const file = sio.cwd().createFile(path, flags) catch |err| return mapFileError(err);
     return .{ .file = file };
 }
 

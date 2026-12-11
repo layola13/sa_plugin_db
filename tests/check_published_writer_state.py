@@ -14,7 +14,7 @@ if not __debug__:
 p = argparse.ArgumentParser()
 p.add_argument("library", type=Path)
 p.add_argument("work_dir", type=Path)
-p.add_argument("--part", choices=["owner", "second", "reader", "parallel", "member"], default="owner")
+p.add_argument("--part", choices=["owner", "second", "reader", "parallel", "member", "large", "large_member"], default="owner")
 p.add_argument("--worker", type=int, default=0)
 a = p.parse_args()
 library = a.library.resolve(strict=True)
@@ -66,6 +66,54 @@ if a.part=="second":
     print(json.dumps(append(os.fsencode(a.work_dir),102)))
 elif a.part=="reader":
     print(json.dumps(read(os.fsencode(a.work_dir))))
+elif a.part=="large_member":
+    assert sys.stdin.readline().strip() == "start"
+    root=os.fsencode(a.work_dir)
+    handle, info=H(),Info()
+    assert begin(*buf(root),*buf(name),C.byref(handle))==0 and handle.value
+    first=1+a.worker*4096
+    for value in range(first,first+4096):
+        assert insert(handle,*buf(value.to_bytes(8,"little")),C.byref(info))==0
+    assert commit(handle,C.byref(info))==0
+    print(json.dumps([info.rows,info.epoch,first]),flush=True)
+elif a.part=="large":
+    # Two ordinary, committed order batches large enough for the actual WAL path.
+    # Inspect the WAL *before* reading: fresh readers may checkpoint it.
+    if "SA_DB_UNSAFE_NO_SYNC" in os.environ: raise SystemExit("durable mode required")
+    import hashlib
+    a.work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=a.work_dir.resolve(),prefix="order-batches-") as d:
+        root=os.fsencode(d);info=Info()
+        schema=b"#def MAX_ROWS = 9000\n#def COL_ID_STRIDE = 8 // u64\n"
+        assert init(*buf(root),*buf(name+b".sadb-schema"),*buf(schema),C.byref(info))==0
+        start_epoch=info.epoch
+        args=[sys.executable,str(Path(__file__).resolve()),str(library),d]
+        clients=[]
+        try:
+            for k in range(2):
+                clients.append(subprocess.Popen(args+["--part","large_member","--worker",str(k)],
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True))
+            for child in clients:
+                child.stdin.write("start\n");child.stdin.flush()
+            acks=[]
+            for child in clients:
+                out,err=child.communicate(timeout=90)
+                assert child.returncode==0,err
+                acks.append(json.loads(out))
+        finally:
+            for child in clients:
+                if child.poll() is None:
+                    child.terminate();child.wait(timeout=3)
+        acks.sort()
+        assert [(r[0],r[1]) for r in acks]==[(4096,start_epoch+1),(8192,start_epoch+2)],acks
+        wal=(Path(d)/(name.decode()+".wal")).stat().st_size
+        assert wal>0, "expected materialized WAL before first fresh read"
+        expected=[n for _,_,first in acks for n in range(first,first+4096)]
+        fresh=json.loads(subprocess.check_output(args+["--part","reader"],text=True,timeout=90))
+        assert fresh==expected and len(set(fresh))==8192
+        print(json.dumps({"mode":"two normal explicit WAL-producing order batches","writers":2,
+            "receipts":acks,"fresh_verified_rows":len(fresh),"wal_bytes_before_read":wal,
+            "libdb_sha256":hashlib.sha256(library.read_bytes()).hexdigest()},sort_keys=True))
 elif a.part=="member":
     # An ordinary control pipe starts all independent clients together.
     assert sys.stdin.readline().strip() == "start"

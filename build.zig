@@ -118,6 +118,14 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const wal_receipts = b.step("check-acknowledged-wal", "Verify two real WAL-producing ordinary order batches and a fresh reader.");
+    const large_wave = b.addSystemCommand(&.{ "python3", "tests/check_published_writer_state.py" });
+    large_wave.addFileInput(b.path("tests/check_published_writer_state.py"));
+    large_wave.addFileArg(lib.getEmittedBin());
+    large_wave.addArg(pathFromRoot(b, ".zig-cache/db-acknowledged-wal"));
+    large_wave.addArgs(&.{ "--part", "large" });
+    wal_receipts.dependOn(&large_wave.step);
+
     const sal_facade_step = b.step("check-sal-facade", "Verify db.sal references every db.sai extern and no undeclared db symbols.");
     const sal_facade = b.addSystemCommand(&.{ "bash", "tests/check_sal_facade.sh" });
     sal_facade.addFileInput(b.path("tests/check_sal_facade.sh"));

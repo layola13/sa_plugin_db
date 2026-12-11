@@ -62,3 +62,21 @@ zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe \
 
 此处的九笔是正常同步磁盘、单表、小显式事务；该生产路径走 legacy 提交。不是吞吐对照、崩溃或断电证明，
 也不能证明 WAL 大批次、多表事务及其他写入口都正确。不能由此推断计数器问题是此前外部报告的根因。
+
+### P0-B：Linux 显式事务的成功回执
+
+在真实同步磁盘、修改了数据的 **sa_db_tx_commit** 中，表锁在打开对应目录时就持有该目录的可同步 FD。
+正常数据发布成功后，在释放表锁前再次 fsync 同一目录，确认后才填写成功的行数与 epoch。
+目录确认失败不等于数据已回滚：返回新的公开状态 **SA_DB_ERR_COMMIT_UNCERTAIN = 10**，消费事务句柄，
+清空回执信息，调用者须用业务 ID 检查结果，不能盲重试。内存、显式不安全的 no-sync、未修改事务和
+非 Linux 不因此取得同等保证。这个改变也不是对不受信任 FFI 路径的授权。目录命名空间需由可信宿主管理。
+
+`zig build -j2 -Doptimize=ReleaseSafe check-acknowledged-wal check-acknowledged-writers check-writer-handoff check-table-identifiers check-sal-facade`。
+普通完整的大批次验证有两个独立作者，每人每笔 4096 单；两个回执分别为 4096/epoch 1 和 8192/epoch 2，
+新读者进入前观察到真实非空 WAL（245876 字节），随后完整核对 8192 行顺序和唯一性。交换先后顺序的
+两轮结果均对。九笔小事务也全数可见；普通回滚、旧快照与新快照的订单对照仍与 SQLite 测试控制相同。
+
+编译产物 libdb.so SHA-256 `4970ed0077e15ba2ea5416fc82dabfd084a01d6b28cabe694c70f942f82b9629`。
+具名纯结果契约分别检查“确认”和“不确定”的公开回执表示。没有运行数据库故障注入、介质断电或崩溃测试；
+ptrace 不可用，未声称得到 strace 数据。其他写 API 及较早的 I/O 错误如何区分未执行/不确定，跨表提交，
+迁移/恢复、并发目录重命名和非 Linux 仍然开放。本节不作性能声明。
