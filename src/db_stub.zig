@@ -191,6 +191,19 @@ pub const default_fuel_limit: u64 = 1_000_000;
 /// the variable is only honored as inherited at process start.
 pub const fuel_limit_env_var = "SA_DB_QMOD_FUEL";
 
+/// Ceiling for the environment-provided fuel limit (P1 env face):
+/// the env var is an operator convenience, not a way to silently
+/// remove the runaway-module gate, so values above 100x the default
+/// are rejected loudly. An explicit --fuel/API limit stays unbounded
+/// because it is stated at the call site.
+pub const max_env_fuel_limit: u64 = 100 * default_fuel_limit;
+
+fn parseFuelLimitText(text: []const u8) ExecError!u64 {
+    const value = std.fmt.parseInt(u64, text, 10) catch return ExecError.InvalidFuelLimit;
+    if (value == 0 or value > max_env_fuel_limit) return ExecError.InvalidFuelLimit;
+    return value;
+}
+
 /// Step budget for one qmod execution. A single meter is created per exec
 /// and shared by every evaluator shape the exec attempts, so shape probing
 /// cannot multiply the total work one exec performs. Exhaustion is a hard
@@ -217,9 +230,7 @@ fn fuelLimitFromProcEnv() ExecError!?u64 {
         if (entry[fuel_limit_env_var.len] != '=') continue;
         if (!std.mem.eql(u8, entry[0..fuel_limit_env_var.len], fuel_limit_env_var)) continue;
         const text = entry[fuel_limit_env_var.len + 1 ..];
-        const value = std.fmt.parseInt(u64, text, 10) catch return ExecError.InvalidFuelLimit;
-        if (value == 0) return ExecError.InvalidFuelLimit;
-        return value;
+        return try parseFuelLimitText(text);
     }
     return null;
 }
@@ -10142,4 +10153,14 @@ test "qmod many sequential commits keep canonical epoch file names" {
     try std.testing.expectEqual(@as(u64, 91), info.epoch);
     try std.testing.expectEqual(@as(u64, 4), info.row_count);
     try std.testing.expect(!info.locked);
+}
+
+test "probe p1-env: env fuel limit is capped" {
+    try std.testing.expectEqual(@as(u64, 1_000_000), try parseFuelLimitText("1000000"));
+    try std.testing.expectEqual(max_env_fuel_limit, try parseFuelLimitText("100000000"));
+    try std.testing.expectError(ExecError.InvalidFuelLimit, parseFuelLimitText("100000001"));
+    try std.testing.expectError(ExecError.InvalidFuelLimit, parseFuelLimitText("18446744073709551615"));
+    try std.testing.expectError(ExecError.InvalidFuelLimit, parseFuelLimitText("0"));
+    try std.testing.expectError(ExecError.InvalidFuelLimit, parseFuelLimitText("abc"));
+    try std.testing.expectError(ExecError.InvalidFuelLimit, parseFuelLimitText("-1"));
 }

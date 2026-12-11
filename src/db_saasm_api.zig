@@ -349,6 +349,8 @@ fn requiredBytes(ptr: ?[*]const u8, len: u64) ?[]const u8 {
 fn rootBytes(ptr: ?[*]const u8, len: u64) ?[]const u8 {
     const bytes = inputBytes(ptr, len) orelse return null;
     if (bytes.len == 0) return ".";
+    // P1 root face: refuse filesystem/system roots at the API edge.
+    table.validateRootDir(bytes) catch return null;
     return bytes;
 }
 

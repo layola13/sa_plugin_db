@@ -12,6 +12,17 @@ var unsafe_no_sync_state = std.atomic.Value(u8).init(0);
 // environment variable for the process lifetime. Read on every durability
 // decision, so the API takes effect immediately.
 var api_no_sync_override = std.atomic.Value(u8).init(0);
+var unsafe_no_sync_warned = std.atomic.Value(bool).init(false);
+
+/// Unsafe no-sync mode drops every durability gate in this module
+/// (fsync, versioned meta, pending markers, file locks), so enabling
+/// it must never be silent (P1 env/unsafe faces): warn once per
+/// process on stderr, naming the source that enabled it.
+fn warnUnsafeNoSyncOnce(source: []const u8) void {
+    if (unsafe_no_sync_warned.swap(true, .acq_rel)) return;
+    std.debug.print("sa_plugin_db: WARNING unsafe no-sync mode enabled via {s}; durability syncs are OFF for this process\n", .{source});
+}
+
 var unsafe_init_meta_cache_mutex: std.atomic.Mutex = .unlocked;
 var unsafe_init_meta_cache_next_slot: usize = 0;
 var unsafe_init_meta_cache: [4]?UnsafeInitMetaCacheEntry = .{ null, null, null, null };
@@ -83,6 +94,7 @@ fn detectUnsafeNoSyncMode() bool {
 /// is consulted on every durability decision. An explicit false restores
 /// full durability even when SA_DB_UNSAFE_NO_SYNC=1 was inherited.
 pub fn setUnsafeNoSyncOverride(enabled: bool) void {
+    if (enabled) warnUnsafeNoSyncOnce("sa_db_set_unsafe_no_sync API");
     api_no_sync_override.store(if (enabled) 2 else 1, .release);
 }
 
@@ -95,6 +107,7 @@ fn skipDurabilitySync() bool {
     if (cached != 0) return cached == 2;
 
     const enabled = detectUnsafeNoSyncMode();
+    if (enabled) warnUnsafeNoSyncOnce("SA_DB_UNSAFE_NO_SYNC environment variable");
     unsafe_no_sync_state.store(if (enabled) 2 else 1, .release);
     return enabled;
 }
@@ -853,11 +866,74 @@ fn allocPrintPath(allocator: std.mem.Allocator, comptime fmt: []const u8, args: 
     return std.fmt.allocPrint(allocator, fmt, args) catch TableError.OutOfMemory;
 }
 
+/// Root directory constraint (P1 root face): the root is caller
+/// chosen by design, but it must never be the filesystem root or a
+/// system directory -- artifacts land directly under the root and
+/// removeTable deleteTrees `<root>/.sa/db/snapshots/<table>`, so a
+/// root of `/` or `/etc` scatters and deletes outside any database
+/// directory. Relative roots and ordinary absolute roots (including
+/// /dev/shm) stay legal; memory roots are not filesystem paths.
+pub fn validateRootDir(root_dir: []const u8) TableError!void {
+    if (isMemoryRoot(root_dir)) return;
+    const trimmed = trim(root_dir);
+    if (trimmed.len == 0 or std.mem.eql(u8, trimmed, ".")) return;
+    if (std.mem.indexOfScalar(u8, trimmed, 0) != null) return TableError.InvalidPath;
+    if (!std.fs.path.isAbsolute(trimmed)) return;
+    // Lexically resolve "." / ".." components so /var/../etc and
+    // /.. cannot smuggle a denied root past the first-component test.
+    var depth: usize = 0;
+    var first: []const u8 = "";
+    var it = std.mem.splitScalar(u8, trimmed, '/');
+    while (it.next()) |comp| {
+        if (comp.len == 0 or std.mem.eql(u8, comp, ".")) continue;
+        if (std.mem.eql(u8, comp, "..")) {
+            if (depth > 0) depth -= 1;
+            if (depth == 0) first = "";
+            continue;
+        }
+        if (depth == 0) first = comp;
+        depth += 1;
+    }
+    if (depth == 0) return TableError.InvalidPath;
+    const denied = [_][]const u8{ "etc", "proc", "sys", "boot" };
+    for (denied) |name| {
+        if (std.mem.eql(u8, first, name)) return TableError.InvalidPath;
+    }
+}
+
+/// Artifact paths recorded in table meta (segment/index/dict/blob
+/// `path` fields) are basenames by construction -- every writer
+/// builds them with the *FileName constructors above. Meta is
+/// on-disk data, so a crafted or corrupt meta must not turn those
+/// fields into a traversal primitive (P1 C face): reads, appends,
+/// snapshot copies, chmod and deletes all join the recorded path
+/// under the root or snapshot dir. Require a plain basename.
+fn validateArtifactBasename(path: []const u8) TableError!void {
+    if (path.len == 0 or path.len > 255) return TableError.InvalidPath;
+    if (std.mem.eql(u8, path, ".") or std.mem.eql(u8, path, "..")) return TableError.InvalidPath;
+    for (path) |c| {
+        if (c == '/' or c == '\\' or c == 0) return TableError.InvalidPath;
+    }
+}
+
 fn activePath(allocator: std.mem.Allocator, root_dir: []const u8, basename: []const u8) TableError![]u8 {
+    try validateRootDir(root_dir);
     if (isMemoryRoot(root_dir)) return memoryPath(allocator, root_dir, basename);
     const prefix = rootPrefix(root_dir);
     if (prefix.len == 0) return allocator.dupe(u8, basename) catch TableError.OutOfMemory;
     return joinPath(allocator, &.{ prefix, basename });
+}
+
+/// activePath for meta-recorded artifact paths: basename gate first.
+fn activeArtifactPath(allocator: std.mem.Allocator, root_dir: []const u8, basename: []const u8) TableError![]u8 {
+    try validateArtifactBasename(basename);
+    return activePath(allocator, root_dir, basename);
+}
+
+/// joinPath for meta-recorded artifact paths under a snapshot dir.
+fn joinArtifactPath(allocator: std.mem.Allocator, dir_path: []const u8, basename: []const u8) TableError![]u8 {
+    try validateArtifactBasename(basename);
+    return joinPath(allocator, &.{ dir_path, basename });
 }
 
 fn tableMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
@@ -1041,45 +1117,54 @@ fn segmentFileName(allocator: std.mem.Allocator, table_name: []const u8, seg_id:
 
 fn indexFileName(allocator: std.mem.Allocator, table_name: []const u8, kind: []const u8, column_index: u64, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateIndexKind(kind);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{d}.dat", .{ table_name, kind, column_index, epoch });
 }
 
 fn pairIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, kind: []const u8, column_index: u64, column_index2: u64, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateIndexKind(kind);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{d}.{d}.dat", .{ table_name, kind, column_index, column_index2, epoch });
 }
 
 fn blobEqIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateBlobStoreName(store_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_EQ_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn blobTokenIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateBlobStoreName(store_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_TOKEN_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn blobPrefixIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateBlobStoreName(store_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_PREFIX_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn blobContainsIndexFileName(allocator: std.mem.Allocator, table_name: []const u8, column_index: u64, store_name: []const u8, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateBlobStoreName(store_name);
     return allocPrintPath(allocator, "{s}.idx.{s}.{d}.{s}.{d}.dat", .{ table_name, BLOB_CONTAINS_INDEX_KIND, column_index, store_name, epoch });
 }
 
 fn dictFileName(allocator: std.mem.Allocator, table_name: []const u8, dict_name: []const u8, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateDictName(dict_name);
     return allocPrintPath(allocator, "{s}.dict.{s}.{d}.dat", .{ table_name, dict_name, epoch });
 }
 
 fn blobStoreFileName(allocator: std.mem.Allocator, table_name: []const u8, store_name: []const u8, epoch: u64) TableError![]u8 {
     try validateTableName(table_name);
+    try validateBlobStoreName(store_name);
     return allocPrintPath(allocator, "{s}.blob.{s}.{d}.dat", .{ table_name, store_name, epoch });
 }
 
 fn snapshotDir(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, epoch: u64) TableError![]u8 {
+    try validateRootDir(root_dir);
     try validateTableName(table_name);
     const epoch_text = try allocPrintPath(allocator, "{d}", .{epoch});
     errdefer allocator.free(epoch_text);
@@ -1391,7 +1476,7 @@ fn mappedRegionBytes(region: MappedReadRegion) []const u8 {
 
 fn mappedIndexBytesForRead(allocator: std.mem.Allocator, root_dir: []const u8, index: IndexMeta) TableError!MappedReadRegion {
     if (index.bytes > @as(u64, @intCast(std.math.maxInt(usize)))) return TableError.CursorOverflow;
-    const path = try activePath(allocator, root_dir, index.path);
+    const path = try activeArtifactPath(allocator, root_dir, index.path);
     defer allocator.free(path);
     return mappedReadFileOwned(allocator, path, @intCast(index.bytes));
 }
@@ -1411,7 +1496,7 @@ fn mappedBlobStoreBytesForRead(allocator: std.mem.Allocator, root_dir: []const u
         try validateBlobStoreBytes(blob, bytes);
         return .{ .memory = bytes, .owned_by_mmap = false, .owned_by_allocator = true };
     }
-    const path = try activePath(allocator, root_dir, blob.path);
+    const path = try activeArtifactPath(allocator, root_dir, blob.path);
     defer allocator.free(path);
     const mapped = try mappedReadFileOwned(allocator, path, @intCast(blob.bytes));
     errdefer releaseMappedRegion(allocator, mapped);
@@ -1430,7 +1515,7 @@ fn mappedSegmentColumnBytes(
     const file_meta = segment.files[column_index];
     const expected_len = try expectedColumnBytes(segment.rows, expected_stride);
     if (file_meta.bytes != @as(u64, @intCast(expected_len))) return TableError.VerifyFailed;
-    const path = try activePath(allocator, root_dir, file_meta.path);
+    const path = try activeArtifactPath(allocator, root_dir, file_meta.path);
     defer allocator.free(path);
     return mappedReadFile(path, expected_len);
 }
@@ -1650,6 +1735,7 @@ fn copyFile(allocator: std.mem.Allocator, src_path: []const u8, dst_path: []cons
 }
 
 fn appendFileBytesUnsafe(allocator: std.mem.Allocator, root_dir: []const u8, relative_path: []const u8, appended_bytes: []const u8) TableError!void {
+    try validateArtifactBasename(relative_path);
     if (appended_bytes.len == 0) return;
 
     const path = try activePath(allocator, root_dir, relative_path);
@@ -3325,7 +3411,7 @@ fn validateFileMetaBytes(file: FileMeta, bytes: []const u8) TableError!void {
 }
 
 fn validateFileMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, file: FileMeta) TableError!void {
-    const path = try activePath(allocator, root_dir, file.path);
+    const path = try activeArtifactPath(allocator, root_dir, file.path);
     defer allocator.free(path);
     const mapped = try mappedReadFile(path, @intCast(file.bytes));
     defer releaseMappedRegion(allocator, mapped);
@@ -3333,7 +3419,7 @@ fn validateFileMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, file
 }
 
 fn validateIndexMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, index: IndexMeta) TableError!MappedReadRegion {
-    const path = try activePath(allocator, root_dir, index.path);
+    const path = try activeArtifactPath(allocator, root_dir, index.path);
     defer allocator.free(path);
     const mapped = try mappedReadFile(path, @intCast(index.bytes));
     const bytes = mappedRegionBytes(mapped);
@@ -3342,7 +3428,7 @@ fn validateIndexMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, ind
 }
 
 fn validateDictMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, dict: DictMeta) TableError!void {
-    const path = try activePath(allocator, root_dir, dict.path);
+    const path = try activeArtifactPath(allocator, root_dir, dict.path);
     defer allocator.free(path);
     const mapped = try mappedReadFile(path, @intCast(dict.bytes));
     defer releaseMappedRegion(allocator, mapped);
@@ -3353,7 +3439,7 @@ fn validateDictMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, dict
 }
 
 fn validateBlobStoreMetaPath(allocator: std.mem.Allocator, root_dir: []const u8, blob: BlobStoreMeta) TableError!void {
-    const path = try activePath(allocator, root_dir, blob.path);
+    const path = try activeArtifactPath(allocator, root_dir, blob.path);
     defer allocator.free(path);
     const mapped = try mappedReadFile(path, @intCast(blob.bytes));
     defer releaseMappedRegion(allocator, mapped);
@@ -4416,34 +4502,34 @@ fn appendSnapshotArtifacts(allocator: std.mem.Allocator, root_dir: []const u8, t
 
     for (meta.segments) |segment| {
         for (segment.files) |file| {
-            const src_path = try activePath(allocator, root_dir, file.path);
+            const src_path = try activeArtifactPath(allocator, root_dir, file.path);
             defer allocator.free(src_path);
-            const dst_path = try joinPath(allocator, &.{ snapshot_dir_path, file.path });
+            const dst_path = try joinArtifactPath(allocator, snapshot_dir_path, file.path);
             defer allocator.free(dst_path);
             try copyFile(allocator, src_path, dst_path);
         }
     }
 
     for (meta.indexes) |index| {
-        const src_path = try activePath(allocator, root_dir, index.path);
+        const src_path = try activeArtifactPath(allocator, root_dir, index.path);
         defer allocator.free(src_path);
-        const dst_path = try joinPath(allocator, &.{ snapshot_dir_path, index.path });
+        const dst_path = try joinArtifactPath(allocator, snapshot_dir_path, index.path);
         defer allocator.free(dst_path);
         try copyFile(allocator, src_path, dst_path);
     }
 
     for (meta.dicts) |dict| {
-        const src_path = try activePath(allocator, root_dir, dict.path);
+        const src_path = try activeArtifactPath(allocator, root_dir, dict.path);
         defer allocator.free(src_path);
-        const dst_path = try joinPath(allocator, &.{ snapshot_dir_path, dict.path });
+        const dst_path = try joinArtifactPath(allocator, snapshot_dir_path, dict.path);
         defer allocator.free(dst_path);
         try copyFile(allocator, src_path, dst_path);
     }
 
     for (meta.blobs) |blob| {
-        const src_path = try activePath(allocator, root_dir, blob.path);
+        const src_path = try activeArtifactPath(allocator, root_dir, blob.path);
         defer allocator.free(src_path);
-        const dst_path = try joinPath(allocator, &.{ snapshot_dir_path, blob.path });
+        const dst_path = try joinArtifactPath(allocator, snapshot_dir_path, blob.path);
         defer allocator.free(dst_path);
         try copyFile(allocator, src_path, dst_path);
     }
@@ -4474,34 +4560,34 @@ fn restoreSnapshotArtifacts(allocator: std.mem.Allocator, root_dir: []const u8, 
 
     for (parsed.value.segments) |segment| {
         for (segment.files) |file| {
-            const src_path = try joinPath(allocator, &.{ snapshot_dir_path, file.path });
+            const src_path = try joinArtifactPath(allocator, snapshot_dir_path, file.path);
             defer allocator.free(src_path);
-            const dst_path = try activePath(allocator, root_dir, file.path);
+            const dst_path = try activeArtifactPath(allocator, root_dir, file.path);
             defer allocator.free(dst_path);
             try copyFile(allocator, src_path, dst_path);
         }
     }
 
     for (parsed.value.indexes) |index| {
-        const src_path = try joinPath(allocator, &.{ snapshot_dir_path, index.path });
+        const src_path = try joinArtifactPath(allocator, snapshot_dir_path, index.path);
         defer allocator.free(src_path);
-        const dst_path = try activePath(allocator, root_dir, index.path);
+        const dst_path = try activeArtifactPath(allocator, root_dir, index.path);
         defer allocator.free(dst_path);
         try copyFile(allocator, src_path, dst_path);
     }
 
     for (parsed.value.dicts) |dict| {
-        const src_path = try joinPath(allocator, &.{ snapshot_dir_path, dict.path });
+        const src_path = try joinArtifactPath(allocator, snapshot_dir_path, dict.path);
         defer allocator.free(src_path);
-        const dst_path = try activePath(allocator, root_dir, dict.path);
+        const dst_path = try activeArtifactPath(allocator, root_dir, dict.path);
         defer allocator.free(dst_path);
         try copyFile(allocator, src_path, dst_path);
     }
 
     for (parsed.value.blobs) |blob| {
-        const src_path = try joinPath(allocator, &.{ snapshot_dir_path, blob.path });
+        const src_path = try joinArtifactPath(allocator, snapshot_dir_path, blob.path);
         defer allocator.free(src_path);
-        const dst_path = try activePath(allocator, root_dir, blob.path);
+        const dst_path = try activeArtifactPath(allocator, root_dir, blob.path);
         defer allocator.free(dst_path);
         try copyFile(allocator, src_path, dst_path);
     }
@@ -4681,6 +4767,22 @@ fn validateBlobStoreName(store_name: []const u8) TableError!void {
     }
 }
 
+/// Index kinds embedded in artifact file names come from table meta
+/// on the historical-artifact delete path; whitelist the kinds
+/// validateIndexFiles accepts so a crafted meta kind cannot traverse.
+fn validateIndexKind(kind: []const u8) TableError!void {
+    const kinds = [_][]const u8{
+        "u64",          "i64",           "f32",          "f64",
+        "u8",           "i8",            "u16",          "i16",
+        "u32",          "i32",           "u64_pair",     "u64_i64_pair",
+        BLOB_EQ_INDEX_KIND, BLOB_TOKEN_INDEX_KIND, BLOB_PREFIX_INDEX_KIND, BLOB_CONTAINS_INDEX_KIND,
+    };
+    for (kinds) |known| {
+        if (std.mem.eql(u8, kind, known)) return;
+    }
+    return TableError.InvalidFormat;
+}
+
 fn validateBlobValue(value: []const u8) TableError!void {
     if (value.len > BLOB_MAX_VALUE_BYTES) return TableError.InvalidFormat;
 }
@@ -4807,7 +4909,7 @@ fn mappedDictBytesForRead(allocator: std.mem.Allocator, root_dir: []const u8, di
         return .{ .memory = bytes, .owned_by_mmap = false, .owned_by_allocator = true };
     }
 
-    const path = try activePath(allocator, root_dir, dict.path);
+    const path = try activeArtifactPath(allocator, root_dir, dict.path);
     defer allocator.free(path);
     const mapped = try mappedReadFileOwned(allocator, path, @intCast(dict.bytes));
     errdefer releaseMappedRegion(allocator, mapped);
@@ -4929,7 +5031,7 @@ fn makeReadonlyRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
 
     for (meta.segments) |segment| {
         for (segment.files) |file_meta| {
-            const path = try activePath(allocator, root_dir, file_meta.path);
+            const path = try activeArtifactPath(allocator, root_dir, file_meta.path);
             defer allocator.free(path);
             if (sio.cwd().openFile(path, .{})) |file| {
                 var f = file;
@@ -4943,7 +5045,7 @@ fn makeReadonlyRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
     }
 
     for (meta.indexes) |index| {
-        const path = try activePath(allocator, root_dir, index.path);
+        const path = try activeArtifactPath(allocator, root_dir, index.path);
         defer allocator.free(path);
         if (sio.cwd().openFile(path, .{})) |file| {
             var f = file;
@@ -4956,7 +5058,7 @@ fn makeReadonlyRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
     }
 
     for (meta.dicts) |dict| {
-        const path = try activePath(allocator, root_dir, dict.path);
+        const path = try activeArtifactPath(allocator, root_dir, dict.path);
         defer allocator.free(path);
         if (sio.cwd().openFile(path, .{})) |file| {
             var f = file;
@@ -4969,7 +5071,7 @@ fn makeReadonlyRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
     }
 
     for (meta.blobs) |blob| {
-        const path = try activePath(allocator, root_dir, blob.path);
+        const path = try activeArtifactPath(allocator, root_dir, blob.path);
         defer allocator.free(path);
         if (sio.cwd().openFile(path, .{})) |file| {
             var f = file;
@@ -5162,6 +5264,7 @@ fn deleteRootTableArtifacts(allocator: std.mem.Allocator, root_dir: []const u8, 
 }
 
 fn deleteRelativeArtifactPath(allocator: std.mem.Allocator, root_dir: []const u8, relative_path: []const u8) TableError!void {
+    try validateArtifactBasename(relative_path);
     const path = try activePath(allocator, root_dir, relative_path);
     defer allocator.free(path);
     try deleteIfExists(path);
@@ -5242,7 +5345,7 @@ fn deleteActiveMetaArtifacts(allocator: std.mem.Allocator, root_dir: []const u8,
 
     for (meta.segments) |segment| {
         for (segment.files) |file_meta| {
-            const path = try activePath(allocator, root_dir, file_meta.path);
+            const path = try activeArtifactPath(allocator, root_dir, file_meta.path);
             defer allocator.free(path);
             try deleteIfExists(path);
         }
@@ -5362,7 +5465,7 @@ fn makeWritableRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
 
     for (meta.segments) |segment| {
         for (segment.files) |file_meta| {
-            const path = try activePath(allocator, root_dir, file_meta.path);
+            const path = try activeArtifactPath(allocator, root_dir, file_meta.path);
             defer allocator.free(path);
             if (sio.cwd().openFile(path, .{})) |file| {
                 var f = file;
@@ -5376,7 +5479,7 @@ fn makeWritableRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
     }
 
     for (meta.indexes) |index| {
-        const path = try activePath(allocator, root_dir, index.path);
+        const path = try activeArtifactPath(allocator, root_dir, index.path);
         defer allocator.free(path);
         if (sio.cwd().openFile(path, .{})) |file| {
             var f = file;
@@ -5389,7 +5492,7 @@ fn makeWritableRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
     }
 
     for (meta.dicts) |dict| {
-        const path = try activePath(allocator, root_dir, dict.path);
+        const path = try activeArtifactPath(allocator, root_dir, dict.path);
         defer allocator.free(path);
         if (sio.cwd().openFile(path, .{})) |file| {
             var f = file;
@@ -5402,7 +5505,7 @@ fn makeWritableRecursive(allocator: std.mem.Allocator, root_dir: []const u8, met
     }
 
     for (meta.blobs) |blob| {
-        const path = try activePath(allocator, root_dir, blob.path);
+        const path = try activeArtifactPath(allocator, root_dir, blob.path);
         defer allocator.free(path);
         if (sio.cwd().openFile(path, .{})) |file| {
             var f = file;
@@ -5741,14 +5844,14 @@ fn writeCompatMeta(allocator: std.mem.Allocator, root_dir: []const u8, table_nam
         const pending_dict_writes = try unsafeInitCachePendingDictWritesForTable(allocator, root_dir, table_name);
         defer freePendingDictWrites(allocator, pending_dict_writes);
         for (pending_dict_writes) |write| {
-            const path = try activePath(allocator, root_dir, write.path);
+            const path = try activeArtifactPath(allocator, root_dir, write.path);
             defer allocator.free(path);
             try writeArtifactFile(allocator, path, write.bytes);
         }
         const pending_blob_writes = try unsafeInitCachePendingBlobWritesForTable(allocator, root_dir, table_name);
         defer freePendingBlobWrites(allocator, pending_blob_writes);
         for (pending_blob_writes) |write| {
-            const path = try activePath(allocator, root_dir, write.path);
+            const path = try activeArtifactPath(allocator, root_dir, write.path);
             defer allocator.free(path);
             try writeArtifactFile(allocator, path, write.bytes);
         }
@@ -6082,6 +6185,7 @@ pub fn initTableFromSchemaBytes(
 }
 
 pub fn removeTable(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!TableInfo {
+    try validateRootDir(root_dir);
     try validateTableName(table_name);
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
@@ -8411,6 +8515,7 @@ fn walFilePath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: [
 const epoch_file_suffix = ".epoch";
 
 fn epochFilePath(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError![]u8 {
+    try validateTableName(table_name);
     const basename = try allocPrintPath(allocator, "{s}" ++ epoch_file_suffix, .{table_name});
     defer allocator.free(basename);
     return activePath(allocator, root_dir, basename);
@@ -10125,7 +10230,7 @@ fn applyEpochUnitLocked(
         try validateFileMetaBytes(file_meta, file.bytes);
     }
     for (unit.files.items) |file| {
-        const active_path = try activePath(allocator, root_dir, file.path);
+        const active_path = try activeArtifactPath(allocator, root_dir, file.path);
         defer allocator.free(active_path);
         try writeArtifactFile(allocator, active_path, file.bytes);
     }
@@ -10198,7 +10303,7 @@ fn applyEpochUnitBatchLocked(
             }
             if (found) |bytes| {
                 try validateFileMetaBytes(file_meta, bytes);
-                const active_path = try activePath(allocator, root_dir, file_meta.path);
+                const active_path = try activeArtifactPath(allocator, root_dir, file_meta.path);
                 defer allocator.free(active_path);
                 try writeArtifactFile(allocator, active_path, bytes);
             }
@@ -12766,7 +12871,7 @@ fn readU64PairIndexRow(bytes: []const u8, entry_index: usize) u64 {
 }
 
 fn readSingleIndexTailEntry(allocator: std.mem.Allocator, root_dir: []const u8, index: IndexMeta) TableError!IndexEntry {
-    const path = try activePath(allocator, root_dir, index.path);
+    const path = try activeArtifactPath(allocator, root_dir, index.path);
     defer allocator.free(path);
 
     var tail: [INDEX_RECORD_BYTES]u8 = undefined;
@@ -12778,7 +12883,7 @@ fn readSingleIndexTailEntry(allocator: std.mem.Allocator, root_dir: []const u8, 
 }
 
 fn readU64PairIndexTailEntry(allocator: std.mem.Allocator, root_dir: []const u8, index: IndexMeta) TableError!U64PairIndexEntry {
-    const path = try activePath(allocator, root_dir, index.path);
+    const path = try activeArtifactPath(allocator, root_dir, index.path);
     defer allocator.free(path);
 
     var tail: [U64_PAIR_INDEX_RECORD_BYTES]u8 = undefined;
@@ -14560,7 +14665,7 @@ fn unsafeMergeSingleIndexFileInPlace(
     const total_count = std.math.add(usize, existing_count, appended_count) catch return TableError.CursorOverflow;
     const total_len = std.math.mul(usize, total_count, INDEX_RECORD_BYTES) catch return TableError.CursorOverflow;
 
-    const path = try activePath(allocator, root_dir, index.path);
+    const path = try activeArtifactPath(allocator, root_dir, index.path);
     defer allocator.free(path);
 
     if (std.mem.startsWith(u8, path, MEMORY_PATH_PREFIX)) {
@@ -14599,7 +14704,7 @@ fn unsafeMergeU64PairIndexFileInPlace(
     const total_count = std.math.add(usize, existing_count, appended_count) catch return TableError.CursorOverflow;
     const total_len = std.math.mul(usize, total_count, U64_PAIR_INDEX_RECORD_BYTES) catch return TableError.CursorOverflow;
 
-    const path = try activePath(allocator, root_dir, index.path);
+    const path = try activeArtifactPath(allocator, root_dir, index.path);
     defer allocator.free(path);
 
     if (std.mem.startsWith(u8, path, MEMORY_PATH_PREFIX)) {
@@ -14624,7 +14729,7 @@ fn rewriteIndexMetaBytesUnsafe(
     index: *IndexMeta,
     bytes: []const u8,
 ) TableError!void {
-    const path = try activePath(allocator, root_dir, index.path);
+    const path = try activeArtifactPath(allocator, root_dir, index.path);
     defer allocator.free(path);
     try writeArtifactFile(allocator, path, bytes);
 
@@ -14696,7 +14801,7 @@ fn tryAppendIndexesForAppendedRows(
             if (allow_unsafe_index_io) {
                 try unsafeMergeSingleIndexFileInPlace(allocator, root_dir, index, appended, index.unique, false, meta.row_count);
             } else {
-                const index_path = try activePath(allocator, root_dir, index.path);
+                const index_path = try activeArtifactPath(allocator, root_dir, index.path);
                 defer allocator.free(index_path);
                 const mapped_existing = try mappedReadFile(index_path, @intCast(index.bytes));
                 defer releaseMappedRegion(allocator, mapped_existing);
@@ -14731,7 +14836,7 @@ fn tryAppendIndexesForAppendedRows(
             if (allow_unsafe_index_io) {
                 try unsafeMergeU64PairIndexFileInPlace(allocator, root_dir, index, appended, index.unique, meta.row_count);
             } else {
-                const index_path = try activePath(allocator, root_dir, index.path);
+                const index_path = try activeArtifactPath(allocator, root_dir, index.path);
                 defer allocator.free(index_path);
                 const mapped_existing = try mappedReadFile(index_path, @intCast(index.bytes));
                 defer releaseMappedRegion(allocator, mapped_existing);
@@ -14766,7 +14871,7 @@ fn tryAppendIndexesForAppendedRows(
             if (allow_unsafe_index_io) {
                 try unsafeMergeU64PairIndexFileInPlace(allocator, root_dir, index, appended, index.unique, meta.row_count);
             } else {
-                const index_path = try activePath(allocator, root_dir, index.path);
+                const index_path = try activeArtifactPath(allocator, root_dir, index.path);
                 defer allocator.free(index_path);
                 const mapped_existing = try mappedReadFile(index_path, @intCast(index.bytes));
                 defer releaseMappedRegion(allocator, mapped_existing);
@@ -14800,7 +14905,7 @@ fn tryAppendIndexesForAppendedRows(
             if (allow_unsafe_index_io) {
                 try unsafeMergeSingleIndexFileInPlace(allocator, root_dir, index, appended, index.unique, false, meta.row_count);
             } else {
-                const index_path = try activePath(allocator, root_dir, index.path);
+                const index_path = try activeArtifactPath(allocator, root_dir, index.path);
                 defer allocator.free(index_path);
                 const mapped_existing = try mappedReadFile(index_path, @intCast(index.bytes));
                 defer releaseMappedRegion(allocator, mapped_existing);
@@ -14834,7 +14939,7 @@ fn tryAppendIndexesForAppendedRows(
             if (allow_unsafe_index_io) {
                 try unsafeMergeSingleIndexFileInPlace(allocator, root_dir, index, appended, false, true, meta.row_count);
             } else {
-                const index_path = try activePath(allocator, root_dir, index.path);
+                const index_path = try activeArtifactPath(allocator, root_dir, index.path);
                 defer allocator.free(index_path);
                 const mapped_existing = try mappedReadFile(index_path, @intCast(index.bytes));
                 defer releaseMappedRegion(allocator, mapped_existing);
@@ -14868,7 +14973,7 @@ fn tryAppendIndexesForAppendedRows(
             if (allow_unsafe_index_io) {
                 try unsafeMergeSingleIndexFileInPlace(allocator, root_dir, index, appended, false, true, meta.row_count);
             } else {
-                const index_path = try activePath(allocator, root_dir, index.path);
+                const index_path = try activeArtifactPath(allocator, root_dir, index.path);
                 defer allocator.free(index_path);
                 const mapped_existing = try mappedReadFile(index_path, @intCast(index.bytes));
                 defer releaseMappedRegion(allocator, mapped_existing);
@@ -14902,7 +15007,7 @@ fn tryAppendIndexesForAppendedRows(
             if (allow_unsafe_index_io) {
                 try unsafeMergeSingleIndexFileInPlace(allocator, root_dir, index, appended, false, true, meta.row_count);
             } else {
-                const index_path = try activePath(allocator, root_dir, index.path);
+                const index_path = try activeArtifactPath(allocator, root_dir, index.path);
                 defer allocator.free(index_path);
                 const mapped_existing = try mappedReadFile(index_path, @intCast(index.bytes));
                 defer releaseMappedRegion(allocator, mapped_existing);
@@ -30880,4 +30985,124 @@ test "probe perf: small transaction commits via wal" {
         try std.testing.expect(found.found);
         try std.testing.expectEqual(@as(u64, 700), try snapshotGetU64(snapshot, 1, found.row_index));
     }
+}
+
+test "probe p1-c: meta artifact path traversal is rejected and victim stays intact" {
+    var original_cwd = try sio.cwd().openDir(".", .{});
+    defer original_cwd.close();
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+    try (sio.Dir{ .inner = tmp_dir.dir }).setAsCwd();
+    defer original_cwd.setAsCwd() catch {};
+
+    // Victim outside the db root, with a sentinel file.
+    try sio.cwd().makePath("victim/sub");
+    {
+        var f = try sio.cwd().createFile("victim/sub/sentinel.txt", .{});
+        defer f.close();
+        try f.writeAll("keep me");
+    }
+    try sio.cwd().makePath("dbroot");
+
+    // Crafted meta artifact paths must never reach read/append/delete.
+    const bad_paths = [_][]const u8{
+        "../victim/sub/sentinel.txt",
+        "../../victim",
+        "a/b.dat",
+        "/abs.dat",
+        "..",
+        ".",
+        "",
+        "a\\b.dat",
+    };
+    for (bad_paths) |bad| {
+        try std.testing.expectError(TableError.InvalidPath, validateArtifactBasename(bad));
+        try std.testing.expectError(TableError.InvalidPath, deleteRelativeArtifactPath(std.testing.allocator, "dbroot", bad));
+        try std.testing.expectError(TableError.InvalidPath, appendFileBytesUnsafe(std.testing.allocator, "dbroot", bad, "x"));
+        try std.testing.expectError(TableError.InvalidPath, activeArtifactPath(std.testing.allocator, "dbroot", bad));
+        try std.testing.expectError(TableError.InvalidPath, joinArtifactPath(std.testing.allocator, "dbroot/.sa/db/snapshots/t/1", bad));
+    }
+
+    // Names/kinds embedded in artifact file names are validated in
+    // the constructors, including the epoch signal path.
+    try std.testing.expectError(TableError.InvalidFormat, dictFileName(std.testing.allocator, "t", "../victim", 1));
+    try std.testing.expectError(TableError.InvalidFormat, blobStoreFileName(std.testing.allocator, "t", "../victim", 1));
+    try std.testing.expectError(TableError.InvalidFormat, blobEqIndexFileName(std.testing.allocator, "t", 0, "../victim", 1));
+    try std.testing.expectError(TableError.InvalidFormat, indexFileName(std.testing.allocator, "t", "../../victim", 0, 1));
+    try std.testing.expectError(TableError.InvalidFormat, pairIndexFileName(std.testing.allocator, "t", "../../victim", 0, 1, 1));
+    try std.testing.expectError(TableError.InvalidFormat, epochFilePath(std.testing.allocator, "dbroot", "../victim"));
+
+    // Legit basenames and kinds still construct.
+    try validateArtifactBasename("members.col0.0.dat");
+    const ok_name = try indexFileName(std.testing.allocator, "t", "u64", 0, 1);
+    defer std.testing.allocator.free(ok_name);
+    try std.testing.expectEqualStrings("t.idx.u64.0.1.dat", ok_name);
+
+    // Victim untouched.
+    {
+        var f = try sio.cwd().openFile("victim/sub/sentinel.txt", .{});
+        defer f.close();
+        const content = try f.readToEndAlloc(std.testing.allocator, 64);
+        defer std.testing.allocator.free(content);
+        try std.testing.expectEqualStrings("keep me", content);
+    }
+}
+
+test "probe p1-root: filesystem and system roots are rejected" {
+    const bad_roots = [_][]const u8{
+        "/",
+        "//",
+        "/.",
+        "/..",
+        "/etc",
+        "/etc/db",
+        "/proc",
+        "/sys/kernel",
+        "/boot",
+        "/var/../etc",
+        "a\x00b",
+    };
+    for (bad_roots) |bad| {
+        try std.testing.expectError(TableError.InvalidPath, validateRootDir(bad));
+    }
+    const ok_roots = [_][]const u8{
+        ".",
+        "",
+        "dbroot",
+        "a/b",
+        "../dbroot",
+        "/var/lib/db",
+        "/dev/shm/db",
+        "/home/user/db",
+        ":memory:",
+        ":memory:ns",
+    };
+    for (ok_roots) |ok| {
+        try validateRootDir(ok);
+    }
+    // The delete entry refuses a system root before touching disk.
+    try std.testing.expectError(TableError.InvalidPath, removeTable(std.testing.allocator, "/", "t"));
+    try std.testing.expectError(TableError.InvalidPath, removeTable(std.testing.allocator, "/etc", "t"));
+}
+
+test "probe p1-unsafe: enabling no-sync warns once and override still wins" {
+    const prev_api = api_no_sync_override.load(.acquire);
+    const prev_env = unsafe_no_sync_state.load(.acquire);
+    const prev_warned = unsafe_no_sync_warned.load(.acquire);
+    defer api_no_sync_override.store(prev_api, .release);
+    defer unsafe_no_sync_state.store(prev_env, .release);
+    defer unsafe_no_sync_warned.store(prev_warned, .release);
+
+    api_no_sync_override.store(0, .release);
+    unsafe_no_sync_state.store(1, .release); // env said durable
+    unsafe_no_sync_warned.store(false, .release);
+    try std.testing.expect(!skipDurabilitySync());
+    try std.testing.expect(!unsafe_no_sync_warned.load(.acquire));
+
+    setUnsafeNoSyncOverride(true);
+    try std.testing.expect(skipDurabilitySync());
+    try std.testing.expect(unsafe_no_sync_warned.load(.acquire));
+
+    setUnsafeNoSyncOverride(false);
+    try std.testing.expect(!skipDurabilitySync());
 }
