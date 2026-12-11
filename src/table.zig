@@ -10702,7 +10702,21 @@ fn canAcknowledgeUniqueRowsViaWal(allocator: std.mem.Allocator, tx: *const Write
     return true;
 }
 
+/// Complete the same final directory receipt for explicit callers and for
+/// one-operation durable insert/update/upsert/delete wrappers that call this
+/// engine entry directly. The engine has not returned success until confirmed.
 pub fn commitWriteTransaction(allocator: std.mem.Allocator, tx: *WriteTransaction) TableError!TableInfo {
+    const needs_receipt = tx.dirty and tx.write_lock.requiresDirectoryReceipt();
+    const info = try commitWriteTransactionBody(allocator, tx);
+    return confirmedWriteInfo(info, !needs_receipt or tx.write_lock.confirmDirectoryReceipt());
+}
+
+fn confirmedWriteInfo(info: TableInfo, confirmed: bool) TableError!TableInfo {
+    if (!confirmed) return error.CommitUncertain;
+    return info;
+}
+
+fn commitWriteTransactionBody(allocator: std.mem.Allocator, tx: *WriteTransaction) TableError!TableInfo {
     // Unsafe/no-sync mode and in-memory tables keep the legacy full-commit
     // path unchanged (no durable WAL file exists for them).
     if (skipDurabilitySync() or isMemoryRoot(tx.root_dir)) return commitWriteTransactionLegacy(allocator, tx);
@@ -30775,4 +30789,11 @@ test "initial managed table image exactly matches a normal newly created empty c
         defer a.free(actual);
         try std.testing.expectEqualStrings(expected, actual);
     }
+}
+
+
+test "engine transaction returns a receipt only for a confirmed outcome" {
+    const info = TableInfo{ .row_count = 19, .segment_count = 1, .epoch = 4, .locked = false };
+    try std.testing.expectEqual(info, try confirmedWriteInfo(info, true));
+    try std.testing.expectError(error.CommitUncertain, confirmedWriteInfo(info, false));
 }

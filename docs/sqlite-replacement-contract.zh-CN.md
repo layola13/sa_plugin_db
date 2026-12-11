@@ -321,3 +321,22 @@ Linux x86-64 实际宿主 SHA-256 `e3171fd42913691affcfb0a71345534a9b9c3fa61ca50
 ```sh
 python3 verification/check_managed_create_cli.py "$SCOPED_SA" "$TEST_PLUGIN_HOME" "$TEST_PLUGIN_HOME/installed/db/current/libdb.so" "$OWNED_WORK_DISK" --previous-host "$PREVIOUS_SCOPED_SA"
 ```
+
+### P0-B：引擎统一确认，避免便利写入口漏掉最后的目录屏障
+
+最终目录确认从单一显式 C 包装层移到 `commitWriteTransaction` 的共享引擎边界；真实 Linux 持久
+事务在释放它自己的写锁前，用原目录 FD 完成确认。显式接口不重复 fsync。代码核对：除了
+`sa_db_tx_commit`，还有 35 个直调 C 写接口（普通 insert、定型的 update/upsert/delete 族）会经过
+该边界。这 35 个接口现在先验证并清空回执与适用的插入数；确定拒绝或不能确认时不会把调用者上次的
+成功数字当新回执。状态 10 不是回滚；原有内存、无修改事务与显式非持久模式不会凭空增加目录确认。
+不涵盖未走该引擎入口的其他 qmod/epoch、备份/恢复或整个操作系统。
+
+Linux ReleaseSafe ELF `0cb42ce101ee50ab939ad01c1d499bdb7e9ee60af442b95e586f37ac7fd668e3`：
+21/21 相关构建，另一个 `check-direct-order-receipts` 3/3。通过实际 C ABI，5 次普通插入/更新/删除
+成功，2 次唯一约束拒绝返回状态 9、所有回执清零，适用的插入数也为零。另一进程读完唯一剩余订单
+`301 / 1195`、epoch 7，与测试专用 SQLite 3.53.1 的绑定语句结果相同。具名纯状态与 ABI 映射各
+1/1，不表示实际硬盘出错；35 是源代码覆盖的入口数，不是 35 种类型都逐一动态验证或新的性能成绩。
+
+```sh
+zig build -j2 -Doptimize=ReleaseSafe check-direct-order-receipts --summary all
+```

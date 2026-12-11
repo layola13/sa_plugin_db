@@ -376,6 +376,19 @@ fn tableStatus(err: table.TableError) u32 {
     };
 }
 
+fn clearMutationReceipt(out_info: ?*SaDbTableInfo) bool {
+    const slot = out_info orelse return false;
+    slot.* = std.mem.zeroes(SaDbTableInfo);
+    return true;
+}
+
+fn clearMutationReceiptAndCount(out_info: ?*SaDbTableInfo, out_count: ?*u64) bool {
+    const valid = clearMutationReceipt(out_info);
+    const count = out_count orelse return false;
+    count.* = 0;
+    return valid;
+}
+
 fn fillInfo(out_info: ?*SaDbTableInfo, info: table.TableInfo) u32 {
     const slot = out_info orelse return SA_DB_ERR_INVALID_ARGUMENT;
     slot.* = .{
@@ -933,6 +946,7 @@ pub export fn sa_db_insert_row(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const row = requiredBytes(row_ptr, row_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -955,6 +969,7 @@ pub export fn sa_db_upsert_row_u64_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -985,6 +1000,7 @@ pub export fn sa_db_upsert_many_u64_key(
     out_inserted_count: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted_count)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1020,6 +1036,7 @@ pub export fn sa_db_update_row_u64_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1043,6 +1060,7 @@ pub export fn sa_db_upsert_row_u32_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1068,6 +1086,7 @@ pub export fn sa_db_update_row_u32_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1091,6 +1110,7 @@ pub export fn sa_db_upsert_row_i32_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1116,6 +1136,7 @@ pub export fn sa_db_update_row_i32_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1139,6 +1160,7 @@ pub export fn sa_db_upsert_row_u8_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1164,6 +1186,7 @@ pub export fn sa_db_update_row_u8_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1187,6 +1210,7 @@ pub export fn sa_db_upsert_row_i8_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1212,6 +1236,7 @@ pub export fn sa_db_update_row_i8_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1235,6 +1260,7 @@ pub export fn sa_db_upsert_row_u16_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1260,6 +1286,7 @@ pub export fn sa_db_update_row_u16_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1283,6 +1310,7 @@ pub export fn sa_db_upsert_row_i16_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1308,6 +1336,7 @@ pub export fn sa_db_update_row_i16_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1331,6 +1360,7 @@ pub export fn sa_db_upsert_row_i64_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1356,6 +1386,7 @@ pub export fn sa_db_update_row_i64_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1381,6 +1412,7 @@ pub export fn sa_db_upsert_row_u64_pair_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1410,6 +1442,7 @@ pub export fn sa_db_update_row_u64_pair_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1436,6 +1469,7 @@ pub export fn sa_db_upsert_row_u64_i64_pair_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1465,6 +1499,7 @@ pub export fn sa_db_update_row_u64_i64_pair_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1492,6 +1527,7 @@ pub export fn sa_db_upsert_row_blob_eq_key(
     out_inserted: ?*u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceiptAndCount(out_info, out_inserted)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -1523,6 +1559,7 @@ pub export fn sa_db_update_row_blob_eq_key(
     row_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2261,40 +2298,32 @@ pub export fn sa_db_tx_commit(handle: ?*anyopaque, out_info: ?*SaDbTableInfo) u3
     const status = unregisterWriteTransaction(handle, &tx);
     if (status != SA_DB_OK) return status;
 
-    const tkey = txTableKey(tx.?.root_dir, tx.?.table_name);
-    // A successful modifying explicit Linux disk transaction must not return
-    // success merely because the internal best-effort directory sync was tried.
-    const requires_receipt = tx.?.dirty and tx.?.write_lock.requiresDirectoryReceipt();
-    const info = table.commitWriteTransaction(std.heap.page_allocator, tx.?) catch |err| {
-        table.destroyWriteTransaction(std.heap.page_allocator, tx.?);
+    const mutation = tx.?;
+    const tkey = txTableKey(mutation.root_dir, mutation.table_name);
+    defer {
+        table.destroyWriteTransaction(std.heap.page_allocator, mutation);
         txReentrancyPop(tkey);
-        return tableStatus(err);
-    };
-    const confirmed = !requires_receipt or tx.?.write_lock.confirmDirectoryReceipt();
-    // The transaction is already published. Always consume the handle; never
-    // roll it back or advise an unconditional retry on an uncertain result.
-    table.destroyWriteTransaction(std.heap.page_allocator, tx.?);
-    txReentrancyPop(tkey);
-    return explicitCommitReceipt(info_slot, info, confirmed);
+    }
+    // The engine performs the directory barrier while it still owns its
+    // lock. This wrapper must neither repeat the fsync nor invent a receipt.
+    return explicitCommitReceipt(info_slot, table.commitWriteTransaction(std.heap.page_allocator, mutation));
 }
 
-fn explicitCommitReceipt(slot: *SaDbTableInfo, info: table.TableInfo, confirmed: bool) u32 {
-    if (!confirmed) {
-        slot.* = .{ .row_count = 0, .segment_count = 0, .epoch = 0, .locked = 0 };
-        return SA_DB_ERR_COMMIT_UNCERTAIN;
-    }
+fn explicitCommitReceipt(slot: *SaDbTableInfo, outcome: table.TableError!table.TableInfo) u32 {
+    const info = outcome catch |err| {
+        slot.* = std.mem.zeroes(SaDbTableInfo);
+        return tableStatus(err);
+    };
     return fillInfo(slot, info);
 }
 
 test "explicit commit receipt distinguishes a confirmed outcome from an unknown one" {
-    try std.testing.expectEqual(SA_DB_ERR_COMMIT_UNCERTAIN, tableStatus(error.CommitUncertain));
     const info = table.TableInfo{ .row_count = 3, .segment_count = 1, .epoch = 4, .locked = false };
     var slot: SaDbTableInfo = undefined;
-    try std.testing.expectEqual(SA_DB_OK, explicitCommitReceipt(&slot, info, true));
+    try std.testing.expectEqual(SA_DB_OK, explicitCommitReceipt(&slot, info));
     try std.testing.expectEqual(@as(u64, 4), slot.epoch);
-    try std.testing.expectEqual(SA_DB_ERR_COMMIT_UNCERTAIN, explicitCommitReceipt(&slot, info, false));
-    try std.testing.expectEqual(@as(u64, 0), slot.epoch);
-    try std.testing.expectEqual(@as(u64, 0), slot.row_count);
+    try std.testing.expectEqual(SA_DB_ERR_COMMIT_UNCERTAIN, explicitCommitReceipt(&slot, error.CommitUncertain));
+    try std.testing.expectEqual(std.mem.zeroes(SaDbTableInfo), slot);
 }
 
 pub export fn sa_db_tx_rollback(handle: ?*anyopaque) u32 {
@@ -2947,6 +2976,7 @@ pub export fn sa_db_delete_u64_key(
     expected: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2966,6 +2996,7 @@ pub export fn sa_db_delete_u32_key(
     expected: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2985,6 +3016,7 @@ pub export fn sa_db_delete_i32_key(
     expected: i32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3004,6 +3036,7 @@ pub export fn sa_db_delete_u8_key(
     expected: u8,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3023,6 +3056,7 @@ pub export fn sa_db_delete_i8_key(
     expected: i8,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3042,6 +3076,7 @@ pub export fn sa_db_delete_u16_key(
     expected: u16,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3061,6 +3096,7 @@ pub export fn sa_db_delete_i16_key(
     expected: i16,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3080,6 +3116,7 @@ pub export fn sa_db_delete_i64_key(
     expected: i64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3101,6 +3138,7 @@ pub export fn sa_db_delete_u64_pair_key(
     key2: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3123,6 +3161,7 @@ pub export fn sa_db_delete_u64_i64_pair_key(
     key2: i64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -3146,6 +3185,7 @@ pub export fn sa_db_delete_blob_eq_key(
     value_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;

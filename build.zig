@@ -118,6 +118,14 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const direct_receipts = b.step("check-direct-order-receipts", "Check typed direct order mutation receipts and fresh outcomes (SQLite test oracle only).");
+    const direct_orders = b.addSystemCommand(&.{ "python3", "verification/check_direct_order_receipts.py" });
+    direct_orders.addFileInput(b.path("verification/check_direct_order_receipts.py"));
+    direct_orders.addFileInput(b.path("verification/check_unique_order_ack.py"));
+    direct_orders.addFileArg(lib.getEmittedBin());
+    direct_orders.addArg(pathFromRoot(b, ".zig-cache/db-direct-order-receipts"));
+    direct_receipts.dependOn(&direct_orders.step);
+
     const create_contract = b.step("check-create-keeps-orders", "Check cooperative Linux creators never reset a published orders table.");
     const create_orders = b.addSystemCommand(&.{ "python3", "verification/check_create_keeps_orders.py" });
     create_orders.addFileInput(b.path("verification/check_create_keeps_orders.py"));
