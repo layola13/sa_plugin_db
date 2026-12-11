@@ -2186,3 +2186,9 @@
     %out_status = call @sa_db_tx_stage_bound_i64(%handle, &%query, %query_len, &%values, %value_count, &__db_staged_count_%out_staged_rows)
     %out_staged_rows = load __db_staged_count_%out_staged_rows+0 as u64
 [END_MACRO]
+
+[MACRO] DB_TX_STAGE_UNIQUE_I64 %out_status, %out_staged_rows, %handle, %query, %query_len, %values, %value_count, %key, %key_len
+    __db_stage_unique_count_%out_staged_rows = stack_alloc 8
+    %out_status = call @sa_db_tx_stage_unique_i64(%handle, &%query, %query_len, &%values, %value_count, &%key, %key_len, &__db_stage_unique_count_%out_staged_rows)
+    %out_staged_rows = load __db_stage_unique_count_%out_staged_rows+0 as u64
+[END_MACRO]

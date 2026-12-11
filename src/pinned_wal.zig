@@ -264,3 +264,73 @@ test "an existing ordinary change listener sees a later epoch in the archived di
     try std.testing.expect(second.mtime.nanoseconds > first.mtime.nanoseconds);
     try std.testing.expectEqual(@as(u64, 0), second.size);
 }
+
+/// Read only the bounded canonical u64 key column named by this held table
+/// generation. A metadata name is checked, never used as an authority base.
+pub fn countKeyColumn(a: std.mem.Allocator, dir: i32, table_name: []const u8, column: usize, segment: u64, epoch: u64, stored: []const u8, rows: u64, declared_bytes: u64, sha: []const u8, key: u64) !usize {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(table_name) or column >= 8 or rows > 65536 or declared_bytes != rows * 8 or sha.len != 64)
+        return error.VerifyFailed;
+    var base_buf: [220]u8 = undefined;
+    const base = std.fmt.bufPrint(&base_buf, "{s}.col{d}.{d}.dat", .{ table_name, column, segment }) catch return error.VerifyFailed;
+    var path_buf: [256]u8 = undefined;
+    const leaf = if (std.mem.eql(u8, stored, base))
+        std.fmt.bufPrintSentinel(&path_buf, "{s}", .{base}, 0) catch return error.VerifyFailed
+    else block: {
+        if (!std.mem.startsWith(u8, stored, base)) return error.VerifyFailed;
+        const suffix = stored[base.len..];
+        if (!std.mem.startsWith(u8, suffix, ".e") or suffix.len <= 2) return error.VerifyFailed;
+        const n = std.fmt.parseUnsigned(u64, suffix[2..], 10) catch return error.VerifyFailed;
+        if (n > epoch) return error.VerifyFailed;
+        const z = std.fmt.bufPrintSentinel(&path_buf, "{s}.e{d}", .{ base, n }, 0) catch return error.VerifyFailed;
+        if (!std.mem.eql(u8, z, stored)) return error.VerifyFailed;
+        break :block z;
+    };
+    const obj = under(dir, leaf.ptr, .{ .PATH = true, .CLOEXEC = true }, 0) catch return error.StorageUnavailable;
+    defer _ = linux.close(obj);
+    const id = regular(obj) catch return error.StorageUnavailable;
+    var fd_buf: [48]u8 = undefined;
+    const fdpath = std.fmt.bufPrintSentinel(&fd_buf, "/proc/self/fd/{d}", .{obj}, 0) catch return error.StorageUnavailable;
+    const fd: i32 = while (true) {
+        const rc = linux.openat(linux.AT.FDCWD, fdpath.ptr, .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NONBLOCK = true, .NOCTTY = true }, 0);
+        switch (linux.errno(rc)) {
+            .SUCCESS => break @intCast(rc),
+            .INTR => continue,
+            else => return error.StorageUnavailable,
+        }
+    };
+    defer _ = linux.close(fd);
+    if (!std.meta.eql(id, regular(fd) catch return error.StorageUnavailable)) return error.StorageUnavailable;
+    const bytes = try a.alloc(u8, @intCast(declared_bytes));
+    defer a.free(bytes);
+    var pos: usize = 0;
+    while (pos < bytes.len) {
+        const rc = linux.read(fd, bytes[pos..].ptr, bytes.len - pos);
+        switch (linux.errno(rc)) {
+            .SUCCESS => {},
+            .INTR => continue,
+            else => return error.StorageUnavailable,
+        }
+        if (rc == 0) return error.VerifyFailed;
+        pos += rc;
+    }
+    var extra: [1]u8 = undefined;
+    while (true) {
+        const rc = linux.read(fd, &extra, 1);
+        switch (linux.errno(rc)) {
+            .SUCCESS => {},
+            .INTR => continue,
+            else => return error.StorageUnavailable,
+        }
+        if (rc != 0) return error.VerifyFailed;
+        break;
+    }
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+    if (!std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), sha) or !stillNamed(dir, leaf.ptr, id)) return error.VerifyFailed;
+    var hits: usize = 0;
+    for (0..@intCast(rows)) |i| if (std.mem.readInt(u64, bytes[i * 8 ..][0..8], .little) == key) {
+        hits += 1;
+    };
+    return hits;
+}

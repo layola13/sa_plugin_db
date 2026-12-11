@@ -1628,15 +1628,49 @@ pub export fn sa_db_tx_insert_row(
 /// Add one fully bound ordinary row to an EXISTING native transaction. A
 /// successful row count is tentative: only sa_db_tx_commit can acknowledge.
 pub export fn sa_db_tx_stage_bound_i64(
-    handle: ?*anyopaque, sql_ptr: ?[*]const u8, sql_len: u64,
-    values_ptr: ?[*]const i64, values_len: u64, out_staged_rows: ?*u64,
+    handle: ?*anyopaque,
+    sql_ptr: ?[*]const u8,
+    sql_len: u64,
+    values_ptr: ?[*]const i64,
+    values_len: u64,
+    out_staged_rows: ?*u64,
 ) u32 {
+    return stageBoundRow(handle, sql_ptr, sql_len, values_ptr, values_len, null, out_staged_rows);
+}
+
+/// Immediate check for exactly one declared native UNIQUE u64 column under
+/// the current writer directory. Never silently fall back to deferred checking.
+pub export fn sa_db_tx_stage_unique_i64(
+    handle: ?*anyopaque,
+    sql_ptr: ?[*]const u8,
+    sql_len: u64,
+    values_ptr: ?[*]const i64,
+    values_len: u64,
+    key_ptr: ?[*]const u8,
+    key_len: u64,
+    out_staged_rows: ?*u64,
+) u32 {
+    const dest = out_staged_rows orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    dest.* = 0;
+    if (key_len == 0 or key_len > 128) return SA_DB_ERR_INVALID_ARGUMENT;
+    var key_copy: [128]u8 = undefined;
+    const key = key_copy[0..@intCast(key_len)];
+    @memcpy(key, (key_ptr orelse return SA_DB_ERR_INVALID_ARGUMENT)[0..key.len]);
+    if (!@import("schema.zig").isTableIdentifier(key)) return SA_DB_ERR_INVALID_FORMAT;
+    return stageBoundRow(handle, sql_ptr, sql_len, values_ptr, values_len, key, dest);
+}
+
+fn stageBoundRow(handle: ?*anyopaque, sql_ptr: ?[*]const u8, sql_len: u64, values_ptr: ?[*]const i64, values_len: u64, immediate_key: ?[]const u8, out_staged_rows: ?*u64) u32 {
     const dest = out_staged_rows orelse return SA_DB_ERR_INVALID_ARGUMENT;
     dest.* = 0;
     if (sql_len == 0 or sql_len > 4096 or values_len == 0 or values_len > 8)
         return SA_DB_ERR_INVALID_ARGUMENT;
-    const query = (sql_ptr orelse return SA_DB_ERR_INVALID_ARGUMENT)[0..@intCast(sql_len)];
-    const values = (values_ptr orelse return SA_DB_ERR_INVALID_ARGUMENT)[0..@intCast(values_len)];
+    var text_copy: [4096]u8 = undefined;
+    var value_copy: [8]i64 = undefined;
+    const query = text_copy[0..@intCast(sql_len)];
+    const values = value_copy[0..@intCast(values_len)];
+    @memcpy(query, (sql_ptr orelse return SA_DB_ERR_INVALID_ARGUMENT)[0..query.len]);
+    @memcpy(values, (values_ptr orelse return SA_DB_ERR_INVALID_ARGUMENT)[0..values.len]);
     const plan = @import("read_select.zig").prepareInsert(query) catch return SA_DB_ERR_INVALID_FORMAT;
     const tx = lockWriteTransaction(handle) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     // Every plan/schema/range failure leaves the existing transaction live.
@@ -1647,15 +1681,26 @@ pub export fn sa_db_tx_stage_bound_i64(
     }
     if (meta.indexes.len == 1) {
         const ix = meta.indexes[0];
-        if (!ix.unique or !std.mem.eql(u8,ix.kind,"u64") or ix.column_index2 != null or ix.store_name != null or
-            ix.column_index >= meta.columns.len or !std.mem.eql(u8,meta.columns[@intCast(ix.column_index)].ty,"u64")) {
+        if (!ix.unique or !std.mem.eql(u8, ix.kind, "u64") or ix.column_index2 != null or ix.store_name != null or
+            ix.column_index >= meta.columns.len or !std.mem.eql(u8, meta.columns[@intCast(ix.column_index)].ty, "u64"))
+        {
             tx_handle_mutex.unlock();
             return SA_DB_ERR_INVALID_FORMAT;
         }
     }
-    const row = @import("bound_tx_row.zig").pack(tx.table_name,meta.columns,plan,values) catch {
+    const row = @import("bound_tx_row.zig").pack(tx.table_name, meta.columns, plan, values) catch {
         tx_handle_mutex.unlock();
         return SA_DB_ERR_INVALID_FORMAT;
+    };
+    if (immediate_key) |key| @import("immediate_unique_key.zig").uniqueNow(tx, key, row) catch |err| {
+        tx_handle_mutex.unlock();
+        return switch (err) {
+            error.UnsupportedInsert => SA_DB_ERR_INVALID_FORMAT,
+            error.ConstraintViolation => SA_DB_ERR_CONSTRAINT,
+            error.OutOfMemory => SA_DB_ERR_OUT_OF_MEMORY,
+            error.StorageUnavailable => SA_DB_ERR_IO,
+            else => SA_DB_ERR_VERIFY_FAILED,
+        };
     };
     if (meta.row_count >= meta.max_rows) {
         tx_handle_mutex.unlock();
@@ -1665,12 +1710,12 @@ pub export fn sa_db_tx_stage_bound_i64(
     // allocation/serialization failure. Never let this handle commit a partly
     // staged transaction: consume it just as explicit rollback would. This
     // helper never calls commit and this is NOT an uncertain durable result.
-    const info = table.writeTransactionInsertRawRows(tx,row.bytes[0..row.len],1) catch {
+    const info = table.writeTransactionInsertRawRows(tx, row.bytes[0..row.len], 1) catch {
         const removed = write_tx_handles.remove(@intFromPtr(handle.?));
         std.debug.assert(removed);
         tx_handle_mutex.unlock();
-        const key = txTableKey(tx.root_dir,tx.table_name);
-        table.destroyWriteTransaction(std.heap.page_allocator,tx);
+        const key = txTableKey(tx.root_dir, tx.table_name);
+        table.destroyWriteTransaction(std.heap.page_allocator, tx);
         txReentrancyPop(key);
         return SA_DB_ERR_TX_ABORTED;
     };

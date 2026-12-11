@@ -1,0 +1,86 @@
+// Run only through check_immediate_native_order_key.py --sa-caller. Its
+// fresh test-owned directory has three committed synthetic orders and a UNIQUE ID.
+@import "../db.sal"
+
+@const ROOT = utf8:"owned-sa-unique-order-fixture-v1"
+#def ROOT_LEN = 32
+@const TABLE = utf8:"Orders_2026"
+#def TABLE_LEN = 11
+@const Q = utf8:"INSERT INTO Orders_2026(CENTS,ID) VALUES(?1,?2)"
+#def Q_LEN = 47
+@const KEY = utf8:"ID"
+#def KEY_LEN = 2
+
+@main() -> i32:
+L_ENTRY:
+    info = stack_alloc SaDbTableInfo_SIZE
+    pair = stack_alloc 16
+    EXPAND DB_TX_BEGIN open_status, writer, ROOT, ROOT_LEN, TABLE, TABLE_LEN
+    store pair+0, 11 as i64
+    store pair+8, 62401 as i64
+    EXPAND DB_TX_STAGE_UNIQUE_I64 old_status, old_rows, writer, Q, Q_LEN, pair, 2, KEY, KEY_LEN
+    store pair+0, -275 as i64
+    store pair+8, 62701 as i64
+    EXPAND DB_TX_STAGE_UNIQUE_I64 first_status, first_rows, writer, Q, Q_LEN, pair, 2, KEY, KEY_LEN
+    store pair+0, 20 as i64
+    store pair+8, 62701 as i64
+    EXPAND DB_TX_STAGE_UNIQUE_I64 again_status, again_rows, writer, Q, Q_LEN, pair, 2, KEY, KEY_LEN
+    store pair+0, 525 as i64
+    store pair+8, 62702 as i64
+    EXPAND DB_TX_STAGE_UNIQUE_I64 second_status, second_rows, writer, Q, Q_LEN, pair, 2, KEY, KEY_LEN
+    EXPAND DB_TX_COMMIT commit_status, writer, info
+    ok0 = eq open_status, 0
+    !open_status
+    ok1 = eq old_status, 9
+    !old_status
+    ok2 = eq old_rows, 0
+    !old_rows
+    ok3 = eq first_status, 0
+    !first_status
+    ok4 = eq first_rows, 4
+    !first_rows
+    ok5 = eq again_status, 9
+    !again_status
+    ok6 = eq again_rows, 0
+    !again_rows
+    ok7 = eq second_status, 0
+    !second_status
+    ok8 = eq second_rows, 5
+    !second_rows
+    ok9 = eq commit_status, 0
+    !commit_status
+    both1 = and ok0, ok1
+    !ok0
+    !ok1
+    both2 = and both1, ok2
+    !both1
+    !ok2
+    both3 = and both2, ok3
+    !both2
+    !ok3
+    both4 = and both3, ok4
+    !both3
+    !ok4
+    both5 = and both4, ok5
+    !both4
+    !ok5
+    both6 = and both5, ok6
+    !both5
+    !ok6
+    both7 = and both6, ok7
+    !both6
+    !ok7
+    both8 = and both7, ok8
+    !both7
+    !ok8
+    both9 = and both8, ok9
+    !both8
+    !ok9
+    !writer
+    br both9 -> L_GOOD, L_BAD
+L_GOOD:
+    !both9
+    return 0
+L_BAD:
+    !both9
+    return 1

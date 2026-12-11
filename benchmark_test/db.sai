@@ -323,3 +323,6 @@
 
 // Tentative only: commit/rollback explicitly using the original transaction.
 @extern sa_db_tx_stage_bound_i64(handle: ptr, &query: ptr, query_len: u64, &values: ptr, value_count: u64, &out_staged_rows: ptr) -> u32
+
+// Immediate declared-key validation, no deferred or path fallback.
+@extern sa_db_tx_stage_unique_i64(handle: ptr, &query: ptr, query_len: u64, &values: ptr, value_count: u64, &key: ptr, key_len: u64, &out_staged_rows: ptr) -> u32

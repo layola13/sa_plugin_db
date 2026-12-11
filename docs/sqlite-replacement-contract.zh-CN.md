@@ -597,3 +597,24 @@ python3 verification/check_bound_native_transaction.py "$SCI_HOST" "$PRIVATE_PLU
 实际发布接口的普通路径：再正常 upsert 第 6 笔后，物理仍 5 行/epoch 4、WAL 230→326 字节，新鲜读报告 **6 行/epoch 5**，包括新订单与有符号金额；只读核对不改文件。另在自有副本中正常更正旧订单金额，或在窄查询中不给金额列读取权，结果均保持“不可用”。不是所有合法改写/恢复形状都已支持；未改变托管写入对纯追加前缀的约束，不证明断电恢复、跨表事务、真实用户迁移或 Node 已去掉 SQLite。
 
 复跑：`python3 verification/check_current_native_overlay.py "$HOST" "$PLUGIN_HOME" "$WORK_DISK"`。对照旧安装才加 `--expect-old-unavailable`；两次都用临时新建的自有业务库，不接受现有用户数据库。[正常应用对照及 DSO 哈希](../verification/evidence/current-native-overlay.json)。
+
+### 原生 Linux 写事务：一行违反唯一键不必回滚其合法兄弟
+
+新增 `sa_db_tx_stage_unique_i64` / `DB_TX_STAGE_UNIQUE_I64`：调用者必须先持有原生磁盘表的写事务，传入普通参数化 INSERT、1–8 个完整绑定的整数，以及表内**实际声明**的那个唯一 u64 列名。已有延迟检查 API 不改语义；这个新入口遇到不支持的表形状会拒绝，不偷偷切回延迟检查。
+
+在锁内，先核对获支持的表/列、行数、暂存状态；已发布键列从该写者持有的目录对象打开，对规范文件名、长度、对象身份和完整 SHA-256 做验证，再检查已进入该事务的 WAL 追加与尚未提交的兄弟行。键已存在立即返回约束错误、暂存计数为零，事务仍可用；成功的行计数也只是暂存状态，**只有显式 COMMIT 才有持久回执**，ROLLBACK 不留新行。仍执行原生最终约束。上限 65,536 行；逐行验证键集合，不声称大表性能。
+
+正常应用实测覆盖三种重复：早先的 WAL 已确认但尚未 checkpoint、同事务刚绑定、已经落盘；也验证了物理第二列才是 ID 的表，与金额相同的不同订单不会误冲突。原生与真实发布 Node/SQLite 3.46.1 在单笔被拒后继续提交兄弟行，最终 7 笔及有符号金额完全一致；原生进程未映射 SQLite。真实 SA 入口单独经历“已有键拒绝、接受一笔、同事务重复拒绝、再接受一笔”，确认 5 行/epoch 4 后用安装版 CLI 新鲜读取。[验证详情](../verification/evidence/immediate-native-order-key.json)。
+
+复跑 `python3 verification/check_immediate_native_order_key.py "$HOST" "$PLUGIN_HOME" "$NODE_SO" "$WORK_DISK" --sa-caller "$SA_CALLER"`；源码在 [verification/immediate_order_caller.sa](../verification/immediate_order_caller.sa)。SA 客户程序仅通过测试驱动在新建的自有目录中执行；不传 `--sa-caller` 不算实跑 SA 门面。此处是持有原生写者的特定接口，**不把旧原生 BEGIN 的所有文件访问宣称为受管沙箱**；未迁移 Node 默认、未支持通用 SQL/跨表写、未测试硬件断电，也未更改任何用户数据库。
+
+从同一检出的 `db.sal` 构建上述 SA 见证（Linux x86-64；以下变量指向各自已安装的 SCI、SA 标准库和工作盘 SDK）：
+
+```sh
+"$SCI_LLVM" build-obj verification/immediate_order_caller.sa -o "$WORK_DISK/order.o" --no-incremental
+cc "$WORK_DISK/order.o" "$SA_STD_DIR/libsa_std.a" "$DB_SO" "$ICU/libicuuc.so.74" "$ICU/libicudata.so.74" \
+  -Wl,-rpath,"$(dirname "$DB_SO")" -Wl,-rpath,"$ICU" -lpthread -lm -ldl -o "$WORK_DISK/order"
+python3 verification/check_immediate_native_order_key.py "$HOST" "$PLUGIN_HOME" "$NODE_SO" "$WORK_DISK" --sa-caller "$WORK_DISK/order"
+```
+
+本次测试为接口/业务正确性，不是 ASM 性能实验。Linux ReleaseSafe 14/14；声明、门面和 ELF 实装均为 319 个接口。未带入 SQLite 的本地数据库插件 SHA-256 为 `36a81a789968d2907ed6b175550cebc98085681be8195bceb041d8cc61bb635a`。

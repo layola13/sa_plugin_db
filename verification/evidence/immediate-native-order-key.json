@@ -1,0 +1,189 @@
+{
+  "baseline_db_public_commit": "cb505953723f40e6726dc160acd3f9c88a402bd9",
+  "baseline_tree": "045dfaccc8bdd373d04c23b0f6bd729a0c08ca43",
+  "hardware_power_loss_test": false,
+  "historical_current_reads": "retested, six signed full rows including a real live suffix",
+  "host_public_commit": "36567a343a397cdaf8081474a26f12534d68198d",
+  "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+  "installed_db_sha256": "36a81a789968d2907ed6b175550cebc98085681be8195bceb041d8cc61bb635a",
+  "native": {
+    "after_first": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62601,
+        -870
+      ],
+      [
+        62602,
+        850
+      ]
+    ],
+    "duplicate_in_checkpointed_rows": true,
+    "duplicate_in_committed_wal": true,
+    "duplicate_within_transaction": true,
+    "explicit_rollback_removed_new_sibling": true,
+    "final": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62601,
+        -870
+      ],
+      [
+        62602,
+        850
+      ],
+      [
+        62603,
+        33
+      ],
+      [
+        62604,
+        44
+      ]
+    ],
+    "other_declared_label_refused": true,
+    "postcheckpoint_rows_epoch": [
+      5,
+      4
+    ],
+    "precheckpoint_disk_rows_epoch_wal_bytes": [
+      0,
+      1,
+      230
+    ],
+    "refusal_and_staging_before_commit_changed_no_files": true,
+    "same_row_error_did_not_abort_transaction": true,
+    "second_physical_key_rows": [
+      [
+        [
+          63601,
+          -22
+        ]
+      ],
+      [
+        [
+          63602,
+          -22
+        ]
+      ],
+      [
+        [
+          63603,
+          5
+        ]
+      ]
+    ],
+    "sqlite_mapped": false
+  },
+  "native_begin_object_authority_complete": false,
+  "node": {
+    "after_first": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62601,
+        -870
+      ],
+      [
+        62602,
+        850
+      ]
+    ],
+    "error_at_step_and_transaction_kept_live": true,
+    "final": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62601,
+        -870
+      ],
+      [
+        62602,
+        850
+      ],
+      [
+        62603,
+        33
+      ],
+      [
+        62604,
+        44
+      ]
+    ],
+    "sqlite": "3.46.1"
+  },
+  "node_default_migrated": false,
+  "node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+  "only_linux_append_and_declared_u64": true,
+  "previous_deferred_contract": "retested, no change",
+  "release_safe_checks": "14/14, 319 public SA declarations plus wrappers plus installed ELF exports",
+  "sa_facade_executed": {
+    "epoch": 4,
+    "exit": 0,
+    "fresh_complete_rows": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62701,
+        -275
+      ],
+      [
+        62702,
+        525
+      ]
+    ],
+    "sha256": "b7e08ddf5c63c15622927f818f806dfa676f8dc6c4877fd272808b3398245cb4"
+  }
+}
