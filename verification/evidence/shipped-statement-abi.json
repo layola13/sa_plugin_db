@@ -1,0 +1,55 @@
+{
+  "built_dynamic_sqlite_exports": 37,
+  "managed_comparison": "unique typed batch + single and current point reads; no statement ABI adapter",
+  "managed_db_ref": "fad14e81d61aca7c7e015eb1e59bd6aad5802495",
+  "managed_sci_ref": "36567a343a397cdaf8081474a26f12534d68198d",
+  "matching_complete_order_rows": [
+    {
+      "CENTS": -495,
+      "ID": 62401
+    },
+    {
+      "CENTS": -495,
+      "ID": 62402
+    },
+    {
+      "CENTS": 725,
+      "ID": 62403
+    }
+  ],
+  "node_build": "ReleaseSafe, 4/4",
+  "node_build_sci": "6a90a9e7f8f4db6bcca83fd4c7bed0a15bd8ff83",
+  "node_clear_preserves_statement_sets_NULL": true,
+  "node_prepared_reset_preserves": true,
+  "node_reopened": true,
+  "node_rollback_missing_id": 62404,
+  "node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+  "node_source": "ffe3fec1536d1e7fa9ea7f9c1998bff96bd25e44",
+  "node_sqlite_exports_executed": [
+    "bind_blob",
+    "bind_double",
+    "bind_int",
+    "bind_null",
+    "bind_text",
+    "changes",
+    "clear_bindings",
+    "close",
+    "exec",
+    "finalize",
+    "last_insert_rowid",
+    "open",
+    "prepare",
+    "reset",
+    "step_json",
+    "version_json"
+  ],
+  "owned_json_buffers_released": 11,
+  "platform": "Linux x86_64",
+  "scoped_db_sha256": "81611bde907a8e0a1902c1433533dd416fc765a2777f097b93b2d4e56c93d0f5",
+  "scoped_host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+  "shipped_default_changed": false,
+  "sqlite_dso": "libsqlite3.so.0.8.6",
+  "sqlite_dso_sha256": "317d80bf5d592f98a71e14d2330591d6a339f631f37c5977835af748a1f26715",
+  "sqlite_loaded_on_first_node_call": true,
+  "sqlite_version": "3.46.1"
+}

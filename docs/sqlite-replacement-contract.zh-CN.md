@@ -533,3 +533,18 @@ Linux 实际宿主 `2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b1
 python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --atomic-batch --previous-batch-host "$PRE_BATCH_HOST"
 ```
 这里只是同一张表上的批次，不提供任意 SQL BEGIN/ROLLBACK、库存和订单跨表原子性、设备掉电证明或耗时优势，也没有更改产品默认后端。
+
+### 首个实装发布调用方的 statement 对照，不只是导出表
+
+在 Linux x86-64 零售构建入口（ReleaseSafe）构建 [sa_plugin_node ffe3fec1](https://github.com/layola13/sa_plugin_node/tree/ffe3fec1536d1e7fa9ea7f9c1998bff96bd25e44)，SCI 源为上述 6a90a9e7。构建 4/4，发布清单实际选择的 libnode.so 为 f402822a…c527，动态导出 37 项 SQLite 名称。普通夹具中实跑 16 个不同的 SQLite API（另用公开 free_buffer 释放全部 11 个返回对象）。新进程在第一次 Node 调用之前无 SQLite 映射，调用后实际出现 libsqlite3.so.0.8.6，实报 3.46.1。只用 readelf 查 NEEDED 会错误漏报这个发布依赖；这不是前面用于别的对照的 Python SQLite 3.53.1。
+
+通过真正 prepare、五种 bind、step/复位/清绑定/释放，断言每一行、别名、类型、顺序和最终 DONE（ready=0，指针空、长度零）。同一条已编译 INSERT 重用时只改 ID，旧金额保留；clear 后查询参数为 SQL NULL，而非销毁语句。显式 BEGIN/COMMIT 两笔、再加一笔，重复业务 ID 拒绝，另一笔显式回滚；关闭、重开，完整三笔为 62401/−495、62402/−495、62403/725，没有 62404。参考库为 WAL/FULL。另在独立目录让既有托管 CLI 真正建表、两行原子批量加一行单写，按四个 ID 查询当前视图，全部有值/无值和金额匹配。只在 Node 侧行使一般绑定生命周期和回滚；自有库没有因此取得 Node ABI 兼容。没有迁移文件，未测试备份/session，也没有更改发布默认。
+
+```sh
+# 两个钉版干净检出名为 sa_plugin_node 与 sci，放在同一父目录。Zig 0.17，Linux。
+(cd "$NODE_TREE" && zig build -j2 -Doptimize=ReleaseSafe -Dsci-root="$PINNED_SCI" install --summary all)
+nm -D --defined-only "$NODE_TREE/zig-out/lib/libnode.so" | grep -c ' sa_node_plugin_sqlite_'
+# 这里用前一节原子批量产品宿主/插件，工作目录必须是自有测试盘。
+python3 verification/check_shipped_statement_abi.py "$NODE_TREE/zig-out/lib/libnode.so" "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$PRIVATE_WORK"
+```
+[精确产物、实际符号和三行结果](../verification/evidence/shipped-statement-abi.json)。下一条产品门槛要验证 session 拥有的语句、绑定持有期和 ROW→DONE 的差异，尤其不能跨调用留住临时的宿主 Context 或授权 FD，也不能悄悄把旧 SQLite 加载作为 fallback。
