@@ -350,11 +350,21 @@ pub const HeldOverlayWal = struct {
     pub fn isCurrent(self: HeldOverlayWal, dir: i32, table_name: []const u8) bool {
         var buf: [192]u8 = undefined;
         const leaf = std.fmt.bufPrintSentinel(&buf, "{s}.wal", .{table_name}, 0) catch return false;
-        return stillNamed(dir, leaf.ptr, self.id) and (heldSize(self.fd) catch return false) == self.size;
+        return self.currentLeaf(dir, leaf.ptr);
+    }
+
+    fn currentLeaf(self: HeldOverlayWal, dir: i32, leaf: [*:0]const u8) bool {
+        return stillNamed(dir, leaf, self.id) and (heldSize(self.fd) catch return false) == self.size;
     }
 
     pub fn smallBytes(self: HeldOverlayWal, a: std.mem.Allocator, dir: i32, table_name: []const u8, limit: u64) ![]u8 {
         if (self.size >= limit or limit > 4 * 1024 * 1024) return error.StorageUnavailable;
+        var name: [192]u8 = undefined;
+        const leaf = std.fmt.bufPrintSentinel(&name, "{s}.wal", .{table_name}, 0) catch return error.StorageUnavailable;
+        return self.bytesAtLeaf(a, dir, leaf.ptr);
+    }
+
+    fn bytesAtLeaf(self: HeldOverlayWal, a: std.mem.Allocator, dir: i32, leaf: [*:0]const u8) ![]u8 {
         const bytes = try a.alloc(u8, @intCast(self.size));
         errdefer a.free(bytes);
         var pos: usize = 0;
@@ -368,7 +378,7 @@ pub const HeldOverlayWal = struct {
             if (rc == 0 or rc > bytes.len - pos) return error.StorageUnavailable;
             pos += rc;
         }
-        if (!self.isCurrent(dir, table_name)) return error.StorageUnavailable;
+        if (!self.currentLeaf(dir, leaf)) return error.StorageUnavailable;
         return bytes;
     }
 };
@@ -392,7 +402,76 @@ pub fn openOverlayWal(dir: i32, table_name: []const u8) error{StorageUnavailable
     if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
     var buffer: [192]u8 = undefined;
     const leaf = std.fmt.bufPrintSentinel(&buffer, "{s}.wal", .{table_name}, 0) catch return error.StorageUnavailable;
-    const obj = under(dir, leaf.ptr, .{ .PATH = true, .CLOEXEC = true }, 0) catch |err| switch (err) {
+    return openReadLeaf(dir, leaf.ptr);
+}
+
+// File names are constructed by this module. No caller-provided relative
+// path is accepted by the catalog entrypoint.
+pub const CatalogKind = union(enum) { manifest, meta_epoch: u64, schema_source };
+pub const HeldCatalog = struct {
+    object: HeldOverlayWal,
+    leaf: [192]u8,
+    len: usize,
+    maximum: u64,
+
+    pub fn close(self: *const HeldCatalog) void {
+        self.object.close();
+    }
+    pub fn isCurrent(self: *const HeldCatalog, dir: i32) bool {
+        return self.object.currentLeaf(dir, self.leaf[0..self.len :0].ptr);
+    }
+    pub fn read(self: *const HeldCatalog, a: std.mem.Allocator, dir: i32) error{ StorageUnavailable, OutOfMemory }![]u8 {
+        if (self.object.size > self.maximum) return error.StorageUnavailable;
+        return self.object.bytesAtLeaf(a, dir, self.leaf[0..self.len :0].ptr);
+    }
+};
+pub fn openCatalog(dir: i32, table_name: []const u8, kind: CatalogKind) error{StorageUnavailable}!?HeldCatalog {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
+    var name: [192]u8 = @splat(0);
+    const leaf = switch (kind) {
+        .manifest => std.fmt.bufPrintSentinel(&name, "{s}.manifest", .{table_name}, 0),
+        .meta_epoch => |epoch| std.fmt.bufPrintSentinel(&name, "{s}.meta.{d}", .{ table_name, epoch }, 0),
+        .schema_source => std.fmt.bufPrintSentinel(&name, "{s}.sadb-schema", .{table_name}, 0),
+    } catch return error.StorageUnavailable;
+    const held = try openReadLeaf(dir, leaf.ptr) orelse return null;
+    return .{ .object = held, .leaf = name, .len = leaf.len, .maximum = if (kind == .manifest) 1024 * 1024 else 16 * 1024 * 1024 };
+}
+// After a manifest is absent and the supported compatibility search could
+// not recover a version, never synthesize a virgin table over an existing
+// canonical publication or receipt. Schema, generated interfaces and a
+// freshly acquired write lock are not evidence of a previously published row.
+fn decimalEpoch(s: []const u8) bool {
+    if (s.len == 0 or s.len > 20) return false;
+    for (s) |c| if (!std.ascii.isDigit(c)) return false;
+    _ = std.fmt.parseInt(u64, s, 10) catch return false;
+    return true;
+}
+fn catalogEvidence(table_name: []const u8, leaf: []const u8) bool {
+    if (!std.mem.startsWith(u8, leaf, table_name)) return false;
+    const suffix = leaf[table_name.len..];
+    if (std.mem.eql(u8, suffix, ".manifest") or std.mem.eql(u8, suffix, ".meta")) return true;
+    if (std.mem.startsWith(u8, suffix, ".meta.")) return decimalEpoch(suffix[".meta.".len..]);
+    if (!std.mem.startsWith(u8, suffix, ".tx.")) return false;
+    const body = suffix[".tx.".len..];
+    const stop = std.mem.indexOfScalar(u8, body, '.') orelse return false;
+    return decimalEpoch(body[0..stop]) and (std.mem.eql(u8, body[stop..], ".commit") or std.mem.eql(u8, body[stop..], ".pending"));
+}
+pub fn hasCatalogHistory(io: std.Io, dir: i32, name: []const u8) error{StorageUnavailable}!bool {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(name)) return error.StorageUnavailable;
+    // Reopen only this actual directory so listing has its own cursor.
+    const fd = under(dir, ".", .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .CLOEXEC = true }, 0) catch return error.StorageUnavailable;
+    const listing = std.Io.Dir{ .handle = fd };
+    defer listing.close(io);
+    var it = listing.iterate();
+    while (it.next(io) catch return error.StorageUnavailable) |entry| {
+        if (catalogEvidence(name, entry.name)) return true;
+    }
+    return false;
+}
+fn openReadLeaf(dir: i32, leaf: [*:0]const u8) error{StorageUnavailable}!?HeldOverlayWal {
+    const obj = under(dir, leaf, .{ .PATH = true, .CLOEXEC = true }, 0) catch |err| switch (err) {
         error.Absent => return null,
         else => return error.StorageUnavailable,
     };
@@ -409,6 +488,6 @@ pub fn openOverlayWal(dir: i32, table_name: []const u8) error{StorageUnavailable
         }
     };
     errdefer _ = linux.close(fd);
-    if (!std.meta.eql(id, regular(fd) catch return error.StorageUnavailable) or !stillNamed(dir, leaf.ptr, id)) return error.StorageUnavailable;
+    if (!std.meta.eql(id, regular(fd) catch return error.StorageUnavailable) or !stillNamed(dir, leaf, id)) return error.StorageUnavailable;
     return .{ .fd = fd, .id = id, .size = try heldSize(fd) };
 }

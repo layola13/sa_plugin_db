@@ -656,3 +656,18 @@ python3 verification/check_retained_statement_abi.py "$HOST" "$HOME_WITH_PLUGIN"
 ```
 
 [ELF、实运行断言、产物哈希与未覆盖项](../verification/evidence/read-owner-lease.json)
+
+### Linux 原生 BEGIN：从同一写者目录装载已发布目录清单和版本元数据
+
+在正常持久化模式下，原生写事务原本已持有表写锁；现在它用该锁的**实际目录对象**依次打开规范的 `Table.manifest` 和 `Table.meta.<epoch>`。清单中的路径文本只用于核对是否等于引擎生成名，不用于选择文件。两个打开对象在验证结束前都保留；核对表名、epoch、大小及原格式提供的 SHA-256，最后确认对象和大小仍一致。保留原有 1 MiB/16 MiB 上限及旧格式可选摘要语义。拒绝已存在但无法验证的清单/元数据，不转到另一个目录或以旧版本冒充本次版本。
+
+确实没有清单时，沿写锁目录进入原有版本/兼容恢复查询。若它不能提供有效版本，但该目录已有规范的版本元数据或提交/待定标记，不会当作新表。只有未见这些历史迹象时尝试从该目录打开真正的首次 schema。合法历史格式仍然可读。旧格式的内部全套索引/段恢复、其他 native 元数据消费者、阈值以上的 checkpoint 落盘/裁剪，以及非 Linux **没有因此变成全部对象化**。此处没有声称断电或敌意输入演练，不采用字符串规范化替代宿主权限。
+
+同一份普通订单，前版和新版分别在独立进程中运行 BEGIN、试加和回滚：首次 schema 是试加第 1 行/epoch 0；正常已发布库及导出成合法历史格式的副本均为第 6 行/epoch 4。完整的真实清单与元数据摘要通过；原始订单未改，回滚行未出现。直接具名单测在两个自有目录取不同版本，且普通目录改名后持有对象不变。复跑：
+
+```sh
+zig test -OReleaseSafe --dep pinned -Mroot=verification/held_catalog_object_test.zig -Mpinned=src/pinned_wal.zig --test-filter 'owned native BEGIN catalog'
+python3 verification/check_owned_begin_catalog.py "$HOST" "$CURRENT_HOME" "$PREVIOUS_HOME" "$OWNED_WORK"
+```
+
+[目录/旧格式及保留的 WAL、只读调用方和安装产物证据](../verification/evidence/owned-begin-catalog.json)

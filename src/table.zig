@@ -4375,6 +4375,64 @@ fn loadWritableMeta(
     };
 }
 
+/// Linux durable native BEGIN. A published pair is read only from the
+/// directory already owned by its exclusive writer lock. A missing manifest
+/// is an older compatibility case, never a reason to ignore a rejected pair.
+fn loadHeldWriterCatalog(
+    a: std.mem.Allocator,
+    dir: i32,
+    original_root: []const u8,
+    name: []const u8,
+) TableError!TableMeta {
+    const pinned = @import("pinned_wal.zig");
+    const mf = (try pinned.openCatalog(dir, name, .manifest)) orelse {
+        // Preserve the previous explicit version/compat recovery search, but
+        // anchor its starting directory to this lock, not a new cwd lookup.
+        // Its internal segment/index recovery is NOT a fully object-bound path.
+        var pathbuf: [64]u8 = undefined;
+        const anchor = std.fmt.bufPrint(&pathbuf, "/proc/self/fd/{d}", .{dir}) catch return error.StorageUnavailable;
+        const recovered = loadRecoveredActiveMetaSource(a, anchor, name) catch |err| switch (err) {
+            error.NotFound => {
+                if (try pinned.hasCatalogHistory(sio.io(), dir, name)) return error.StorageUnavailable;
+                const sf = (try pinned.openCatalog(dir, name, .schema_source)) orelse return error.NotFound;
+                defer sf.close();
+                const bytes = try sf.read(a, dir);
+                defer a.free(bytes);
+                // Keep the logical schema location used by existing objects;
+                // the actual bytes have already been read from the held file.
+                const display = try schemaMetaPath(a, original_root, name);
+                defer a.free(display);
+                return buildInitialMetaFromSchemaSource(a, name, display, bytes);
+            },
+            else => return err,
+        };
+        defer a.free(recovered);
+        return parseOwnedTableMeta(a, recovered, name);
+    };
+    defer mf.close();
+    const mbytes = try mf.read(a, dir);
+    defer a.free(mbytes);
+    var json = try parseTableManifest(a, mbytes);
+    defer json.deinit();
+    const m = json.value;
+    if (!std.mem.eql(u8, m.table_name, name) or m.meta_bytes > 16 * 1024 * 1024) return error.VerifyFailed;
+    const canonical = try tableVersionedMetaName(a, name, m.epoch);
+    defer a.free(canonical);
+    // Treat the manifest path field only as corroboration, not authority.
+    if (!std.mem.eql(u8, m.meta_path, canonical)) return error.VerifyFailed;
+    const vf = (try pinned.openCatalog(dir, name, .{ .meta_epoch = m.epoch })) orelse return error.VerifyFailed;
+    defer vf.close();
+    if (vf.object.size != m.meta_bytes) return error.VerifyFailed;
+    const vbytes = try vf.read(a, dir);
+    defer a.free(vbytes);
+    try validateOptionalSha256(m.meta_sha256, vbytes);
+    var meta = try parseTableMeta(a, vbytes);
+    defer meta.deinit();
+    if (!std.mem.eql(u8, meta.value.table_name, name) or meta.value.epoch != m.epoch) return error.VerifyFailed;
+    if (!mf.isCurrent(dir) or !vf.isCurrent(dir)) return error.StorageUnavailable;
+    return parseOwnedTableMeta(a, vbytes, name);
+}
+
 fn appendRawColumnsWithLoadedMeta(
     allocator: std.mem.Allocator,
     root_dir: []const u8,
@@ -7691,7 +7749,10 @@ pub fn beginWriteTransaction(
         }
     }
 
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
+    var meta = if (builtin.os.tag == .linux and !isMemoryRoot(root_dir) and !skipDurabilitySync())
+        try loadHeldWriterCatalog(allocator, (write_lock.receipt_dir orelse return error.StorageUnavailable).fd(), root_dir, table_name)
+    else
+        try loadWritableMeta(allocator, root_dir, table_name);
     errdefer if (!tx_owns_resources) meta.deinit(allocator);
     if (meta.locked) return TableError.Locked;
 

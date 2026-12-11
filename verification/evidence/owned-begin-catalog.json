@@ -1,0 +1,220 @@
+{
+  "base_db_published": "d548323852f3611dde3cd98e1e70e595fe14d80d",
+  "host_published": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "installed_comparison": {
+    "actual_canonical_metadata_bytes": 1322,
+    "actual_published_manifest_epoch": 4,
+    "actual_published_metadata_sha256": "4687c636b57d8d197d7b9b91aa225003b5ef241ff5b51346be0ac99740b21a9f",
+    "host_sha256": "4897a300f5ea5d09c93e6109a78fddd623767615eda124fada4fe036fb5c8f6e",
+    "installed_sha256": "cc11c84ab7ec1eceead358e92f322b26ecaa8a2209e0040385cd2f71de0594e9",
+    "legacy_fixture": "deliberate self-owned old-format export; not a power-failure run",
+    "normal_schema_first_begin_rollback": true,
+    "ordinary_rollback_left_catalog_and_rows_unchanged": true,
+    "previous_and_current_agree_in_separate_processes": {
+      "complete_legacy_versioned": {
+        "rollback": 0,
+        "tentative_epoch": 4,
+        "tentative_rows": 6
+      },
+      "first_schema": {
+        "rollback": 0,
+        "tentative_epoch": 0,
+        "tentative_rows": 1
+      },
+      "published_v1": {
+        "rollback": 0,
+        "tentative_epoch": 4,
+        "tentative_rows": 6
+      }
+    },
+    "previous_db_sha256": "d3b4277973d2382dc4c0304ed47acbc4d2ba15ad74097125897dc625d509fbf9",
+    "sqlite_mapped": false
+  },
+  "limitations": [
+    "No intentional invalid inputs, device interruption, hardware power loss, kernel tracing or external data.",
+    "First-schema disambiguation checks canonical catalog/receipt names; it does not prove completeness for all orphan storage/recovery forms.",
+    "Missing/legacy versioned recovery is rooted at the held directory but its internal index/segment opens, native maintenance, other callers and platforms are not fully object-authorized. Hash checking preserves the prior format's optional-digest semantics.",
+    "Node compatibility was verified using a local opt-in artifact; no shipped dependency/default switched."
+  ],
+  "managed_successor_order_regression": {
+    "db_sha256": "cc11c84ab7ec1eceead358e92f322b26ecaa8a2209e0040385cd2f71de0594e9",
+    "hardware_power_loss_test": false,
+    "host_sha256": "4897a300f5ea5d09c93e6109a78fddd623767615eda124fada4fe036fb5c8f6e",
+    "managed": {
+      "before": [
+        5,
+        4,
+        230
+      ],
+      "confirmed_managed_rows_epochs": [
+        [
+          6,
+          5
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          9,
+          7
+        ]
+      ],
+      "different_historical_amount": "error[SA-DB-CLI]: unsupported managed INSERT: table, bound columns, constraints or active log shape",
+      "existing_live_key_in_batch": "error[SA-DB-CLI]: whole batch was not published: conflicting declared order key",
+      "existing_physical_key": "error[SA-DB-CLI]: managed INSERT was not published: declared unique order key already exists; reconcile the current row",
+      "final": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ],
+        [
+          62403,
+          725
+        ],
+        [
+          62571,
+          -910
+        ],
+        [
+          62572,
+          345
+        ],
+        [
+          62781,
+          -750
+        ],
+        [
+          62782,
+          250
+        ],
+        [
+          62783,
+          640
+        ],
+        [
+          62784,
+          -556
+        ]
+      ],
+      "fresh_no_match_for_rejected_row": true,
+      "missing_non_key_grant": "error[SA-DB-CLI]: DB path access denied",
+      "native_sqlite_mapped": false,
+      "old_host": "error[SA-DB-CLI]: unsupported managed INSERT: table, bound columns, constraints or active log shape",
+      "old_plugin": "error[SA-DB-CLI]: unsupported managed INSERT: table, bound columns, constraints or active log shape",
+      "physical_after": [
+        5,
+        4,
+        556
+      ],
+      "refusals_changed_no_files": true,
+      "same_key_two_processes": [
+        0,
+        1
+      ],
+      "second_process_outcome": "error[SA-DB-CLI]: managed INSERT was not published: another writer holds the table",
+      "within_batch_key": "error[SA-DB-CLI]: whole batch was not published: conflicting declared order key"
+    },
+    "node": {
+      "final": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ],
+        [
+          62403,
+          725
+        ],
+        [
+          62571,
+          -910
+        ],
+        [
+          62572,
+          345
+        ],
+        [
+          62781,
+          -750
+        ],
+        [
+          62782,
+          250
+        ],
+        [
+          62783,
+          640
+        ],
+        [
+          62784,
+          -556
+        ]
+      ],
+      "scope": "independent clean durable order-state oracle, not the contention experiment",
+      "version": "3.46.1"
+    },
+    "node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+    "old_db_sha256": "36a81a789968d2907ed6b175550cebc98085681be8195bceb041d8cc61bb635a",
+    "old_host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "production_changes": false
+  },
+  "named_object_test": "1 non-skipped, two owned directories, canonical metadata/schema and file-descriptor reads across an ordinary directory relocation",
+  "platform": "Linux x86-64; Zig 0.17, ReleaseSafe, ordinary owned test stores",
+  "prior_wal_regression": {
+    "durable_receipt": {
+      "last_ack": [
+        108,
+        108
+      ],
+      "normal_successive_upserts": 105,
+      "physical_after": [
+        103,
+        103,
+        480
+      ]
+    },
+    "fresh_empty": {
+      "begin": 0,
+      "missing_wal_not_created": true,
+      "rollback": 0
+    },
+    "unchanged_on_rollback": true
+  },
+  "real_build": "14/14; 321 real ELF names and 321 SA facades",
+  "retained_consumer": {
+    "capacity": 256,
+    "fresh_epoch": 4,
+    "held_rows_epoch": [
+      3,
+      3
+    ],
+    "node_legacy_reference_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+    "node_native_sqlite_mapped": false,
+    "node_opt_in_artifact_local_only": true,
+    "node_opt_in_sha256": "3cb5bdfbfbf6984eaa18cb69b9720b3d799044427d2aba2dea6d1d15bfbb5132",
+    "sa_db_caller_exit": 0,
+    "sa_node_caller_exit": 0,
+    "statement_profile_normal_rows": [
+      {
+        "CENTS": -495,
+        "ID": 63001
+      },
+      {
+        "CENTS": -495,
+        "ID": 63002
+      },
+      {
+        "CENTS": -495,
+        "ID": 63004
+      }
+    ]
+  }
+}
