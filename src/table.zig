@@ -4294,7 +4294,12 @@ fn loadWritableMeta(
         };
     }
 
-    if (unsafeInitCachePeek(allocator, root_dir, table_name) catch null) |meta| return meta;
+    // The process-local cache is authoritative for memory roots only. On
+    // durable disk another writer may have published a new manifest between
+    // transactions; taking its file lock does not refresh this process's cache.
+    if (isMemoryRoot(root_dir)) {
+        if (unsafeInitCachePeek(allocator, root_dir, table_name) catch null) |meta| return meta;
+    }
 
     return loadActiveMeta(allocator, root_dir, table_name) catch |err| switch (err) {
         TableError.NotFound => return buildInitialMetaFromSchemaFile(allocator, root_dir, table_name),

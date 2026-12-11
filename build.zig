@@ -103,6 +103,13 @@ pub fn build(b: *std.Build) void {
     identifiers.addArg(pathFromRoot(b, ".zig-cache/db-table-identifier-check"));
     identifiers_step.dependOn(&identifiers.step);
 
+    const writer_handoff_step = b.step("check-writer-handoff", "Check durable transaction handoff across independent processes.");
+    const writer_handoff = b.addSystemCommand(&.{ "python3", "tests/check_published_writer_state.py" });
+    writer_handoff.addFileInput(b.path("tests/check_published_writer_state.py"));
+    writer_handoff.addFileArg(lib.getEmittedBin());
+    writer_handoff.addArg(pathFromRoot(b, ".zig-cache/db-writer-handoff-check"));
+    writer_handoff_step.dependOn(&writer_handoff.step);
+
     const sal_facade_step = b.step("check-sal-facade", "Verify db.sal references every db.sai extern and no undeclared db symbols.");
     const sal_facade = b.addSystemCommand(&.{ "bash", "tests/check_sal_facade.sh" });
     sal_facade.addFileInput(b.path("tests/check_sal_facade.sh"));
@@ -305,6 +312,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(interface_step);
     test_step.dependOn(abi_symbols_step);
     test_step.dependOn(identifiers_step);
+    test_step.dependOn(writer_handoff_step);
     test_step.dependOn(sal_facade_step);
     test_step.dependOn(manifest_layout_step);
     test_step.dependOn(install_smoke_step);
