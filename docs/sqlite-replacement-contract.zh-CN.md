@@ -340,3 +340,24 @@ Linux ReleaseSafe ELF `0cb42ce101ee50ab939ad01c1d499bdb7e9ee60af442b95e586f37ac7
 ```sh
 zig build -j2 -Doptimize=ReleaseSafe check-direct-order-receipts --summary all
 ```
+
+### P0-B：小事务可恢复标记和失败阶段
+
+Linux 持久小事务的 `.tx.E.commit` 是恢复代码可采用的凭据，不能把它同最后的 `.manifest`
+混为一物。现在引擎区分四个阶段：尚在准备、版本元数据可能已出现、已尝试发布 commit 标记、该标记
+已可见。进入版本元数据阶段后，如果失败，保留 pending 哨兵；这样没有 commit 标记的候选不会被
+误当成无标记的历史版本。准备 commit 标记所需的 JSON、私有文件写入和同步失败仍返回原错误；
+从真正尝试 rename 标记起，再次确认不了则返回 `COMMIT_UNCERTAIN`，不能当成确定回滚。可正常
+发布时仍先版本、再 commit 标记、再 manifest，随后清理 pending；最终目录确认仍由共享引擎持锁完成。
+这只限定受管阶段的状态含义，不表示所有旧数据/列文件或物理断电均已解决。
+
+具名纯状态检查覆盖四阶段及确定约束拒绝。真实正常小事务中，经公开 ABI 确认的订单 `62401 / 495`
+留下 epoch 2 的 commit 标记和 manifest，两者指向同一个版本元数据，长度和完整摘要与文件相符；
+发布完成后不再有该 epoch 的 pending，新进程按业务 ID 可重复核对且未盲目重提。Linux ReleaseSafe
+`7ebb167dd26fb68f3a0de294ec869cea07564b693501f00d9a78ee6d5049d457`，23/23。没有注入存储故障、
+没有从设备观察到 10，也未做物理掉电测试。
+
+```sh
+zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'legacy commit marker phases'
+zig build -j2 -Doptimize=ReleaseSafe check-order-reconciliation check-direct-order-receipts --summary all
+```

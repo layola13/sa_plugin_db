@@ -1498,7 +1498,30 @@ fn syncFile(path: []const u8) TableError!void {
     }
 }
 
+// A versioned meta with a pending marker but without a commit marker is
+// not a recoverable committed version. Preserve that witness once a version
+// can exist. A published commit marker can be selected by recovery even if
+// the following active-manifest write cannot be confirmed.
+const LegacyPublication = enum {
+    preparation,
+    version_possible,
+    marker_attempted,
+    marker_visible,
+
+    fn mayRemovePendingOnFailure(self: LegacyPublication) bool { return self == .preparation; }
+    fn failure(self: LegacyPublication, err: TableError) TableError {
+        return switch (self) {
+            .preparation, .version_possible => err,
+            .marker_attempted, .marker_visible => error.CommitUncertain,
+        };
+    }
+};
+
 fn writeFileWithParentSync(allocator: std.mem.Allocator, path: []const u8, bytes: []const u8, sync_parent: bool) TableError!void {
+    return writeAtomicFileTracked(allocator, path, bytes, sync_parent, null);
+}
+
+fn writeAtomicFileTracked(allocator: std.mem.Allocator, path: []const u8, bytes: []const u8, sync_parent: bool, commit_marker: ?*LegacyPublication) TableError!void {
     if (std.mem.startsWith(u8, path, MEMORY_PATH_PREFIX)) {
         return memoryWriteFile(allocator, path, bytes);
     }
@@ -1526,7 +1549,11 @@ fn writeFileWithParentSync(allocator: std.mem.Allocator, path: []const u8, bytes
         }
     }
 
+    // Private temp-file preparation (including fdatasync) cannot itself
+    // make the marker selectable. Start uncertain only at the real rename.
+    if (commit_marker) |phase| phase.* = .marker_attempted;
     try renamePath(temp_path, path);
+    if (commit_marker) |phase| phase.* = .marker_visible;
     if (sync_parent) syncParentDirBestEffort(path);
 }
 
@@ -5818,7 +5845,7 @@ fn writeTxPendingMarker(allocator: std.mem.Allocator, root_dir: []const u8, tabl
     try writeFile(allocator, path, json);
 }
 
-fn writeTxCommitMarker(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, meta: TableMeta, written: WrittenMeta) TableError!void {
+fn writeTxCommitMarker(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, meta: TableMeta, written: WrittenMeta, phase: ?*LegacyPublication) TableError!void {
     const marker: TxCommitMarker = .{
         .magic = "sa-db-tx-commit",
         .version = 1,
@@ -5832,7 +5859,7 @@ fn writeTxCommitMarker(allocator: std.mem.Allocator, root_dir: []const u8, table
     defer allocator.free(json);
     const path = try txCommitMarkerPath(allocator, root_dir, table_name, meta.epoch);
     defer allocator.free(path);
-    try writeFile(allocator, path, json);
+    try writeAtomicFileTracked(allocator, path, json, true, phase);
 }
 
 fn deleteTxPendingMarkerIfExists(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, epoch: u64) TableError!void {
@@ -10795,8 +10822,10 @@ fn commitWriteTransactionLegacy(allocator: std.mem.Allocator, tx: *WriteTransact
     if (!unsafe_no_sync) {
         try writeTxPendingMarker(allocator, tx.root_dir, tx.table_name, previous_epoch, target_epoch);
     }
+    const track = builtin.os.tag == .linux and !isMemoryRoot(tx.root_dir) and !unsafe_no_sync;
+    var phase: LegacyPublication = .preparation;
     var pending_marker_live = !unsafe_no_sync;
-    errdefer if (pending_marker_live) deleteTxPendingMarkerIfExists(allocator, tx.root_dir, tx.table_name, target_epoch) catch {};
+    errdefer if (pending_marker_live and (!track or phase.mayRemovePendingOnFailure())) deleteTxPendingMarkerIfExists(allocator, tx.root_dir, tx.table_name, target_epoch) catch {};
 
     try flushPendingBlobWrites(allocator, tx);
 
@@ -10836,10 +10865,11 @@ fn commitWriteTransactionLegacy(allocator: std.mem.Allocator, tx: *WriteTransact
         try writeCompatMeta(allocator, tx.root_dir, tx.table_name, tx.meta);
         unsafeInitCacheRefreshFromMeta(allocator, tx.root_dir, tx.table_name, tx.meta);
     } else {
+        if (track) phase = .version_possible;
         var written = try writeVersionedMeta(allocator, tx.root_dir, tx.table_name, tx.meta);
         defer written.deinit(allocator);
-        try writeTxCommitMarker(allocator, tx.root_dir, tx.table_name, tx.meta, written);
-        try publishWrittenMeta(allocator, tx.root_dir, tx.table_name, tx.meta, written);
+        writeTxCommitMarker(allocator, tx.root_dir, tx.table_name, tx.meta, written, if (track) &phase else null) catch |err| return phase.failure(err);
+        publishWrittenMeta(allocator, tx.root_dir, tx.table_name, tx.meta, written) catch |err| return phase.failure(err);
         unsafeInitCacheRefreshFromMeta(allocator, tx.root_dir, tx.table_name, tx.meta);
         deleteTxPendingMarkerIfExists(allocator, tx.root_dir, tx.table_name, tx.meta.epoch) catch {};
         pending_marker_live = false;
@@ -30796,4 +30826,14 @@ test "engine transaction returns a receipt only for a confirmed outcome" {
     const info = TableInfo{ .row_count = 19, .segment_count = 1, .epoch = 4, .locked = false };
     try std.testing.expectEqual(info, try confirmedWriteInfo(info, true));
     try std.testing.expectError(error.CommitUncertain, confirmedWriteInfo(info, false));
+}
+
+
+test "legacy commit marker phases preserve staging and distinguish accepted recovery evidence" {
+    const phases = [_]LegacyPublication{ .preparation, .version_possible, .marker_attempted, .marker_visible };
+    for (phases, [_]bool{ true, false, false, false }, [_]TableError{ error.StorageUnavailable, error.StorageUnavailable, error.CommitUncertain, error.CommitUncertain }) |phase, cleanup, expected| {
+        try std.testing.expectEqual(cleanup, phase.mayRemovePendingOnFailure());
+        try std.testing.expectEqual(expected, phase.failure(error.StorageUnavailable));
+    }
+    try std.testing.expectEqual(error.ConstraintViolation, LegacyPublication.preparation.failure(error.ConstraintViolation));
 }

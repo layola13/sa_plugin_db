@@ -87,6 +87,20 @@ def run_parent():
         start = step("create")["initial_epoch"]
         submitted = step("submit")
         assert submitted == {"actual_commit_succeeded": True, "rows": 1, "epoch": start+1}
+        # Inspect the ordinary successful legacy commit the engine just made.
+        # No files are interrupted, removed, synthesized or rewritten here.
+        stage = Path(root); epoch = submitted["epoch"]; prefix = "Orders_2026"
+        current = json.loads((stage/(prefix+".manifest")).read_bytes())
+        marker = json.loads((stage/f"{prefix}.tx.{epoch}.commit").read_bytes())
+        metadata = (stage/f"{prefix}.meta.{epoch}").read_bytes()
+        assert current["magic"] == "sa-db-table-manifest" and marker["magic"] == "sa-db-tx-commit"
+        for record in (current,marker):
+            assert record["table_name"] == prefix and record["epoch"] == epoch
+            assert record["meta_path"] == f"{prefix}.meta.{epoch}" and record["meta_bytes"] == len(metadata)
+            assert record["meta_sha256"] == hashlib.sha256(metadata).hexdigest()
+        assert not (stage/f"{prefix}.tx.{epoch}.pending").exists()
+        marker_witness = {"commit_marker_and_manifest_match":True,"metadata_bytes":len(metadata),
+                          "pending_removed_after_confirmation":True,"epoch":epoch}
         # Model only an unavailable *application receipt*. Every process exits
         # normally; do not change the engine, force a sync error or kill a writer.
         expected = {"state":"confirmed_by_identity_and_amount", "rows":1, "epoch":start+1}
@@ -99,7 +113,7 @@ def run_parent():
         assert absent == {**expected, "state":"pending_not_found"}
         assert step("read") == expected
         return {"library_sha256":hashlib.sha256(lib.read_bytes()).hexdigest(),
-                "actual": submitted, "business_receipt":"deliberately_withheld_after_normal_commit",
+                "actual": submitted, "actual_successful_marker":marker_witness, "business_receipt":"deliberately_withheld_after_normal_commit",
                 "fresh_reconcile":[present,repeated,conflict,absent], "final_rows":1,
                 "blind_retries":0, "actual_io_error":False, "hardware_power_loss_test":False}
 
