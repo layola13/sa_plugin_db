@@ -6026,6 +6026,47 @@ fn initMemorySchemaDeferred(
     return tableInfo(owned_meta);
 }
 
+/// A fresh disk-compatible catalog assembled from authorized schema bytes.
+/// No directory, storage read/write, ambient path, policy, or default switch.
+pub const InitialTableImage = struct {
+    arena: std.heap.ArenaAllocator,
+    table_name: []const u8,
+    schema_sha: [32]u8,
+    iface: []const u8,
+    meta: []const u8,
+    manifest: []const u8,
+
+    pub fn deinit(self: *InitialTableImage) void { self.arena.deinit(); }
+};
+
+pub fn prepareInitialTableImage(backing: std.mem.Allocator, leaf: []const u8, source: []const u8) TableError!InitialTableImage {
+    const ext = ".sadb-schema";
+    if (!std.mem.endsWith(u8, leaf, ext) or !schema.isTableIdentifier(leaf[0 .. leaf.len - ext.len]) or
+        leaf.len - ext.len > 128 or source.len == 0 or source.len > 16 * 1024 * 1024) return error.InvalidPath;
+    var arena = std.heap.ArenaAllocator.init(backing);
+    errdefer arena.deinit();
+    const a = arena.allocator();
+    const shape = schema.compile(a, source, leaf) catch |err| return mapSchemaError(err);
+    if (!std.mem.eql(u8, shape.table_name, leaf[0 .. leaf.len - ext.len])) return error.InvalidPath;
+    var schema_sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(source, &schema_sha, .{});
+    const hex = std.fmt.bytesToHex(schema_sha, .lower);
+    // Use the same typed metadata constructor, JSON types, schema compiler,
+    // per-column calculation and interface writer as native initialization.
+    const meta = try buildInitialMeta(a, shape.table_name, leaf, &hex, shape);
+    const json = std.json.Stringify.valueAlloc(a, meta, .{}) catch |err| return mapJsonError(err);
+    const versioned = try tableVersionedMetaName(a, shape.table_name, 0);
+    const manifest: TableManifest = .{
+        .magic = "sa-db-table-manifest", .version = 1, .table_name = shape.table_name, .epoch = 0,
+        .meta_path = versioned, .meta_sha256 = try hashHexAlloc(a, json), .meta_bytes = json.len,
+    };
+    const manifest_json = std.json.Stringify.valueAlloc(a, manifest, .{}) catch |err| return mapJsonError(err);
+    var iface: std.Io.Writer.Allocating = .init(a);
+    schema.writeIface(&iface.writer, shape) catch return error.OutOfMemory;
+    if (json.len > 1024 * 1024 or iface.written().len > 1024 * 1024 or manifest_json.len > 32 * 1024) return error.InvalidFormat;
+    return .{ .arena = arena, .table_name = shape.table_name, .schema_sha = schema_sha, .iface = iface.written(), .meta = json, .manifest = manifest_json };
+}
+
 pub fn initTableFromSchemaBytes(
     allocator: std.mem.Allocator,
     root_dir: []const u8,
@@ -30705,4 +30746,29 @@ test "WAL checkpoint counters return value snapshots for independent tables" {
     _ = try walCheckpointState(.checkpointed, root, "Receipts");
     try std.testing.expectEqual(@as(u64, 0), (try walCheckpointState(.observe, root, "Receipts")).committed_txs);
     try std.testing.expectEqual(@as(u64, 2), (try walCheckpointState(.observe, root, "Orders")).committed_txs);
+}
+
+
+test "initial managed table image exactly matches a normal newly created empty catalog" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    const leaf = "Orders_2026.sadb-schema";
+    const source = "#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n";
+    var image = try prepareInitialTableImage(a, leaf, source);
+    defer image.deinit();
+    try std.testing.expectEqualStrings("Orders_2026", image.table_name);
+    var original = try sio.cwd().openDir(".", .{});
+    defer original.close();
+    var owned = std.testing.tmpDir(.{ .iterate = true });
+    defer owned.cleanup();
+    try (sio.Dir{ .inner = owned.dir }).setAsCwd();
+    defer original.setAsCwd() catch {};
+    const info = try initTableFromSchemaBytes(a, ".", leaf, source);
+    try std.testing.expectEqual(@as(u64, 0), info.epoch);
+    try std.testing.expectEqual(@as(u64, 0), info.row_count);
+    for ([_][]const u8{ "Orders_2026.sai", "Orders_2026.meta.0", "Orders_2026.manifest" }, [_][]const u8{ image.iface, image.meta, image.manifest }) |name, expected| {
+        const actual = try sio.cwd().readFileAlloc(a, name, 1024 * 1024);
+        defer a.free(actual);
+        try std.testing.expectEqualStrings(expected, actual);
+    }
 }

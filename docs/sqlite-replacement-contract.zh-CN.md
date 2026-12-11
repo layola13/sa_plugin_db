@@ -280,3 +280,11 @@ zig build -j2 -Doptimize=ReleaseSafe install check-create-keeps-orders check-pin
 ```
 
 21/21。以上只在新建自有夹具上验证新版本，没有操作真实数据库或在旧版重演事故。
+
+### 受管首次建表准备：目录和权限之外的纯格式构造
+
+`prepareInitialTableImage` 只消费已取得的规范 schema 文件名及字节，与普通引擎共用 schema 编译、初始表结构、列类型、接口输出和 manifest 类型；不访问路径、获取权限或写盘。构造出的版本 0 元数据、manifest 和 SA 接口，已在具名 Linux ReleaseSafe 检查中与同一 schema 通过真正持久引擎产生的三个文件**逐字节相等**。只通过此检查尚不能创建受管表；根权限、原子发布及安装态业务回归应单独验证。
+
+```sh
+zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'initial managed table image exactly matches'
+```
