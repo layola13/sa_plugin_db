@@ -1,0 +1,131 @@
+{
+  "actual_sa_caller_exit": 0,
+  "actual_sa_caller_sha256": "bebd40f632c074c12f8f1d13e9d4e02b3ee8f3081dca7479e66a56904deef4d9",
+  "hardware_power_loss_test": false,
+  "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+  "libdb_sha256": "ef74085eee389a84511742e66e6b5edd75ca50973035505e4606fa6cab88c923",
+  "native": {
+    "after_rollback": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ]
+    ],
+    "current_rows_epoch": [
+      5,
+      4
+    ],
+    "final": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62501,
+        -810
+      ],
+      [
+        62502,
+        825
+      ]
+    ],
+    "held_rows_epoch": [
+      3,
+      3
+    ],
+    "initial": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ]
+    ],
+    "native_duplicate_observed": "COMMIT returned constraint, zero receipt; no siblings published",
+    "sqlite_mapped_in_native_process": false,
+    "two_binding_refusals_preserved_transaction": true
+  },
+  "node": {
+    "after_rollback": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ]
+    ],
+    "final": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62501,
+        -810
+      ],
+      [
+        62502,
+        825
+      ]
+    ],
+    "initial": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ]
+    ],
+    "node_duplicate_observed": "error at step; application explicitly rolls back group",
+    "sqlite": "3.46.1"
+  },
+  "node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+  "platform": "Linux x86_64",
+  "real_internal_staging_failure_tested": false,
+  "release_build": "14/14, 318/318 declared, exported and SA facade",
+  "sa_object_sha256": "6492ae05678b74d6e3482868351058397dedb9ae25853dd38f7b69b9365ab5b9",
+  "single_table_only": true,
+  "upgrade_defaults_changed": false
+}

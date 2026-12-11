@@ -320,3 +320,6 @@
 @extern sa_db_read_stmt_step_i64(owner: ptr, id: u64, &out_row: ptr) -> u32
 @extern sa_db_read_stmt_column_name(owner: ptr, id: u64, index: u64, &out_name: ptr) -> u32
 @extern sa_db_read_stmt_finalize(owner: ptr, id: u64) -> u32
+
+// Tentative only: commit/rollback explicitly using the original transaction.
+@extern sa_db_tx_stage_bound_i64(handle: ptr, &query: ptr, query_len: u64, &values: ptr, value_count: u64, &out_staged_rows: ptr) -> u32

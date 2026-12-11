@@ -576,3 +576,14 @@ cc "$PRIVATE_WORK/caller.o" "$SA_STD_A" "$INSTALLED_DB_LIBRARY" "$ICUUC_SO" "$IC
 "$PRIVATE_WORK/caller"
 ```
 [实际产物和运行证据](../verification/evidence/retained-statement-abi.json)。仍未接管 Node 对旧 .db 路径的默认路由，没有通用 SQL、文本行存储、变更集/备份或跨表提交的结论。
+
+**同一条业务在已有原生写事务中执行绑定 INSERT**：`sa_db_tx_stage_bound_i64` / `DB_TX_STAGE_BOUND_I64` 接收明确列名的单行 INSERT 和独立的 i64 数组，按真实表列序检查整数宽度、符号和字段数，然后追加到已开启的事务。没有根路径参数；不是通用 SQL 准备句柄，也不自动 commit。成功只给暂存行数；只有 `sa_db_tx_commit` 的成功才是持久回执。不适用的类型/表/值在改变事务前返回。若进入底层暂存后出现内部错误，则消费并放弃本事务（新状态 12 TX_ABORTED），区别于提交不确定；此处没有通过 I/O 故障注入验这一分支。
+
+同一普通场景分别通过自有安装库和实际 Node：回滚两行后仍三行；另一次确认两行后新读者是五行/epoch 4，而先前持有读者仍为三行/epoch 3。列序为金额在 SQL 第一列、ID 在物理第一列，正常的金额和值均完整对上。另一个事务先暂存普通订单再遇重复 ID，最终都未写入两者。**当前差异：自有此入口到 COMMIT 才报唯一约束且回执清零；Node 在 step 已报错，驱动随后显式 ROLLBACK**。最终相同不等于出错时点和后续应用行为等同。已记下一关：在保持原生业务键真实对象验证及同一事务语义时先行拒绝重复，不让应用拿暂存状态当确认。暂不切换产品。
+
+Linux ReleaseSafe 14/14；318 个公开符号和 SA 门面全部匹配。独立自有进程没有映射 SQLite；实装 DB SHA-256 `ef74085eee389a84511742e66e6b5edd75ca50973035505e4606fa6cab88c923`。实际 SA 客户程序通过新增写宏及既有八个读宏，观察暂存 1 后执行显式 commit，完整读回 62401/495 并退出 0；前一节持有读者回归继续通过。未测试掉电、跨表原子性、通用 SQL 或真实数据迁移。
+```sh
+zig test src/bound_tx_row.zig -OReleaseSafe --test-filter 'normal bound SQL packs'
+python3 verification/check_bound_native_transaction.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$REAL_NODE_SO" "$PRIVATE_WORK"
+```
+[普通回滚、确认、两种约束时点与实际产物](../verification/evidence/bound-native-transaction.json)。

@@ -12,6 +12,9 @@
 @const QUERY = utf8:"SELECT ID,CENTS FROM Orders_2026 WHERE CENTS=?1"
 #def QUERY_LEN = 47
 
+@const INSERT_Q = utf8:"INSERT INTO Orders_2026(CENTS,ID) VALUES(?1,?2)"
+#def INSERT_Q_LEN = 47
+
 @main() -> i32:
 L_ENTRY:
     info = stack_alloc SaDbTableInfo_SIZE
@@ -20,9 +23,9 @@ L_ENTRY:
     meta = stack_alloc SaDbHeldStmtName_size
     EXPAND DB_INIT_SCHEMA init_rc, ROOT, ROOT_LEN, SCHEMA_PATH, SCHEMA_PATH_LEN, SCHEMA, SCHEMA_LEN, info
     EXPAND DB_TX_BEGIN begin_rc, writer, ROOT, ROOT_LEN, TABLE, TABLE_LEN
-    store row+0, 62401 as u64
-    store row+8, 495 as i64
-    EXPAND DB_TX_INSERT_ROW insert_rc, writer, row, 16, info
+    store row+0, 495 as i64
+    store row+8, 62401 as i64
+    EXPAND DB_TX_STAGE_BOUND_I64 insert_rc, staged_rows, writer, INSERT_Q, INSERT_Q_LEN, row, 2
     EXPAND DB_TX_COMMIT commit_rc, writer, info
     EXPAND DB_OPEN_READ_TABLE open_rc, owner, ROOT, ROOT_LEN, TABLE, TABLE_LEN
     EXPAND DB_READ_STMT_PREPARE prepare_rc, statement, owner, QUERY, QUERY_LEN
@@ -158,10 +161,15 @@ L_ENTRY:
     !writer
     !owner
     !statement
-    br join22 -> L_OK, L_MISMATCH
-L_OK:
+    staged_ok = eq staged_rows, 1
+    complete = and join22, staged_ok
+    !staged_rows
+    !staged_ok
     !join22
+    br complete -> L_OK, L_MISMATCH
+L_OK:
+    !complete
     return 0
 L_MISMATCH:
-    !join22
+    !complete
     return 1

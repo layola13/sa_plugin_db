@@ -16,6 +16,8 @@ const SA_DB_ERR_CONSTRAINT: u32 = 9;
 // Data was published, but the directory barrier could not be confirmed.
 const SA_DB_ERR_COMMIT_UNCERTAIN: u32 = 10;
 const SA_DB_ERR_TABLE_EXISTS: u32 = 11;
+// This bound-row transaction was explicitly consumed before any commit.
+const SA_DB_ERR_TX_ABORTED: u32 = 12;
 
 const DECIMAL_MAX_SCALE: u32 = 18;
 const MS_PER_DAY: u64 = 86_400_000;
@@ -1621,6 +1623,60 @@ pub export fn sa_db_tx_insert_row(
     defer tx_handle_mutex.unlock();
     const info = table.writeTransactionInsertRawRow(tx, row) catch |err| return tableStatus(err);
     return fillInfo(out_info, info);
+}
+
+/// Add one fully bound ordinary row to an EXISTING native transaction. A
+/// successful row count is tentative: only sa_db_tx_commit can acknowledge.
+pub export fn sa_db_tx_stage_bound_i64(
+    handle: ?*anyopaque, sql_ptr: ?[*]const u8, sql_len: u64,
+    values_ptr: ?[*]const i64, values_len: u64, out_staged_rows: ?*u64,
+) u32 {
+    const dest = out_staged_rows orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    dest.* = 0;
+    if (sql_len == 0 or sql_len > 4096 or values_len == 0 or values_len > 8)
+        return SA_DB_ERR_INVALID_ARGUMENT;
+    const query = (sql_ptr orelse return SA_DB_ERR_INVALID_ARGUMENT)[0..@intCast(sql_len)];
+    const values = (values_ptr orelse return SA_DB_ERR_INVALID_ARGUMENT)[0..@intCast(values_len)];
+    const plan = @import("read_select.zig").prepareInsert(query) catch return SA_DB_ERR_INVALID_FORMAT;
+    const tx = lockWriteTransaction(handle) orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    // Every plan/schema/range failure leaves the existing transaction live.
+    const meta = tx.meta;
+    if (meta.dicts.len != 0 or meta.blobs.len != 0 or meta.indexes.len > 1) {
+        tx_handle_mutex.unlock();
+        return SA_DB_ERR_INVALID_FORMAT;
+    }
+    if (meta.indexes.len == 1) {
+        const ix = meta.indexes[0];
+        if (!ix.unique or !std.mem.eql(u8,ix.kind,"u64") or ix.column_index2 != null or ix.store_name != null or
+            ix.column_index >= meta.columns.len or !std.mem.eql(u8,meta.columns[@intCast(ix.column_index)].ty,"u64")) {
+            tx_handle_mutex.unlock();
+            return SA_DB_ERR_INVALID_FORMAT;
+        }
+    }
+    const row = @import("bound_tx_row.zig").pack(tx.table_name,meta.columns,plan,values) catch {
+        tx_handle_mutex.unlock();
+        return SA_DB_ERR_INVALID_FORMAT;
+    };
+    if (meta.row_count >= meta.max_rows) {
+        tx_handle_mutex.unlock();
+        return SA_DB_ERR_CURSOR_OVERFLOW;
+    }
+    // The raw mutator may have changed a private column before an internal
+    // allocation/serialization failure. Never let this handle commit a partly
+    // staged transaction: consume it just as explicit rollback would. This
+    // helper never calls commit and this is NOT an uncertain durable result.
+    const info = table.writeTransactionInsertRawRows(tx,row.bytes[0..row.len],1) catch {
+        const removed = write_tx_handles.remove(@intFromPtr(handle.?));
+        std.debug.assert(removed);
+        tx_handle_mutex.unlock();
+        const key = txTableKey(tx.root_dir,tx.table_name);
+        table.destroyWriteTransaction(std.heap.page_allocator,tx);
+        txReentrancyPop(key);
+        return SA_DB_ERR_TX_ABORTED;
+    };
+    dest.* = info.row_count;
+    tx_handle_mutex.unlock();
+    return SA_DB_OK;
 }
 
 pub export fn sa_db_tx_insert_rows(
