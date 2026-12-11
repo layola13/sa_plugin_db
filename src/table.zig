@@ -7764,7 +7764,7 @@ pub fn writeTransactionInsertRawRows(tx: *WriteTransaction, rows_bytes: []const 
             const stride: usize = @intCast(column.stride);
             const additional_bytes = std.math.mul(usize, stride, row_count_usize) catch return TableError.CursorOverflow;
             const next_capacity = std.math.add(usize, tx.pending_append_buffers[col_idx].items.len, additional_bytes) catch return TableError.CursorOverflow;
-            try tx.pending_append_buffers[col_idx].ensureTotalCapacityPrecise(next_capacity);
+            try tx.pending_append_buffers[col_idx].ensureTotalCapacity(next_capacity);
         }
 
         var row_offset: usize = 0;
@@ -7792,7 +7792,7 @@ pub fn writeTransactionInsertRawRows(tx: *WriteTransaction, rows_bytes: []const 
         const stride: usize = @intCast(column.stride);
         const additional_bytes = std.math.mul(usize, stride, row_count_usize) catch return TableError.CursorOverflow;
         const next_capacity = std.math.add(usize, tx.buffers[col_idx].items.len, additional_bytes) catch return TableError.CursorOverflow;
-        try tx.buffers[col_idx].ensureTotalCapacityPrecise(next_capacity);
+        try tx.buffers[col_idx].ensureTotalCapacity(next_capacity);
     }
 
     var row_offset: usize = 0;
@@ -7833,7 +7833,7 @@ pub fn writeTransactionInsertRawColumns(tx: *WriteTransaction, row_count: u64, c
         try reservePendingAppendBuffers(tx);
         for (columns, 0..) |column, col_idx| {
             const next_capacity = std.math.add(usize, tx.pending_append_buffers[col_idx].items.len, column.bytes.len) catch return TableError.CursorOverflow;
-            try tx.pending_append_buffers[col_idx].ensureTotalCapacityPrecise(next_capacity);
+            try tx.pending_append_buffers[col_idx].ensureTotalCapacity(next_capacity);
         }
         for (columns, 0..) |column, col_idx| {
             tx.pending_append_buffers[col_idx].appendSliceAssumeCapacity(column.bytes);
@@ -7848,7 +7848,7 @@ pub fn writeTransactionInsertRawColumns(tx: *WriteTransaction, row_count: u64, c
 
     for (columns, 0..) |column, col_idx| {
         const next_capacity = std.math.add(usize, tx.buffers[col_idx].items.len, column.bytes.len) catch return TableError.CursorOverflow;
-        try tx.buffers[col_idx].ensureTotalCapacityPrecise(next_capacity);
+        try tx.buffers[col_idx].ensureTotalCapacity(next_capacity);
     }
     for (columns, 0..) |column, col_idx| {
         tx.buffers[col_idx].appendSliceAssumeCapacity(column.bytes);
@@ -8697,15 +8697,33 @@ fn walStageRowOp(tx: *WriteTransaction, op: u8, row_index: u64, row_bytes: []con
     fixed[0] = WAL_RECORD_ROW;
     fixed[1] = op;
     std.mem.writeInt(u64, fixed[2..10], row_index, .little);
-    if (row_bytes.len == 0) {
-        try walStageRecord(tx, &fixed);
-        return;
-    }
-    var payload = std.array_list.Managed(u8).init(tx.allocator);
-    defer payload.deinit();
-    try payload.appendSlice(&fixed);
-    try payload.appendSlice(row_bytes);
-    try walStageRecord(tx, payload.items);
+    // Write the frame (len + payload + crc) directly into wal_ops.
+    // The previous shape built a heap payload per row; with the page
+    // allocator behind tx.allocator that was one mmap/munmap pair per
+    // row and dominated batch insert cost. Frame bytes are unchanged:
+    // same payload (fixed ++ row_bytes), same CRC-64/XZ over it.
+    const payload_len = fixed.len + row_bytes.len;
+    if (payload_len > WAL_MAX_RECORD_BYTES) return TableError.CursorOverflow;
+    var header: [4]u8 = undefined;
+    std.mem.writeInt(u32, &header, @as(u32, @intCast(payload_len)), .little);
+    var crc = std.hash.crc.@"CRC-64/XZ".init();
+    crc.update(&fixed);
+    crc.update(row_bytes);
+    var crc_buf: [8]u8 = undefined;
+    std.mem.writeInt(u64, &crc_buf, crc.final(), .little);
+    try tx.wal_ops.appendSlice(&header);
+    try tx.wal_ops.appendSlice(&fixed);
+    try tx.wal_ops.appendSlice(row_bytes);
+    try tx.wal_ops.appendSlice(&crc_buf);
+}
+
+/// Reserve wal_ops capacity for `row_count` row frames of `row_bytes`
+/// payload each, so batch staging never realloc-copies mid-batch.
+fn walReserveRowFrames(tx: *WriteTransaction, row_count: usize, row_bytes: usize) TableError!void {
+    if (!tx.wal_capture or row_count == 0) return;
+    const frame_bytes = std.math.mul(usize, row_count, 4 + 10 + row_bytes + 8) catch return TableError.CursorOverflow;
+    const next_capacity = std.math.add(usize, tx.wal_ops.items.len, frame_bytes) catch return TableError.CursorOverflow;
+    try tx.wal_ops.ensureTotalCapacity(next_capacity);
 }
 
 fn walStageRowBatch(
@@ -8717,6 +8735,7 @@ fn walStageRowBatch(
     row_bytes: usize,
 ) TableError!void {
     if (!tx.wal_capture) return;
+    try walReserveRowFrames(tx, row_count, row_bytes);
     var i: usize = 0;
     while (i < row_count) : (i += 1) {
         const off = std.math.mul(usize, i, row_bytes) catch return TableError.CursorOverflow;
@@ -8734,6 +8753,7 @@ fn walStageColumnBatch(
     if (!tx.wal_capture) return;
     const row_count_usize: usize = @intCast(row_count);
     if (row_count_usize == 0) return;
+    try walReserveRowFrames(tx, row_count_usize, try fixedRowBytes(tx.meta));
     var row_buf = try tx.allocator.alloc(u8, try fixedRowBytes(tx.meta));
     defer tx.allocator.free(row_buf);
     var i: usize = 0;
@@ -10785,12 +10805,17 @@ fn validateTxUniqueConstraints(tx: *WriteTransaction) TableError!void {
             stride2 = @intCast(tx.meta.columns[col2.?].stride);
         }
 
+        // Keys borrow tx.buffers, which are not mutated during this
+        // scan, so the set needs no per-row key copies. The previous
+        // shape duped every key through tx.allocator (page allocator:
+        // one mmap/munmap per row), which made commit cost ~100us per
+        // existing row on unique-index tables. Composite keys are
+        // built in an arena freed wholesale after the scan.
         var seen = std.StringHashMap(void).init(tx.allocator);
-        defer {
-            var keys = seen.keyIterator();
-            while (keys.next()) |key| tx.allocator.free(key.*);
-            seen.deinit();
-        }
+        defer seen.deinit();
+        try seen.ensureTotalCapacity(@intCast(tx.meta.row_count));
+        var key_arena = std.heap.ArenaAllocator.init(tx.allocator);
+        defer key_arena.deinit();
         var row: u64 = 0;
         while (row < tx.meta.row_count) : (row += 1) {
             const off1: usize = @intCast(row * @as(u64, @intCast(stride1)));
@@ -10798,17 +10823,14 @@ fn validateTxUniqueConstraints(tx: *WriteTransaction) TableError!void {
             if (col2) |c2| {
                 const off2: usize = @intCast(row * @as(u64, @intCast(stride2)));
                 const key2 = tx.buffers[c2].items[off2 .. off2 + stride2];
-                const combined = try tx.allocator.alloc(u8, stride1 + stride2);
-                defer tx.allocator.free(combined);
+                const combined = try key_arena.allocator().alloc(u8, stride1 + stride2);
                 @memcpy(combined[0..stride1], key1);
                 @memcpy(combined[stride1..], key2);
                 const entry = try seen.getOrPut(combined);
                 if (entry.found_existing) return TableError.ConstraintViolation;
-                entry.key_ptr.* = try tx.allocator.dupe(u8, combined);
             } else {
                 const entry = try seen.getOrPut(key1);
                 if (entry.found_existing) return TableError.ConstraintViolation;
-                entry.key_ptr.* = try tx.allocator.dupe(u8, key1);
             }
         }
     }
@@ -10824,6 +10846,7 @@ fn commitWriteTransactionWal(allocator: std.mem.Allocator, tx: *WriteTransaction
 
     var frame = std.array_list.Managed(u8).init(allocator);
     defer frame.deinit();
+    try frame.ensureTotalCapacityPrecise(tx.wal_ops.items.len + 128);
     try walFrameTxBegin(&frame, txid, base_epoch);
     try frame.appendSlice(tx.wal_ops.items);
     try walFrameTxCommit(&frame, txid, new_epoch);
@@ -31105,4 +31128,95 @@ test "probe p1-unsafe: enabling no-sync warns once and override still wins" {
 
     setUnsafeNoSyncOverride(false);
     try std.testing.expect(!skipDurabilitySync());
+}
+
+test "probe batch: insert_rows batch commits, unique violation rolls back whole batch" {
+    var original_cwd = try sio.cwd().openDir(".", .{});
+    defer original_cwd.close();
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+    try (sio.Dir{ .inner = tmp_dir.dir }).setAsCwd();
+    defer original_cwd.setAsCwd() catch {};
+
+    const table_name = "probe_batch";
+    try walTestInitTable(std.testing.allocator, table_name);
+
+    // One batch call, 32 rows, unique u64 index on col0.
+    {
+        var rows: [32 * 16]u8 = undefined;
+        for (0..32) |i| {
+            const row = walTestRow(@intCast(i + 1), @intCast((i + 1) * 10));
+            @memcpy(rows[i * 16 .. i * 16 + 16], &row);
+        }
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        const info = try writeTransactionInsertRawRows(tx, &rows, 32);
+        try std.testing.expectEqual(@as(u64, 32), info.row_count);
+        _ = try commitWriteTransaction(std.testing.allocator, tx);
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+    {
+        const snapshot = try openReadSnapshot(std.testing.allocator, ".", table_name);
+        defer snapshot.destroy();
+        try std.testing.expectEqual(@as(u64, 32), snapshot.row_count);
+        const found = try snapshotFindU64(snapshot, 0, 32);
+        try std.testing.expect(found.found);
+        try std.testing.expectEqual(@as(u64, 320), try snapshotGetU64(snapshot, 1, found.row_index));
+    }
+
+    // Batch containing a duplicate of an existing key: the whole
+    // batch must be rejected at commit, no partial rows acked.
+    {
+        var rows: [4 * 16]u8 = undefined;
+        const ids = [_]u64{ 33, 34, 1, 35 };
+        for (ids, 0..) |id, i| {
+            const row = walTestRow(id, id * 10);
+            @memcpy(rows[i * 16 .. i * 16 + 16], &row);
+        }
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        _ = try writeTransactionInsertRawRows(tx, &rows, 4);
+        try std.testing.expectError(TableError.ConstraintViolation, commitWriteTransaction(std.testing.allocator, tx));
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+    // Batch with an internal duplicate: also rejected whole.
+    {
+        var rows: [3 * 16]u8 = undefined;
+        const ids = [_]u64{ 40, 41, 40 };
+        for (ids, 0..) |id, i| {
+            const row = walTestRow(id, id * 10);
+            @memcpy(rows[i * 16 .. i * 16 + 16], &row);
+        }
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        _ = try writeTransactionInsertRawRows(tx, &rows, 3);
+        try std.testing.expectError(TableError.ConstraintViolation, commitWriteTransaction(std.testing.allocator, tx));
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+    {
+        const snapshot = try openReadSnapshot(std.testing.allocator, ".", table_name);
+        defer snapshot.destroy();
+        try std.testing.expectEqual(@as(u64, 32), snapshot.row_count);
+        const found = try snapshotFindU64(snapshot, 0, 33);
+        try std.testing.expect(!found.found);
+    }
+
+    // Multi-chunk batch in one tx still commits as one unit.
+    {
+        var rows: [16 * 16]u8 = undefined;
+        for (0..16) |i| {
+            const row = walTestRow(@intCast(100 + i), @intCast((100 + i) * 10));
+            @memcpy(rows[i * 16 .. i * 16 + 16], &row);
+        }
+        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
+        _ = try writeTransactionInsertRawRows(tx, rows[0 .. 8 * 16], 8);
+        _ = try writeTransactionInsertRawRows(tx, rows[8 * 16 ..], 8);
+        _ = try commitWriteTransaction(std.testing.allocator, tx);
+        destroyWriteTransaction(std.testing.allocator, tx);
+    }
+    {
+        const snapshot = try openReadSnapshot(std.testing.allocator, ".", table_name);
+        defer snapshot.destroy();
+        try std.testing.expectEqual(@as(u64, 48), snapshot.row_count);
+        const found = try snapshotFindU64(snapshot, 0, 115);
+        try std.testing.expect(found.found);
+        try std.testing.expectEqual(@as(u64, 1150), try snapshotGetU64(snapshot, 1, found.row_index));
+    }
 }
