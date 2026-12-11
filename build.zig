@@ -118,6 +118,13 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const reconcile = b.step("check-order-reconciliation", "Reconcile synthetic orders by business identity after an unavailable caller receipt.");
+    const reader = b.addSystemCommand(&.{ "python3", "verification/check_order_reconciliation.py" });
+    reader.addFileInput(b.path("verification/check_order_reconciliation.py"));
+    reader.addFileArg(lib.getEmittedBin());
+    reader.addArg(pathFromRoot(b, ".zig-cache/db-order-reconciliation"));
+    reconcile.dependOn(&reader.step);
+
     const wal_receipts = b.step("check-acknowledged-wal", "Verify two real WAL-producing ordinary order batches and a fresh reader.");
     const large_wave = b.addSystemCommand(&.{ "python3", "tests/check_published_writer_state.py" });
     large_wave.addFileInput(b.path("tests/check_published_writer_state.py"));
