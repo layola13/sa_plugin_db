@@ -288,3 +288,36 @@ zig build -j2 -Doptimize=ReleaseSafe install check-create-keeps-orders check-pin
 ```sh
 zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'initial managed table image exactly matches'
 ```
+
+### P0-A：真正安装态的受管首次建表
+
+`sa db init schema` 仍是生成 SA 接口；新增的 `sa db create Orders_2026.sadb-schema` 才是在固定项目
+目录内首次创建持久原生表。输入 schema 已存在，建表不改它，不覆盖已有文件。往已存在的表写订单不是
+此授权的一部分。`create` 不能替换旧目录、恢复半成品或迁移 SQLite。
+
+示例中 `$PROJECT` 是 SCI 的权限标签，使用单引号保留。命令没有要求删除权限：
+
+```sh
+sa db create Orders_2026.sadb-schema \
+  '--allow-read=$PROJECT/Orders_2026.sadb-schema' '--allow-read=$PROJECT/Orders_2026.meta' '--allow-read=$PROJECT/Orders_2026.wal' \
+  '--allow-write=$PROJECT/Orders_2026.write.lock' '--allow-write=$PROJECT/Orders_2026.sai' \
+  '--allow-write=$PROJECT/Orders_2026.meta.0' '--allow-write=$PROJECT/Orders_2026.manifest'
+```
+
+前两种历史控制文件 `.meta` / `.wal` 的缺失需要读授权来确认。宿主自己的策略和插件 manifest 均需通过；
+源码名只接受规范标识符，不把 argv 内授权文字当成实际权限。接口、初始元数据和最终 manifest 使用原生
+引擎的格式。宿主只创建新的 0600 对象，先锁、准备并同步前置文件，最后发布 manifest、同步原目录并确认
+其命名对象。普通初建回执 `table / rows: 0 / epoch: 0 / publication: confirmed`；已有表、已存在接口或
+老宿主不退回不受管路径。若在首个对象可见后不能确认发布，会明确返回未确认：附属文件可能保留，不能
+猜测已回滚或自行删除重试。没有把多个文件说成一次原子重命名。
+
+Linux x86-64 实际宿主 SHA-256 `e3171fd42913691affcfb0a71345534a9b9c3fa61ca50e548079cae8ef2bb3bc`，
+实际安装的插件 `a7d04dc97b4dea057c1a468b0df631e6436e4362773c2005804b77667d9e9b3f`。
+无权限 + 分别缺一项共 8 次拒绝，文件集和每个内容摘要未改；原已支持受管读的旧宿主明确拒绝。
+两路真正并发的 CLI 首次创建恰好 1 成 1 拒，已生成的接口或已有表也不覆盖。另一个**可信原生进程**对这张
+表建唯一索引并写 256 个订单，新进程核过全部 ID/金额（epoch 2）。这是本表格式与原生存储兼容证明，不是
+声称后续原生 FFI 写入经过该宿主授权。原有受管行读取的 12 项回归也通过；未测试真实掉电、用户数据或非 Linux。
+
+```sh
+python3 verification/check_managed_create_cli.py "$SCOPED_SA" "$TEST_PLUGIN_HOME" "$TEST_PLUGIN_HOME/installed/db/current/libdb.so" "$OWNED_WORK_DISK" --previous-host "$PREVIOUS_SCOPED_SA"
+```

@@ -30,6 +30,12 @@ an implicit reset or migration. A published manifest or retained `.meta`,
 storage instead. Concurrent creators must observe the result. This check does
 not authorize a raw native caller's initial root or modify in-memory semantics.
 
+`sa db create NAME.sadb-schema` is the separate managed, create-only Linux
+operation for a new native table. It needs the optional SCI scoped-catalog
+broker and individual file grants. [`docs/sqlite-replacement-contract.zh-CN.md`](docs/sqlite-replacement-contract.zh-CN.md)
+lists the exact grants, supported workflow and non-replacement rules. `sa db
+init` still generates a programming interface; it does not provision a table.
+
 ## Build And Install
 
 ```bash

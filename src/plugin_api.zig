@@ -50,6 +50,7 @@ pub const BrokerOp = enum(u32) {
     // Optional v1 SCI host operation. Never substitute the old ambient fs_read.
     project_read_leaf = 7,
     project_publish_interface = 8,
+    project_create_table = 9,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -123,6 +124,31 @@ pub fn publishInterface(ctx: *const Context, name: []const u8, data: []const u8)
     if (resp.publication == 2) return error.InterfacePublicationUnconfirmed;
     if (status == @intFromEnum(BrokerStatus.ok) and resp.publication == 1) return;
     if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidPath;
+    if (status == @intFromEnum(BrokerStatus.failed)) return error.BrokerIoFailed;
+    return error.AccessDenied;
+}
+
+/// Optional host operation. Only a confirmed receipt represents creation;
+/// older hosts or partial object publication never fall back to the raw FFI.
+pub const TableCreateRequest = extern struct {
+    table_ptr: [*]const u8, table_len: usize, schema_sha: [32]u8,
+    iface_ptr: [*]const u8, iface_len: usize, meta_ptr: [*]const u8, meta_len: usize,
+    manifest_ptr: [*]const u8, manifest_len: usize,
+};
+pub fn publishInitialTable(ctx: *const Context, table_name: []const u8, schema_sha: [32]u8, iface: []const u8, meta: []const u8, manifest: []const u8) !void {
+    if (ctx.broker_abi_version < broker_abi_version or ctx.broker_ctx == null) return error.AccessDenied;
+    const call = ctx.broker_call orelse return error.AccessDenied;
+    const req = TableCreateRequest{ .table_ptr = table_name.ptr, .table_len = table_name.len, .schema_sha = schema_sha,
+        .iface_ptr = iface.ptr, .iface_len = iface.len, .meta_ptr = meta.ptr, .meta_len = meta.len,
+        .manifest_ptr = manifest.ptr, .manifest_len = manifest.len };
+    var out = BrokerProjectPublishResponse{ .publication = 0 };
+    const status = call(ctx.broker_ctx, @intFromEnum(BrokerOp.project_create_table), &req, &out);
+    if (out.publication == 2) return error.CatalogPublicationUnconfirmed;
+    if (out.publication == 3) return error.TableAlreadyExists;
+    if (status == @intFromEnum(BrokerStatus.ok) and out.publication == 1) return;
+    if (status == @intFromEnum(BrokerStatus.unsupported)) return error.ScopeUnsupported;
+    if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidFormat;
+    if (status == @intFromEnum(BrokerStatus.not_found)) return error.FileNotFound;
     if (status == @intFromEnum(BrokerStatus.failed)) return error.BrokerIoFailed;
     return error.AccessDenied;
 }

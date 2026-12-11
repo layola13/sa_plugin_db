@@ -6039,10 +6039,14 @@ pub const InitialTableImage = struct {
     pub fn deinit(self: *InitialTableImage) void { self.arena.deinit(); }
 };
 
+pub fn isInitialSchemaLeaf(leaf: []const u8) bool {
+    const ext = ".sadb-schema";
+    return std.mem.endsWith(u8, leaf, ext) and leaf.len - ext.len <= 128 and schema.isTableIdentifier(leaf[0 .. leaf.len - ext.len]);
+}
+
 pub fn prepareInitialTableImage(backing: std.mem.Allocator, leaf: []const u8, source: []const u8) TableError!InitialTableImage {
     const ext = ".sadb-schema";
-    if (!std.mem.endsWith(u8, leaf, ext) or !schema.isTableIdentifier(leaf[0 .. leaf.len - ext.len]) or
-        leaf.len - ext.len > 128 or source.len == 0 or source.len > 16 * 1024 * 1024) return error.InvalidPath;
+    if (!isInitialSchemaLeaf(leaf) or source.len == 0 or source.len > 16 * 1024 * 1024) return error.InvalidPath;
     var arena = std.heap.ArenaAllocator.init(backing);
     errdefer arena.deinit();
     const a = arena.allocator();

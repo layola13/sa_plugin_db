@@ -351,6 +351,7 @@ const skills = [_]plugin.SkillSection{
             "db compact <table>",
             "db lock <table>",
             "db unlock <table>",
+            "db create <schema.sadb-schema>",
         },
     },
 };
@@ -365,6 +366,8 @@ fn isDbCliError(err: anyerror) bool {
         error.AccessDenied,
         error.BrokerIoFailed,
         error.InterfacePublicationUnconfirmed,
+        error.CatalogPublicationUnconfirmed,
+        error.ScopeUnsupported,
         error.InvalidFormat,
         error.InvalidQueryHash,
         error.QueryRegistryCorrupted,
@@ -405,9 +408,11 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
     const sub = if (argv.len >= 3) argv[2] else "";
     return switch (err) {
         error.MissingSourcePath => if (sub.len == 0)
-            "usage: sa db <init|register|register-aot|exec|ingest|index-u64|inspect|status|snapshot|restore|recover|verify|compact|lock|unlock> ..."
+            "usage: sa db <init|create|register|register-aot|exec|ingest|index-u64|inspect|status|snapshot|restore|recover|verify|compact|lock|unlock> ..."
         else if (std.mem.eql(u8, sub, "init"))
             "usage: sa db init <schema.sadb-schema>"
+        else if (std.mem.eql(u8, sub, "create"))
+            "usage: sa db create <schema.sadb-schema>"
         else if (std.mem.eql(u8, sub, "register"))
             "usage: sa db register <query.sa>"
         else if (std.mem.eql(u8, sub, "register-aot"))
@@ -429,6 +434,8 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
         error.FileNotFound, error.NotDir => "check that the DB schema file exists",
         error.AccessDenied => "check host and plugin grants on single files in the project root; init needs schema read and interface write (or --stdout)",
         error.BrokerIoFailed => "check the host supports scoped interface I/O on this filesystem",
+        error.CatalogPublicationUnconfirmed => "keep existing files and reconcile the table catalog in this project; do not blindly retry",
+        error.ScopeUnsupported => "use a host with scoped table creation; no ambient storage fallback is used",
         error.InterfacePublicationUnconfirmed => "check the interface before retrying; publication may already be visible",
         error.InvalidFormat => "check the DB schema format",
         error.InvalidQueryHash => "use a 64-character hexadecimal DB query hash",
@@ -473,6 +480,8 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.AccessDenied => "DB path access denied",
         error.BrokerIoFailed => "scoped DB file operation failed",
         error.InterfacePublicationUnconfirmed => "DB interface publication not confirmed",
+        error.CatalogPublicationUnconfirmed => "DB catalog publication not confirmed",
+        error.ScopeUnsupported => "DB host does not support scoped table creation",
         error.InvalidFormat => "invalid DB schema format",
         error.InvalidQueryHash => "invalid DB query hash",
         error.QueryRegistryCorrupted => "DB query registry metadata is corrupted",
@@ -543,6 +552,23 @@ fn runDbInit(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []c
     try schema.writeIface(&generated.writer, parsed);
     try plugin.publishInterface(ctx, iface, generated.written());
     try stdout.print("{s}\n", .{iface});
+    return 0;
+}
+
+fn runDbCreate(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
+    if (argv.len < 4) return error.MissingSourcePath;
+    for (argv[4..]) |flag| {
+        if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read=") and
+            !std.mem.eql(u8, flag, "--allow-write") and !std.mem.startsWith(u8, flag, "--allow-write=")) return error.UnexpectedArgument;
+    }
+    const leaf = argv[3];
+    if (!table.isInitialSchemaLeaf(leaf)) return error.InvalidPath;
+    const source = try plugin.projectSchemaBytes(ctx, allocator, leaf);
+    defer allocator.free(source);
+    var fresh = try table.prepareInitialTableImage(allocator, leaf, source);
+    defer fresh.deinit();
+    try plugin.publishInitialTable(ctx, fresh.table_name, fresh.schema_sha, fresh.iface, fresh.meta, fresh.manifest);
+    try stdout.print("table: {s}\nrows: 0\nepoch: 0\npublication: confirmed\n", .{fresh.table_name});
     return 0;
 }
 
@@ -807,6 +833,7 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
     if (std.mem.eql(u8, sub, "init")) {
         return try runDbInit(ctx, allocator, argv, stdout);
     }
+    if (std.mem.eql(u8, sub, "create")) return try runDbCreate(ctx, allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "register")) return try runDbRegister(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "register-aot")) return try runDbRegisterAot(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "exec")) return try runDbExec(allocator, argv, stdout);
@@ -958,7 +985,8 @@ test "db plugin wrapper exports runtime descriptor" {
     try std.testing.expectEqualStrings("db", std.mem.span(exported.name));
     try std.testing.expectEqual(@as(usize, 1), exported.skills_len);
     const items = exported.skills_ptr[0].items;
-    try std.testing.expectEqual(@as(usize, 15), items.len);
+    try std.testing.expectEqual(@as(usize, 16), items.len);
+    try std.testing.expectEqualStrings("db create <schema.sadb-schema>", items[15]);
     try std.testing.expectEqualStrings("db init <schema.sadb-schema>", items[0]);
     try std.testing.expectEqualStrings("db register-aot <hash> --lib <lib.so> [--symbol <name>] [--replace]", items[2]);
     try std.testing.expectEqualStrings("db index-u64 <table> <column-index> [unique]", items[5]);
