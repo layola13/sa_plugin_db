@@ -249,14 +249,14 @@ fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const u8,p
     if(width!=m.row_bytes)return error.VerifyFailed;
     var sha:[32]u8=undefined;std.crypto.hash.sha2.Sha256.hash(bytes,&sha,.{});
     const wal=try plugin.projectCurrentWal(ctx,a,name,m.epoch,sha);defer a.free(wal);
-    const view=@import("table.zig").currentPlainRows(a,m.row_count,m.epoch,m.max_rows,m.row_bytes,wal) catch |err|
+    const view=@import("managed_wal_lineage.zig").capture(a,m.row_count,m.epoch,m.max_rows,m.row_bytes,wal) catch |err|
         return if(err==error.OutOfMemory)error.OutOfMemory else error.CurrentSnapshotUnavailable;
-    defer a.free(view.rows);
-    if(view.tip_rows>1024*1024)return error.SelectLimit;
+    defer view.deinit(a);
+    if(view.live.tip_rows>1024*1024)return error.SelectLimit;
     return selectView(ctx,a,m,plan,binding,view);
 }
 
-fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.Plan,binding:sql.Binding,current:?@import("table.zig").PlainView)!prepared.Snapshot {
+fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.Plan,binding:sql.Binding,current:?@import("managed_wal_lineage.zig").Captured)!prepared.Snapshot {
     if (m.columns.len == 0 or m.columns.len > 64 or m.row_count > 1024 * 1024 or m.segments.len > 4096) return error.SelectLimit;
     const pred = try resolveColumn(m, plan.predicate);
     var project: [sql.max_columns]usize = undefined;
@@ -267,18 +267,44 @@ fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.
         needed[project[n]] = true;
     }
     var out: prepared.Snapshot = .{ .allocator = a, .current = current != null,
-        .epoch = if (current) |v| v.tip_epoch else m.epoch };
+        .epoch = if (current) |v| v.live.tip_epoch else m.epoch };
     errdefer out.deinit();
     for (project[0..plan.len]) |index| try out.addColumn(m.columns[index].name);
     var cell_values: [sql.max_columns]i64 = undefined;
     var total_bytes: u64 = 0;
+    const history = if (current) |v| v.history else null;
+    var seen_segments = std.AutoHashMap(u64, void).init(a);
+    defer seen_segments.deinit();
+    var segment_end: u64 = 0;
+    var witnessed: usize = 0;
     for (m.segments) |seg| {
         if (seg.files.len != m.columns.len) return error.VerifyFailed;
+        const segment_first = segment_end;
+        segment_end = std.math.add(u64, segment_first, seg.rows) catch return error.VerifyFailed;
+        const lo = if (history) |h| @max(segment_first, h.first) else 0;
+        const hi = if (history) |h| @min(segment_end, h.view.tip_rows) else 0;
+        if (history != null and (try seen_segments.getOrPut(seg.id)).found_existing) return error.VerifyFailed;
         var data: [64]?[]u8 = @splat(null);
         defer for (&data) |*buf| { if (buf.*) |bytes| a.free(bytes); };
+        var col_offset: usize = 0;
         for (needed[0..m.columns.len],0..) |need,i| {
-            if (need) data[i] = try selectColumn(ctx,a,m,seg,i,&total_bytes);
+            // A grant to one projected column is NOT a grant to corroborate
+            // the whole historical row. Each required source is requested
+            // through the existing object gate; fail before returning ANY rows.
+            if (need or lo < hi) data[i] = try selectColumn(ctx,a,m,seg,i,&total_bytes);
+            const stride = m.columns[i].stride;
+            if (lo < hi) {
+                const h = history.?;
+                for (@intCast(lo)..@intCast(hi)) |absolute| {
+                    const source = (@as(usize, absolute) - @as(usize, @intCast(segment_first))) * stride;
+                    const original = h.view.rows[absolute - @as(usize, @intCast(h.first))];
+                    if (!std.mem.eql(u8, original[col_offset..][0..stride], data[i].?[source..][0..stride]))
+                        return error.CurrentSnapshotUnavailable;
+                }
+            }
+            if (lo < hi) col_offset += stride;
         }
+        if (lo < hi) witnessed += @intCast(hi - lo);
         // SQL "=" never matches NULL; still authorize/verify every required
         // input object for the declared plan, regardless of its parameter.
         const value = switch (binding) { .integer => |v| v, .sql_null => continue };
@@ -293,11 +319,12 @@ fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.
             try out.appendRow(cell_values[0..plan.len]);
         }
     }
+    if (history) |h| if (witnessed != h.view.rows.len) return error.CurrentSnapshotUnavailable;
     if(current)|v|{
         var offsets:[8]usize=undefined;
         var start:usize=0;
         for(m.columns,0..)|c,i|{offsets[i]=start;start+=c.stride;}
-        if(binding==.integer) for(v.rows)|row|{
+        if(binding==.integer) for(v.live.rows)|row|{
             const c=m.columns[pred];
             if(try sql.cell(row[offsets[pred]..],0,c.stride,c.ty[0]=='i')!=binding.integer)continue;
             for(project[0..plan.len],0..)|index,n|{

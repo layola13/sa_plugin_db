@@ -587,3 +587,13 @@ zig test src/bound_tx_row.zig -OReleaseSafe --test-filter 'normal bound SQL pack
 python3 verification/check_bound_native_transaction.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$REAL_NODE_SO" "$PRIVATE_WORK"
 ```
 [普通回滚、确认、两种约束时点与实际产物](../verification/evidence/bound-native-transaction.json)。
+
+### 原生检查点保留旧 WAL：新鲜订单读的边界（Linux，自有测试目录）
+
+托管端先确认 3 笔普通订单（磁盘 manifest 为 epoch 1、物理 0 行），再通过已经发布的原生绑定写事务确认 2 笔：回执为 **5 行、epoch 4**，物理列已有 5 行，但早先的 230 字节 WAL 仍在。旧版 `--current` 对这类历史前缀明确拒绝，尽管 `--checkpointed` 能读出已发布行。二者绝不能互相替代，更不能据“未查到”自动重提订单。
+
+只读修复不删除或修理日志，不推动检查点，也不授予新权限。完整日志必须由原有 CRC、事务边界、epoch、行序号和宽度校验器分别验证：连续的旧追加记录在前，新记录必须从已锁定的当前 manifest 开始。每一条旧记录，还要在它对应的**物理行序号**上，对每一列的全部字节逐一印证。列文件必须逐个通过既有项目对象授权、规范名称、长度和 SHA-256 校验。任何列不给读、交易不连续、不能证明该历史行仍是同一内容等，整次新鲜读就明确不可用，不返回部分结果或当作“没有订单”。只有证据齐全时，才按物理快照加上真正的后续 WAL，每笔只计一次。
+
+实际发布接口的普通路径：再正常 upsert 第 6 笔后，物理仍 5 行/epoch 4、WAL 230→326 字节，新鲜读报告 **6 行/epoch 5**，包括新订单与有符号金额；只读核对不改文件。另在自有副本中正常更正旧订单金额，或在窄查询中不给金额列读取权，结果均保持“不可用”。不是所有合法改写/恢复形状都已支持；未改变托管写入对纯追加前缀的约束，不证明断电恢复、跨表事务、真实用户迁移或 Node 已去掉 SQLite。
+
+复跑：`python3 verification/check_current_native_overlay.py "$HOST" "$PLUGIN_HOME" "$WORK_DISK"`。对照旧安装才加 `--expect-old-unavailable`；两次都用临时新建的自有业务库，不接受现有用户数据库。[正常应用对照及 DSO 哈希](../verification/evidence/current-native-overlay.json)。

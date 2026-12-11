@@ -1,0 +1,132 @@
+{
+  "baseline_public_commit": "1d49bd3b88b6dc4316d3d93f46b5c798e6d40ade",
+  "baseline_tree": "283e9652bd609a6a944627606d97652c7a8c6a16",
+  "current": {
+    "changed_historical_amount": "explicitly unavailable, files untouched",
+    "checkpointed_and_current_distinguished": true,
+    "follow_on_native_receipt": [
+      6,
+      5
+    ],
+    "hardware_power_loss_test": false,
+    "historical_nonprojected_column_ungranted": "unavailable without rows",
+    "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "installed_db_sha256": "4574abd882633e6f96956868487f03a5f54636eb88f3d7efe78f498e866aa828",
+    "mixed_physical_rows_epoch_wal_bytes": [
+      5,
+      4,
+      326
+    ],
+    "native_receipt": [
+      5,
+      4
+    ],
+    "native_sqlite_mapped": false,
+    "old_current_unavailable_despite_confirmed_order": false,
+    "physical_after_native": [
+      5,
+      4,
+      230
+    ],
+    "physical_before_native": [
+      0,
+      1,
+      230
+    ],
+    "project_files_unchanged_by_reads": true,
+    "verified_current_rows": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62571,
+        -910
+      ],
+      [
+        62572,
+        345
+      ]
+    ],
+    "verified_mixed_rows": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62571,
+        -910
+      ],
+      [
+        62572,
+        345
+      ],
+      [
+        62574,
+        120
+      ]
+    ]
+  },
+  "existing_atomic_batches": {
+    "epoch": 4,
+    "rows": 68
+  },
+  "existing_checkpointed_select_cases": 14,
+  "existing_signed_typed_transaction_and_retained_read_workflows": "passed; separately run against real shipped Node SQLite reference",
+  "host_public_commit": "36567a343a397cdaf8081474a26f12534d68198d",
+  "previous": {
+    "changed_historical_amount": "explicitly unavailable, files untouched",
+    "checkpointed_and_current_distinguished": true,
+    "follow_on_native_receipt": [
+      6,
+      5
+    ],
+    "hardware_power_loss_test": false,
+    "historical_nonprojected_column_ungranted": "unavailable without rows",
+    "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "installed_db_sha256": "ef74085eee389a84511742e66e6b5edd75ca50973035505e4606fa6cab88c923",
+    "mixed_physical_rows_epoch_wal_bytes": [
+      5,
+      4,
+      326
+    ],
+    "native_receipt": [
+      5,
+      4
+    ],
+    "native_sqlite_mapped": false,
+    "old_current_unavailable_despite_confirmed_order": true,
+    "physical_after_native": [
+      5,
+      4,
+      230
+    ],
+    "physical_before_native": [
+      0,
+      1,
+      230
+    ],
+    "project_files_unchanged_by_reads": true,
+    "verified_current_rows": [],
+    "verified_mixed_rows": []
+  },
+  "release_safe_build_and_checks": "14/14; 318 definitions, facade and installed symbols",
+  "scope": "ordinary independent Linux owned-fixture runs; not current benchmarks, hardware faults, migration or security reproduction",
+  "scope_limit": "Historical whole rows must match authorized immutable checkpoint bytes; managed write admission still requires a pure current prefix. Not all legitimate histories are available."
+}
