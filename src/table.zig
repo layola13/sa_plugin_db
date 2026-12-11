@@ -22790,6 +22790,8 @@ pub fn lockTable(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
+
     var owned = try loadWritableMeta(allocator, root_dir, table_name);
     defer owned.deinit(allocator);
     owned.locked = true;
@@ -22806,6 +22808,8 @@ pub fn unlockTable(
 ) TableError!TableInfo {
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     var owned = try loadWritableMeta(allocator, root_dir, table_name);
     defer owned.deinit(allocator);
@@ -22829,6 +22833,8 @@ pub fn compactTable(
 ) TableError!TableInfo {
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
+
+    try foldWalBeforeDirectWriteLocked(allocator, root_dir, table_name);
 
     var owned = try loadWritableMeta(allocator, root_dir, table_name);
     defer owned.deinit(allocator);
@@ -31219,4 +31225,63 @@ test "probe batch: insert_rows batch commits, unique violation rolls back whole 
         try std.testing.expect(found.found);
         try std.testing.expectEqual(@as(u64, 1150), try snapshotGetU64(snapshot, 1, found.row_index));
     }
+}
+
+test "probe abi9011: compact/lock/unlock after wal commit do not lose the wal commit" {
+    var original_cwd = try sio.cwd().openDir(".", .{});
+    defer original_cwd.close();
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+    try (sio.Dir{ .inner = tmp_dir.dir }).setAsCwd();
+    defer original_cwd.setAsCwd() catch {};
+
+    const table_name = "probe_abi9011";
+    try walTestInitTable(std.testing.allocator, table_name);
+
+    // Two WAL-committed rows, then snapshot folds them into a segment
+    // (mirrors db_lifecycle_smoke: insert, insert, snapshot).
+    {
+        const row1 = walTestRow(1, 10);
+        const row2 = walTestRow(2, 20);
+        _ = try insertRawRow(std.testing.allocator, ".", table_name, &row1);
+        _ = try insertRawRow(std.testing.allocator, ".", table_name, &row2);
+    }
+    const snapped = try snapshotTable(std.testing.allocator, ".", table_name);
+    try std.testing.expectEqual(@as(u64, 2), snapped.row_count);
+
+    // Acked WAL commit on top of the snapshot segment: tip epoch lives
+    // only in the WAL until a checkpoint folds it.
+    {
+        const row3 = walTestRow(3, 30);
+        const info = try insertRawRow(std.testing.allocator, ".", table_name, &row3);
+        try std.testing.expectEqual(@as(u64, 3), info.row_count);
+    }
+    try std.testing.expect(walIsDirty(std.testing.allocator, ".", table_name));
+
+    // Compact must fold the WAL first; without the fold it merges only
+    // the snapshot segment and publishes an epoch that overtakes the
+    // acked commit, silently dropping row 3 (abi-smoke PANIC 9011).
+    const compacted = try compactTable(std.testing.allocator, ".", table_name);
+    try std.testing.expectEqual(@as(u64, 3), compacted.row_count);
+    try std.testing.expectEqual(@as(usize, 1), compacted.segment_count);
+
+    // Same lost-commit class via lock: WAL row, then lock/unlock.
+    {
+        const row4 = walTestRow(4, 40);
+        _ = try insertRawRow(std.testing.allocator, ".", table_name, &row4);
+    }
+    try std.testing.expect(walIsDirty(std.testing.allocator, ".", table_name));
+    const locked = try lockTable(std.testing.allocator, ".", table_name);
+    try std.testing.expect(locked.locked);
+    try std.testing.expectEqual(@as(u64, 4), locked.row_count);
+    const unlocked = try unlockTable(std.testing.allocator, ".", table_name);
+    try std.testing.expect(!unlocked.locked);
+    try std.testing.expectEqual(@as(u64, 4), unlocked.row_count);
+
+    const snapshot = try openReadSnapshot(std.testing.allocator, ".", table_name);
+    defer snapshot.destroy();
+    try std.testing.expectEqual(@as(u64, 4), snapshot.row_count);
+    const found = try snapshotFindU64(snapshot, 0, 3);
+    try std.testing.expect(found.found);
+    try std.testing.expectEqual(@as(u64, 30), try snapshotGetU64(snapshot, 1, found.row_index));
 }
