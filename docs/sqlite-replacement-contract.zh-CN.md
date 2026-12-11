@@ -628,3 +628,16 @@ python3 verification/check_immediate_native_order_key.py "$HOST" "$PLUGIN_HOME" 
 三个独立自有数据库中，操作都从物理 5 行/epoch 4、旧 WAL 230 字节开始：受管单笔回执 6/5，原子双笔 8/6，两进程提交同一 ID 时仅一笔确认到 9/7，另一笔明确未发布。最后物理仍是 5/4，WAL 为 556 字节；使用同一受管 CLI 的当前读，完整 9 个 ID/有符号金额与独立的实际 Node/SQLite 3.46.1 结果逐行相等。缺少非键金额列读权、通过应用正常更正过旧金额、以及只替换宿主/插件之一，均明确拒绝且不改库文件。原有 68 行批次用新宿主配新旧插件分别复跑通过。没有声称所有合法历史都可写，也没有新引擎全替代、跨表事务或断电保证。
 
 复跑：`python3 verification/check_managed_successor_order.py "$NEW_HOST" "$NEW_HOME" "$OLD_HOST" "$OLD_HOME" "$NODE_SO" "$OWNED_WORK"`。使用脚本单独建的普通业务库；不要传生产数据。[实际确认/拒绝、进程争用、逐行结果与产物哈希](../verification/evidence/managed-successor-order.json)。
+
+### 原生 Linux BEGIN：小事务 WAL 分类与回放只消费同一对象
+
+普通持久化磁盘写者已经持有原目录和表写锁。小于 4 MiB、未达到原有 100 笔/时间检查点条件的 WAL，现在由该目录打开同一个规范 `Table.wal` 对象，确认是常规文件和同一身份；读取实际大小和有界字节，复核身份与大小。普通行的分类与回放消费**同一次捕获的解析结果**，不再为了重新回放按工作目录字符串再次打开 WAL。文件确实不存在才代表没有 WAL；绑定/读取失败不当作空库。另将 BEGIN 从临时名字、锁与元数据移交到事务后的清理集中为一个所有者。这条错误路径是源码审阅，不报告实测崩溃或破坏性用例。
+
+两套同名但内容不同的自有订单目录、空表首次打开并回滚、以及 105 次正常 upsert 穿越既有检查点均实际通过；最后确认 108 行/epoch 108、物理检查点 103/103，另 5 笔在 WAL。实际 SA 客户程序、9 个完整接力订单及 68 行原子批次继续通过。直接调用对象读取器的具名 ReleaseSafe 单测以两份合法的 96 字节帧核对两目录、重复定位读取和边界。此环境不允许内核跟踪，**没有实测 syscall 次数**。这不表示读元数据、阈值以上的 checkpoint、通用恢复/非 Linux 或任意原生调用均已对象化。未测试断电、未切 SQLite 默认。
+
+```sh
+zig test -OReleaseSafe --dep pinned -Mroot=verification/held_wal_object_test.zig -Mpinned=src/pinned_wal.zig --test-filter 'owned native BEGIN WAL reader'
+python3 verification/check_owned_begin_wal.py "$HOST" "$CURRENT_HOME" "$PREVIOUS_HOME" "$OWNED_WORK"
+```
+
+[跨进程正常订单结果、具名模块验证、安装哈希和边界](../verification/evidence/owned-native-begin-wal.json)。

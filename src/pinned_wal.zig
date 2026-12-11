@@ -334,3 +334,81 @@ pub fn countKeyColumn(a: std.mem.Allocator, dir: i32, table_name: []const u8, co
     };
     return hits;
 }
+
+/// Private reader for WAL classification and small-transaction overlay. The
+/// caller holds the table's actual disk writer lock throughout. Nothing here
+/// creates, truncates, acknowledges, or recovers a file.
+pub const HeldOverlayWal = struct {
+    fd: i32,
+    id: Identity,
+    size: u64,
+
+    pub fn close(self: HeldOverlayWal) void {
+        _ = linux.close(self.fd);
+    }
+
+    pub fn isCurrent(self: HeldOverlayWal, dir: i32, table_name: []const u8) bool {
+        var buf: [192]u8 = undefined;
+        const leaf = std.fmt.bufPrintSentinel(&buf, "{s}.wal", .{table_name}, 0) catch return false;
+        return stillNamed(dir, leaf.ptr, self.id) and (heldSize(self.fd) catch return false) == self.size;
+    }
+
+    pub fn smallBytes(self: HeldOverlayWal, a: std.mem.Allocator, dir: i32, table_name: []const u8, limit: u64) ![]u8 {
+        if (self.size >= limit or limit > 4 * 1024 * 1024) return error.StorageUnavailable;
+        const bytes = try a.alloc(u8, @intCast(self.size));
+        errdefer a.free(bytes);
+        var pos: usize = 0;
+        while (pos < bytes.len) {
+            const rc = linux.pread(self.fd, bytes[pos..].ptr, bytes.len - pos, @intCast(pos));
+            switch (linux.errno(rc)) {
+                .SUCCESS => {},
+                .INTR => continue,
+                else => return error.StorageUnavailable,
+            }
+            if (rc == 0 or rc > bytes.len - pos) return error.StorageUnavailable;
+            pos += rc;
+        }
+        if (!self.isCurrent(dir, table_name)) return error.StorageUnavailable;
+        return bytes;
+    }
+};
+
+fn heldSize(fd: i32) error{StorageUnavailable}!u64 {
+    var st: linux.Statx = undefined;
+    while (true) {
+        const rc = linux.statx(fd, "", linux.AT.EMPTY_PATH, .{ .SIZE = true }, &st);
+        switch (linux.errno(rc)) {
+            .SUCCESS => break,
+            .INTR => continue,
+            else => return error.StorageUnavailable,
+        }
+    }
+    if (!st.mask.SIZE) return error.StorageUnavailable;
+    return st.size;
+}
+
+pub fn openOverlayWal(dir: i32, table_name: []const u8) error{StorageUnavailable}!?HeldOverlayWal {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
+    var buffer: [192]u8 = undefined;
+    const leaf = std.fmt.bufPrintSentinel(&buffer, "{s}.wal", .{table_name}, 0) catch return error.StorageUnavailable;
+    const obj = under(dir, leaf.ptr, .{ .PATH = true, .CLOEXEC = true }, 0) catch |err| switch (err) {
+        error.Absent => return null,
+        else => return error.StorageUnavailable,
+    };
+    defer _ = linux.close(obj);
+    const id = regular(obj) catch return error.StorageUnavailable;
+    var holder: [48]u8 = undefined;
+    const handle = std.fmt.bufPrintSentinel(&holder, "/proc/self/fd/{d}", .{obj}, 0) catch return error.StorageUnavailable;
+    const fd: i32 = while (true) {
+        const rc = linux.openat(linux.AT.FDCWD, handle.ptr, .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NONBLOCK = true, .NOCTTY = true }, 0);
+        switch (linux.errno(rc)) {
+            .SUCCESS => break @intCast(rc),
+            .INTR => continue,
+            else => return error.StorageUnavailable,
+        }
+    };
+    errdefer _ = linux.close(fd);
+    if (!std.meta.eql(id, regular(fd) catch return error.StorageUnavailable) or !stillNamed(dir, leaf.ptr, id)) return error.StorageUnavailable;
+    return .{ .fd = fd, .id = id, .size = try heldSize(fd) };
+}

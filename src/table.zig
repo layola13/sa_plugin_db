@@ -7625,14 +7625,14 @@ pub fn beginWriteTransaction(
     root_dir: []const u8,
     table_name: []const u8,
 ) TableError!*WriteTransaction {
+    var tx_owns_resources = false;
     const root_copy = try allocator.dupe(u8, root_dir);
-    errdefer allocator.free(root_copy);
+    errdefer if (!tx_owns_resources) allocator.free(root_copy);
     const table_copy = try allocator.dupe(u8, table_name);
-    errdefer allocator.free(table_copy);
+    errdefer if (!tx_owns_resources) allocator.free(table_copy);
 
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
-    var write_lock_transferred = false;
-    errdefer if (!write_lock_transferred) write_lock.release();
+    errdefer if (!tx_owns_resources) write_lock.release();
 
     // WAL Phase 2: a dirty WAL means un-checkpointed commits exist (possibly
     // from a crashed process). If the checkpoint threshold is reached, fold
@@ -7641,12 +7641,48 @@ pub fn beginWriteTransaction(
     // (memtable overlay), so the tx observes un-checkpointed rows without
     // paying a synchronous full checkpoint on every begin.
     // (We already hold the write lock, so call the locked variant directly.)
-    var wal_overlay_replay = false;
+    var wal_overlay_replay = false; // unchanged pathname backend on other platforms
+    var captured_data: ?[]u8 = null;
+    defer if (captured_data) |b| allocator.free(b);
+    var captured_records: ?[]WalParsedRecord = null;
+    defer if (captured_records) |r| allocator.free(r);
     if (!isMemoryRoot(root_dir) and !skipDurabilitySync()) {
-        if (walIsDirty(allocator, root_dir, table_name)) {
-            // Epoch units (docs §10) also force the disk
-            // checkpoint: the row overlay cannot absorb a
-            // wholesale segment replacement.
+        if (comptime builtin.os.tag == .linux) {
+            // Classification, size, and row overlay all refer to the one same
+            // object. A missing WAL alone is clean; I/O errors are not absence.
+            const dir = write_lock.receipt_dir orelse return error.StorageUnavailable;
+            if (try @import("pinned_wal.zig").openOverlayWal(dir.fd(), table_name)) |held| {
+                defer held.close();
+                if (held.size != 0) {
+                    var checkpoint = walShouldCheckpointSize(root_dir, table_name, held.size);
+                    if (!checkpoint) {
+                        const bytes = try held.smallBytes(allocator, dir.fd(), table_name, wal_size_threshold);
+                        captured_data = bytes;
+                        const records = try walParseValidPrefix(allocator, bytes);
+                        captured_records = records.records;
+                        for (records.records) |r| if (walIsEpochRecordTag(r.tag)) {
+                            checkpoint = true;
+                            break;
+                        };
+                    }
+                    if (checkpoint) {
+                        // The broader native maintenance/recovery path is
+                        // separate; this slice is an overlay, not checkpoint
+                        // authorization. Do not replay small rows a second time.
+                        if (!held.isCurrent(dir.fd(), table_name)) return error.StorageUnavailable;
+                        if (captured_records) |r| {
+                            allocator.free(r);
+                            captured_records = null;
+                        }
+                        if (captured_data) |b| {
+                            allocator.free(b);
+                            captured_data = null;
+                        }
+                        try checkpointWalLocked(allocator, root_dir, table_name);
+                    }
+                }
+            }
+        } else if (walIsDirty(allocator, root_dir, table_name)) {
             if (walShouldCheckpoint(allocator, root_dir, table_name) or walContainsEpochRecords(allocator, root_dir, table_name)) {
                 try checkpointWalLocked(allocator, root_dir, table_name);
             } else {
@@ -7656,12 +7692,10 @@ pub fn beginWriteTransaction(
     }
 
     var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    var meta_transferred = false;
-    errdefer if (!meta_transferred) meta.deinit(allocator);
+    errdefer if (!tx_owns_resources) meta.deinit(allocator);
     if (meta.locked) return TableError.Locked;
 
     const tx = try allocator.create(WriteTransaction);
-    errdefer allocator.destroy(tx);
     tx.* = .{
         .allocator = allocator,
         .root_dir = root_copy,
@@ -7675,18 +7709,18 @@ pub fn beginWriteTransaction(
         .wal_ops = std.array_list.Managed(u8).init(allocator),
         .wal_capture = true,
     };
-    write_lock_transferred = true;
-    meta_transferred = true;
-    if (wal_overlay_replay) {
-        // Memtable overlay: replay the committed WAL prefix into this tx.
-        // wal_capture is held false during replay so replayed ops are not
-        // re-staged for commit; tx.meta.epoch advances to the WAL tip so the
-        // eventual commit chains its base_epoch correctly.
-        walOverlayReplayIntoTx(allocator, tx) catch |err| {
-            tx.deinit(allocator);
-            allocator.destroy(tx);
-            return err;
-        };
+    // From this point there is exactly one owner of both names, the
+    // writer lock, metadata and partial replay state. No thread entry has
+    // been pushed yet, so an ordinary begin error must not pop one.
+    tx_owns_resources = true;
+    errdefer {
+        tx.deinit(allocator);
+        allocator.destroy(tx);
+    }
+    if (captured_records) |records| {
+        try walOverlayApplyRecords(allocator, tx, records);
+    } else if (wal_overlay_replay) {
+        try walOverlayReplayIntoTx(allocator, tx);
     }
     walThreadPush(root_dir, table_name);
     return tx;
@@ -7707,8 +7741,12 @@ fn walOverlayReplayIntoTx(allocator: std.mem.Allocator, tx: *WriteTransaction) T
     if (data.len == 0) return;
     const parsed = try walParseValidPrefix(allocator, data);
     defer allocator.free(parsed.records);
+    return walOverlayApplyRecords(allocator, tx, parsed.records);
+}
+
+fn walOverlayApplyRecords(allocator: std.mem.Allocator, tx: *WriteTransaction, records: []const WalParsedRecord) TableError!void {
     const disk_epoch = tx.meta.epoch;
-    var applicable = try walCollectApplicableTxs(allocator, parsed.records, disk_epoch);
+    var applicable = try walCollectApplicableTxs(allocator, records, disk_epoch);
     defer {
         for (applicable.items) |*t| t.ops.deinit();
         applicable.deinit();
@@ -8398,7 +8436,11 @@ fn walCheckpointStateOnCheckpoint(_: std.mem.Allocator, root_dir: []const u8, ta
 }
 
 /// True if the WAL has reached a sync-checkpoint threshold.
+const wal_size_threshold: u64 = 4 * 1024 * 1024;
 fn walShouldCheckpoint(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) bool {
+    return walShouldCheckpointSize(root_dir, table_name, walFileSize(allocator, root_dir, table_name));
+}
+fn walShouldCheckpointSize(root_dir: []const u8, table_name: []const u8, wal_size: u64) bool {
     const snapshot = walCheckpointState(.observe, root_dir, table_name) catch return true;
     const committed = snapshot.committed_txs;
     const last_ns = snapshot.last_checkpoint_ns;
@@ -8407,8 +8449,7 @@ fn walShouldCheckpoint(allocator: std.mem.Allocator, root_dir: []const u8, table
     // overlay replay O(N^2). Batch paths (hundreds of rows per tx) are
     // unaffected — they commit few txs per table.
     if (committed >= 100) return true;
-    const wal_size = walFileSize(allocator, root_dir, table_name);
-    if (wal_size >= 4 * 1024 * 1024) return true;
+    if (wal_size >= wal_size_threshold) return true;
     if (sio.nanoTimestamp() - last_ns >= 30 * std.time.ns_per_s) return true;
     return false;
 }

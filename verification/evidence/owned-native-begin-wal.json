@@ -1,0 +1,90 @@
+{
+  "baseline_db_commit": "12b720b013f267ebcce9a1604add0a3ec4425437",
+  "distinct_roots_same_table_name": 2,
+  "existing_atomic_batch": 68,
+  "failure_exit_double_release": "single-owner cleanup by source inspection only; not fault-injected",
+  "fresh_empty_table": {
+    "begin": 0,
+    "missing_wal_not_created": true,
+    "rollback": 0
+  },
+  "hardware_power_loss_test": false,
+  "host_commit": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "host_sha256": "4897a300f5ea5d09c93e6109a78fddd623767615eda124fada4fe036fb5c8f6e",
+  "installed_sha256": "938387b599234b9186512eb5bc3771576a0946388024448156b2196dba92e804",
+  "kernel_observation": "not available: tracing was denied on this host. No measured syscall counts claimed.",
+  "kernel_syscall_counts": null,
+  "managed_successor_orders": 9,
+  "native_metadata_object_authority_claim": false,
+  "normal_threshold_control": {
+    "last_ack": [
+      108,
+      108
+    ],
+    "normal_successive_upserts": 105,
+    "physical_after": [
+      103,
+      103,
+      480
+    ]
+  },
+  "owned_fd_reader_named_unit": "1/1 passed with valid 96-byte order frames from each root, repeated positional reads, missing file and small-size bound",
+  "previous_and_candidate_application_contract": {
+    "0-candidate": {
+      "begin": 0,
+      "prior_wal_key_rejected": true,
+      "rollback": 0,
+      "tentative_row_count": 4
+    },
+    "0-previous": {
+      "begin": 0,
+      "prior_wal_key_rejected": true,
+      "rollback": 0,
+      "tentative_row_count": 4
+    },
+    "1-candidate": {
+      "begin": 0,
+      "prior_wal_key_rejected": true,
+      "rollback": 0,
+      "tentative_row_count": 4
+    },
+    "1-previous": {
+      "begin": 0,
+      "prior_wal_key_rejected": true,
+      "rollback": 0,
+      "tentative_row_count": 4
+    }
+  },
+  "previous_sha256": "0d420a718185c420684091727a054c39ceb272beb226978f950a89c9157e41ce",
+  "real_sa_facade": {
+    "epoch": 4,
+    "exit": 0,
+    "fresh_complete_rows": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62403,
+        725
+      ],
+      [
+        62701,
+        -275
+      ],
+      [
+        62702,
+        525
+      ]
+    ],
+    "sha256": "e9dbca708b75322dae9ed14d6f066fbb63558f18b70cb9f85a324f87fcc3e874"
+  },
+  "release_safe": "14/14; 319 declarations, wrappers and installed export names",
+  "scope": "Linux regular durable native writer, below thresholds, ordinary committed row-WAL. Not a complete confinement, recovery or replacement proof.",
+  "threshold_checkpoint_object_authority_claim": false,
+  "unchanged_files_after_read_stage_rollback": true
+}
