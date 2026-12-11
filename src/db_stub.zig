@@ -3283,6 +3283,7 @@ const GroupRequest = struct {
 };
 
 const GroupTableState = struct {
+    frontier: table_mod.GroupWalOwner,
     queue: std.array_list.Managed(*GroupRequest),
     chain_epoch: u64 = 0,
     chain_hash: [32]u8 = std.mem.zeroes([32]u8),
@@ -3402,10 +3403,12 @@ fn groupStateFor(table_name: []const u8) ExecError!*GroupTableState {
     const alloc = std.heap.page_allocator;
     const state = alloc.create(GroupTableState) catch return ExecError.OutOfMemory;
     errdefer alloc.destroy(state);
-    state.* = .{ .queue = std.array_list.Managed(*GroupRequest).init(alloc) };
     const key = alloc.dupe(u8, table_name) catch return ExecError.OutOfMemory;
     errdefer alloc.free(key);
-    group_states.put(key, state) catch return ExecError.OutOfMemory;
+    try group_states.ensureUnusedCapacity(1);
+    const frontier = table_mod.groupWalRegister(".", table_name) catch |err| return mapTableError(err);
+    state.* = .{ .queue = std.array_list.Managed(*GroupRequest).init(alloc), .frontier = frontier };
+    group_states.putAssumeCapacityNoClobber(key, state);
     return state;
 }
 
@@ -3413,9 +3416,9 @@ fn groupStateFor(table_name: []const u8) ExecError!*GroupTableState {
 /// group_mutex held: folds clamp to `frontier_len` and staging
 /// validates against file length + `unappended_bytes` while
 /// the queue is active.
-fn groupPublishLocked(state: *const GroupTableState, table_name: []const u8) void {
+fn groupPublishLocked(state: *const GroupTableState) void {
     const active = state.queue.items.len != 0 or state.leader_active or state.poisoned;
-    table_mod.groupWalPublishState(".", table_name, .{
+    state.frontier.publish(.{
         .active = active,
         .projected_extra = state.unappended_bytes,
         .frontier_len = state.frontier_len,
@@ -3463,7 +3466,7 @@ fn groupRecoverIfPoisoned(allocator: std.mem.Allocator, table_name: []const u8, 
         state.unappended_bytes = 0;
         group_mutex.unlock();
     }
-    table_mod.groupWalClear(".", table_name);
+    state.frontier.publish(.{});
     table_mod.epochTipDrop(".", table_name);
     table_mod.checkpointWalIfDirty(allocator, ".", table_name) catch |err| return mapTableError(err);
 }
@@ -3511,7 +3514,7 @@ fn groupPoisonAndFail(allocator: std.mem.Allocator, table_name: []const u8, stat
     // queue's structure: no allocation on the failure path.
     for (state.queue.items) |req| req.cell.complete(err);
     state.queue.clearRetainingCapacity();
-    groupPublishLocked(state, table_name);
+    groupPublishLocked(state);
     group_mutex.unlock();
     table_mod.epochTipDrop(".", table_name);
     for (batch) |req| req.cell.complete(err);
@@ -3528,7 +3531,7 @@ fn groupLead(allocator: std.mem.Allocator, table_name: []const u8, state: *Group
         groupLock();
         if (state.queue.items.len == 0) {
             state.leader_active = false;
-            groupPublishLocked(state, table_name);
+            groupPublishLocked(state);
             group_mutex.unlock();
             return;
         }
@@ -3624,7 +3627,7 @@ fn groupLead(allocator: std.mem.Allocator, table_name: []const u8, state: *Group
         // interference): staging length is always the durable
         // frontier plus the bytes still queued behind it.
         state.staging_wal_len = state.frontier_len + state.unappended_bytes;
-        groupPublishLocked(state, table_name);
+        groupPublishLocked(state);
         group_mutex.unlock();
         for (batch.items) |_| table_mod.noteWalUnitCommitted(allocator, ".", table_name);
         epoch_runtime.noteCommitted(table_name, batch.items[batch.items.len - 1].new_epoch);
@@ -3719,7 +3722,7 @@ fn groupSubmit(
         state.chain_valid = true;
         const start = !state.leader_active;
         state.leader_active = true;
-        groupPublishLocked(state, table_name);
+        groupPublishLocked(state);
         table_mod.epochTipNoteQueuedAppend(".", table_name, base_epoch, base_hash, pre_len, post_len, prepared.files.items, prepared.meta_json);
         break :admit start;
     };

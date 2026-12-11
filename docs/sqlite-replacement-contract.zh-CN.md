@@ -686,3 +686,19 @@ zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-sal-facade 
 ```
 
 三次新进程各写四次、每次更新 600 行；两个顺序更新后另有两个正常并发更新。每次都必须收到四个成功结果，最终 epoch 恰好前进四步，金额总和必为最后一个完整事务的结果，不能是两批数据混合。实际记录见 [group-write-admission.json](../verification/evidence/group-write-admission.json)。未验证：跨机器/硬件掉电、内存耗尽实机行为、字符串别名之间的协调、完整 WAL 检查点、全部托管 CLI 路径，亦不代表 SQLite 已替换。
+
+### Qmod：先登记 WAL 同步边界，再接收写入
+
+上一小节使一次未接纳的写入不推进队列。本小节处理另一个对象：表层的 WAL 同步边界原本要在每次发布时自行分配映射条目。现在真实 Qmod 协调器在接收第一笔写入前一次登记；登记失败可以返回错误，没有请求被接纳。登记成功后，即使其他表加入而使映射扩容，协调器仍通过其稳定登记发布。复位将值归零，不回收仍可能被协调器持有的键。在同一进程中，每个不同的登记文本键保留到进程结束；这不是对无限表数或租户隔离的保证。
+
+高速缓存最多 32 个槽，不再是确认的前提。没有槽时读真实映射；长目录键也能读到对应状态，不把内存分配失败当作“没有活动写者”。已有的 Zig 兼容发布函数仍没有错误返回，新代码不得用它作为接纳凭证；本版数据库自己的 Qmod 在编译后的执行路径上使用登记持有者。此登记没有授予文件权限：不同路径文本是否指向同一目录对象，以及跨进程协调，仍另行验证。
+
+在独立测试进程中登记 41 个普通表，核对每个 epoch/长度及复位；另验证一个合法的深目录键，避免占用同套其余测试的高速缓存。Linux 正常两写者和现有“高速路径/回退”用例是另外两个门，不拿单元登记数替代订单验证。
+
+```sh
+zig test -OReleaseSafe -lc --dep table -Mroot=verification/frontier_owner_capacity_test.zig --dep sio -Mtable=src/table.zig -Msio=../sci/src/sa_io.zig --test-filter 'normal registered WAL frontiers survive'
+zig test -OReleaseSafe -lc --dep sio -Mroot=src/table.zig -Msio=../sci/src/sa_io.zig --test-filter 'wal group frontier fast path serves'
+python3 verification/check_group_admission.py --zig "$ZIG" --sio ../sci/src/sa_io.zig --work "$WORK"
+```
+
+[源版本、库摘要、正常事务与已知局限](../verification/evidence/group-frontier-owner.json)。尚未证明所有托管命令、跨目录别名、停电恢复或 SQLite 整体替换。

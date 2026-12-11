@@ -9622,51 +9622,86 @@ fn groupFrontierRead(key: []const u8) ?GroupWalState {
     return null;
 }
 
-pub fn groupWalState(root_dir: []const u8, table_name: []const u8) GroupWalState {
-    // [f778415-fix160] Nothing has ever been published: the map is
-    // uninitialized and the frontier slots are empty, so the answer is
-    // the default state. Skip the key build (a page-allocator alloc/free
-    // per call) — pure waste here. Publish order (init is set before any
-    // state is stored) makes a stale-false read exactly the
-    // pre-publication state the mutex design exposed at that
-    // interleaving (§12.1 freshness argument).
-    if (!group_wal_states_init.load(.acquire)) return .{};
-    const key = walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name) catch return .{};
-    defer unsafe_init_cache_allocator.free(key);
-    if (groupFrontierRead(key)) |state| return state;
-    groupWalLock();
-    defer group_wal_mutex.unlock();
-    if (!group_wal_states_init.load(.acquire)) return .{};
-    return group_wal_states.get(key) orelse .{};
-}
+/// A stable *coordinator registration*, not a filesystem capability.
+/// Keys live for the same process lifetime as the existing qmod coordinators.
+pub const GroupWalOwner = struct {
+    key: []const u8,
 
-pub fn groupWalPublishState(root_dir: []const u8, table_name: []const u8, state: GroupWalState) void {
+    /// Registration reserves the authoritative map entry before a writer can
+    /// enter a queue. A map resize does not invalidate the separate key bytes.
+    pub fn publish(owner: GroupWalOwner, state: GroupWalState) void {
+        groupWalLock();
+        defer group_wal_mutex.unlock();
+        const entry = group_wal_states.getPtr(owner.key) orelse unreachable;
+        entry.* = state;
+        // The optional fast slot was claimed at registration; this cannot
+        // allocate. When unavailable readers see the authoritative entry.
+        groupFrontierPublish(owner.key, state, false);
+    }
+};
+
+pub fn groupWalRegister(root_dir: []const u8, table_name: []const u8) TableError!GroupWalOwner {
     groupWalLock();
     defer group_wal_mutex.unlock();
     if (!group_wal_states_init.load(.acquire)) {
         group_wal_states = std.StringHashMap(GroupWalState).init(unsafe_init_cache_allocator);
         group_wal_states_init.store(true, .release);
     }
-    const key = walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name) catch return;
-    const gop = group_wal_states.getOrPut(key) catch {
+    const key = try walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name);
+    errdefer unsafe_init_cache_allocator.free(key);
+    const gop = try group_wal_states.getOrPut(key);
+    if (gop.found_existing) {
         unsafe_init_cache_allocator.free(key);
-        return;
-    };
-    gop.value_ptr.* = state;
-    groupFrontierPublish(key, state, true);
-    if (gop.found_existing) unsafe_init_cache_allocator.free(key);
+    } else {
+        gop.value_ptr.* = .{};
+        _ = groupFrontierSlot(key, true);
+    }
+    return .{ .key = gop.key_ptr.* };
+}
+
+fn groupKeyMatches(key: []const u8, root: []const u8, table_name: []const u8) bool {
+    if (!std.mem.startsWith(u8, key, root)) return false;
+    const rest = key[root.len..];
+    return rest.len > 0 and rest[0] == '/' and std.mem.eql(u8, rest[1..], table_name);
+}
+
+pub fn groupWalState(root_dir: []const u8, table_name: []const u8) GroupWalState {
+    if (!group_wal_states_init.load(.acquire)) return .{};
+    var short: [256]u8 = undefined;
+    const key: ?[]const u8 = std.fmt.bufPrint(&short, "{s}/{s}", .{ root_dir, table_name }) catch null;
+    if (key) |k| if (groupFrontierRead(k)) |state| return state;
+    groupWalLock();
+    defer group_wal_mutex.unlock();
+    if (key) |k| return group_wal_states.get(k) orelse .{};
+    // Uncommon long textual keys still retrieve their exact authoritative
+    // state; an allocation failure must never read as an inactive writer.
+    var it = group_wal_states.iterator();
+    while (it.next()) |entry| {
+        if (groupKeyMatches(entry.key_ptr.*, root_dir, table_name)) return entry.value_ptr.*;
+    }
+    return .{};
+}
+
+// Source-compatible legacy helper: old Zig-only callers had no error return.
+// The DB engine no longer uses it. New coordinators MUST register before
+// admitting work and retain the owner to publish without failure.
+pub fn groupWalPublishState(root_dir: []const u8, table_name: []const u8, state: GroupWalState) void {
+    const owner = groupWalRegister(root_dir, table_name) catch return;
+    owner.publish(state);
 }
 
 pub fn groupWalClear(root_dir: []const u8, table_name: []const u8) void {
+    if (!group_wal_states_init.load(.acquire)) return;
     groupWalLock();
     defer group_wal_mutex.unlock();
-    if (!group_wal_states_init.load(.acquire)) return;
-    const key = walCheckpointStateKey(unsafe_init_cache_allocator, root_dir, table_name) catch return;
-    defer unsafe_init_cache_allocator.free(key);
-    if (group_wal_states.fetchRemove(key)) |kv| unsafe_init_cache_allocator.free(kv.key);
-    // The mirror follows the map: a cleared table publishes
-    // the default state, but never claims a fresh slot.
-    groupFrontierPublish(key, .{}, false);
+    var it = group_wal_states.iterator();
+    while (it.next()) |entry| {
+        if (groupKeyMatches(entry.key_ptr.*, root_dir, table_name)) {
+            entry.value_ptr.* = .{};
+            groupFrontierPublish(entry.key_ptr.*, .{}, false);
+            return;
+        }
+    }
 }
 
 /// An owned deep copy of the epoch tip (docs §11.2): group
@@ -30508,7 +30543,8 @@ test "wal group frontier fast path serves published state and falls back cleanly
     try std.testing.expect(!state.active);
     try std.testing.expectEqual(@as(u64, 0), state.frontier_epoch);
 
-    groupWalPublishState(".", table_name, .{
+    const owner = try groupWalRegister(".", table_name);
+    owner.publish(.{
         .active = true,
         .projected_extra = 7,
         .frontier_len = 123,
@@ -30534,7 +30570,7 @@ test "wal group frontier fast path serves published state and falls back cleanly
 
     // A state republished through the slot tracks the newest
     // values, and a clear returns both paths to the default.
-    groupWalPublishState(".", table_name, .{
+    owner.publish(.{
         .active = true,
         .projected_extra = 0,
         .frontier_len = 200,
@@ -30543,7 +30579,7 @@ test "wal group frontier fast path serves published state and falls back cleanly
     state = groupWalState(".", table_name);
     try std.testing.expectEqual(@as(u64, 200), state.frontier_len);
     try std.testing.expectEqual(@as(u64, 10), state.frontier_epoch);
-    groupWalClear(".", table_name);
+    owner.publish(.{});
     state = groupWalState(".", table_name);
     try std.testing.expect(!state.active);
     try std.testing.expectEqual(@as(u64, 0), state.frontier_epoch);

@@ -1,0 +1,184 @@
+{
+  "build": {
+    "built_so_sha256": "7c66cbf8a2d70d9d4ce3557727fb1cc0dfc12421babc0337dd33ed76e023e95e",
+    "declared_exported_facade": [
+      321,
+      321,
+      321
+    ],
+    "installed_so_sha256": "7c66cbf8a2d70d9d4ce3557727fb1cc0dfc12421babc0337dd33ed76e023e95e",
+    "summary": "14/14"
+  },
+  "changed_sources_sha256": {
+    "src/db_stub.zig": "00f5ded2f644e254a8fc2c01c51f6e908e97e682574bbbf3f590fba349c01a8e",
+    "src/table.zig": "5a137ae14380ddc3dcbc4b795fdd89ceea80fe2feb181301757dc4eab351e22d",
+    "verification/frontier_owner_capacity_test.zig": "4f46329a93a4162e4b04620a75326c590c8e2e1b545aa8545f78824bb1253065"
+  },
+  "coverage_limits": [
+    "Qmod registered coordinator within one process; registration is not path or filesystem-object authorization",
+    "process-lifetime key cardinality and path aliases/cwd changes remain open",
+    "legacy public Zig compatibility publication has no checked return; real qmod no longer calls that helper",
+    "CLI ingest/register/exec not validated as managed and not credited; general SQLite substitution/default, non-Linux and physical power loss not tested",
+    "no actual allocation failure or storage-error injection"
+  ],
+  "installed_managed_create": {
+    "created_private_new_files": 4,
+    "duplicate_creators": {
+      "confirmed": 1,
+      "refused": 1
+    },
+    "existing_iface_or_table_unchanged": true,
+    "fresh_epoch": 2,
+    "fresh_native_rows": 256,
+    "hardware_power_loss_test": false,
+    "host": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "installed_plugin": "7c66cbf8a2d70d9d4ce3557727fb1cc0dfc12421babc0337dd33ed76e023e95e",
+    "missing_grant_cases": 8,
+    "older_host_refused": false,
+    "tested_platform": "Linux x86_64",
+    "verified_all_ids_and_cents": true
+  },
+  "installed_managed_insert": {
+    "concurrent_attempts": 2,
+    "concurrent_confirmed": 1,
+    "concurrent_definite_nonpublication": 1,
+    "current_missing_read_grants_unchanged": 8,
+    "current_mixed_checkpoint_wal_rows_verified": 2,
+    "current_refused_held_writer": true,
+    "existing_unique_index_refused": true,
+    "first_wal_bytes": 96,
+    "fresh_complete_rows": 4,
+    "held_native_snapshot_rows_epoch": [
+      0,
+      0
+    ],
+    "held_writer_definite_refusal": true,
+    "host_sha256": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "installed_sha256": "7c66cbf8a2d70d9d4ce3557727fb1cc0dfc12421babc0337dd33ed76e023e95e",
+    "managed_unique_reconciliation": false,
+    "missing_individual_grants_unchanged": 12,
+    "new_checkpoint_base_accepted": true,
+    "normal_sequential_commits_before_checkpoint": 2,
+    "physical_power_loss_test": false,
+    "precheckpoint_current_read_signed_orders": 2,
+    "precheckpoint_select_was_explicitly_not_current": true,
+    "previous_host_refused": false,
+    "previous_view_host_refused": false,
+    "retried_orders": 0,
+    "same_wal_and_signal_inodes": true,
+    "second_wal_bytes": 192,
+    "sqlite_oracle": "3.53.1"
+  },
+  "installed_native_held_begin": {
+    "actual_canonical_metadata_bytes": 1322,
+    "actual_published_manifest_epoch": 4,
+    "actual_published_metadata_sha256": "4687c636b57d8d197d7b9b91aa225003b5ef241ff5b51346be0ac99740b21a9f",
+    "host_sha256": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "installed_sha256": "7c66cbf8a2d70d9d4ce3557727fb1cc0dfc12421babc0337dd33ed76e023e95e",
+    "legacy_fixture": "deliberate self-owned old-format export; not a power-failure run",
+    "normal_schema_first_begin_rollback": true,
+    "ordinary_rollback_left_catalog_and_rows_unchanged": true,
+    "previous_and_current_agree_in_separate_processes": {
+      "complete_legacy_versioned": {
+        "rollback": 0,
+        "tentative_epoch": 4,
+        "tentative_rows": 6
+      },
+      "first_schema": {
+        "rollback": 0,
+        "tentative_epoch": 0,
+        "tentative_rows": 1
+      },
+      "published_v1": {
+        "rollback": 0,
+        "tentative_epoch": 4,
+        "tentative_rows": 6
+      }
+    },
+    "previous_db_sha256": "1cbf46559bb1b436889e05a7782ccfecb5316c43e5e9836f99a9d61a2038705c",
+    "sqlite_mapped": false
+  },
+  "official_order_reconciliation": {
+    "actual": {
+      "actual_commit_succeeded": true,
+      "epoch": 2,
+      "rows": 1
+    },
+    "actual_io_error": false,
+    "actual_successful_marker": {
+      "commit_marker_and_manifest_match": true,
+      "epoch": 2,
+      "metadata_bytes": 1450,
+      "pending_removed_after_confirmation": true
+    },
+    "blind_retries": 0,
+    "business_receipt": "deliberately_withheld_after_normal_commit",
+    "final_rows": 1,
+    "fresh_reconcile": [
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "confirmed_by_identity_and_amount"
+      },
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "confirmed_by_identity_and_amount"
+      },
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "conflict_stop"
+      },
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "pending_not_found"
+      }
+    ],
+    "hardware_power_loss_test": false,
+    "library_sha256": "f8eddb4a08063e08aba4009a5ed15bf16c1ff0dece0954ba69e70241cf4faf94"
+  },
+  "platform": "Linux x86_64, Zig 0.17.0 ReleaseSafe; ordinary local resources and normal sync",
+  "previous_full_tree": "83f89617caffb92569bb46d2c22e1ae3a0a1bb6c",
+  "previous_remote_commit": "f1c0189a6f59ffe17465f685c2a04e9f5588ea81",
+  "prior_fast_path_named_output": [
+    "1/1 table.test.wal group frontier fast path serves published state and falls back cleanly...OK",
+    "All 1 tests passed."
+  ],
+  "registry": {
+    "additional_long_key": true,
+    "distinct_names": 41,
+    "executable_sha256": "61956943240c8875f7eee1a01e367c2bf3052fcc714459a7fdaeafb85d03dcc3",
+    "fixed_fast_slots": 32,
+    "legitimate_reset": true,
+    "named_output": [
+      "1/1 frontier_owner_capacity_test.test.normal registered WAL frontiers survive map growth and clean reset...OK",
+      "All 1 tests passed."
+    ]
+  },
+  "same_source_qmod": {
+    "executable_sha256": "42000ae14a6b7151ad77871aa216c36d0bedc2a2f4cc0194770ec2284b019ed4",
+    "observations": [
+      {
+        "ack_epoch": 5,
+        "base_epoch": 1,
+        "final_sum": 18600,
+        "rows": 600
+      },
+      {
+        "ack_epoch": 5,
+        "base_epoch": 1,
+        "final_sum": 18600,
+        "rows": 600
+      },
+      {
+        "ack_epoch": 5,
+        "base_epoch": 1,
+        "final_sum": 18600,
+        "rows": 600
+      }
+    ]
+  },
+  "sci_commit": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5"
+}
