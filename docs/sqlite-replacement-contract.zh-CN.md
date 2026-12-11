@@ -374,3 +374,38 @@ Linux ReleaseSafe 原生库 `f888b4c8550e9e9a75fc776597ec2822f4573dbba961cc2ad79
 ```sh
 zig build -j2 -Doptimize=ReleaseSafe check-threaded-reader-start --summary all
 ```
+
+### 可实际执行的受管 SQL 子集：按一个整数绑定过滤已发布订单
+
+新增普通命令形状（下例省略按项目和清单配置的各文件读许可）：
+
+```sh
+sa db select Orders_2026 --checkpointed 'SELECT CENTS,ID FROM Orders_2026 WHERE CENTS=?' --bind-i64=-12
+```
+
+SQL 先编译成列选择、逻辑表和谓词，数值或 SQL NULL 通过独立的 `--bind-i64=N` / `--bind-null`
+输入，不拼 SQL。列名来自核对过摘要的版本元数据；表名必须匹配命令明确指定的表，SQL 文本不是
+路径。清单和版本元数据要有读权限；全部相关分段的谓词/投影列也要逐对象核准并验证完整字节数和
+SHA-256；重复选取同列不重复打开。程序直到最后一个分段也验证完才向调用方输出一份 JSON，
+包含 `view`、`wal_tip`、`epoch`、列名及所有匹配行。缺少后来分段的授权时，不先返回前面的部分结果。
+只投影并过滤 ID 时无需额外读取金额。产物不调用 SQLite；SQLite 仅用于单独的测试对照。
+
+有意不接受未实现的 SQL：最多八个未加引号且非关键字的 ASCII 投影名、一个表、
+`WHERE column = ?` 或 `?1`、整数/NULL 一个绑定，无汇总、排序和跨表语义。只读该 manifest
+的非空普通整型列；返回值必须可表示为 SQL 的有符号 64 位整数，不会截断超界 u64。NULL 与等号
+比较不匹配，仍执行原计划的权限检查。最多一百万余行（1,048,576）扫描、4,096 分段、4,096 条结果；
+相关列数据每个对象不超过 16 MiB，全查询累计不超过 64 MiB，越界整次明确拒绝。未约定未排序
+查询的行序。既不读未折叠 WAL，也不自动触发写入检查点。这里只是一次调用内的 prepare/execute，
+不是可复用的 Node 语句句柄，未迁移现有业务调用方。
+
+Linux 真实 CLI 主机 SHA-256 `e3171fd42913691affcfb0a71345534a9b9c3fa61ca50e548079cae8ef2bb3bc`，
+安装库 `24bedf45f756fc261d17872bd068611f80ba4b977eb98d8faa6f64948dcce31d`。14/14 次完整调用
+（9 成功／5 明确拒绝）；成功结果逐一对照 SQLite 3.53.1 的独立绑定执行，包括相同金额多行、
+最小/最大 i64、NULL、重复投影、列选择；262 条已发布订单之外又有 256 条已获写回执但只在
+WAL 中的记录，本接口没有错报可见或改动它。12 个既有逐行 CLI 用例也全过，输入项目各文件摘要
+不变。纯语法/整数宽度 1/1；相关 ReleaseSafe 构建步骤 11/11。不是 SQLite 全替代或性能验收。
+
+```sh
+zig test src/read_select.zig -OReleaseSafe
+python3 verification/check_bound_select_cli.py "$SCOPED_SA" "$TEST_PLUGIN_HOME" "$TEST_PLUGIN_HOME/installed/db/current/libdb.so" "$OWNED_WORK_DISK"
+```

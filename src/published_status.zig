@@ -16,7 +16,7 @@ const Manifest = struct {
 const File = struct { path: []const u8, bytes: u64, sha256: []const u8 };
 const Segment = struct { id: u64, rows: u64, files: []const File };
 const Column = struct {
-    stride: u32, ty: []const u8, logical_type: u32 = 0, logical_scale: i64 = 0, nullable: bool = false,
+    name: []const u8 = "", stride: u32, ty: []const u8, logical_type: u32 = 0, logical_scale: i64 = 0, nullable: bool = false,
 };
 const Metadata = struct {
     magic: []const u8,
@@ -157,4 +157,95 @@ pub fn readRow(ctx: *const plugin.Context, alloc: std.mem.Allocator, table_name:
         dest += col.stride;
     }
     return .{ .epoch = m.epoch, .bytes = out };
+}
+
+const sql = @import("read_select.zig");
+
+fn resolveColumn(m: Metadata, name: []const u8) !usize {
+    var found: ?usize = null;
+    for (m.columns, 0..) |c, i| {
+        if (std.ascii.eqlIgnoreCase(name, c.name)) {
+            if (found != null or !supportedInteger(c)) return error.UnsupportedSelect;
+            found = i;
+        }
+    }
+    return found orelse error.UnsupportedSelect;
+}
+
+fn selectColumn(ctx: *const plugin.Context, a: std.mem.Allocator, m: Metadata, seg: Segment, i: usize, total: *u64) ![]u8 {
+    const f = seg.files[i];
+    const expected = std.math.mul(u64, seg.rows, m.columns[i].stride) catch return error.VerifyFailed;
+    if (expected != f.bytes or f.sha256.len != 64) return error.VerifyFailed;
+    if (f.bytes > 16 * 1024 * 1024 or f.bytes > 64 * 1024 * 1024 - total.*) return error.SelectLimit;
+    total.* += f.bytes;
+    const leaf = try columnName(a, m.table_name, seg.id, i, m.epoch, f.path);
+    defer a.free(leaf);
+    const bytes = try plugin.projectLeafBytes(ctx, a, leaf);
+    errdefer a.free(bytes);
+    if (bytes.len != expected) return error.VerifyFailed;
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+    const hex = std.fmt.bytesToHex(digest, .lower);
+    if (!std.mem.eql(u8, &hex, f.sha256)) return error.VerifyFailed;
+    return bytes;
+}
+
+/// Execute solely against a single verified manifest generation. No WAL opens,
+/// implicit checkpoint, SQL strings as paths, or partial output on later denial.
+pub fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []const u8, plan: sql.Plan, binding: sql.Binding) ![]u8 {
+    if (!std.ascii.eqlIgnoreCase(plan.from, table_name)) return error.UnsupportedSelect;
+    const document = try details(ctx, a, table_name);
+    defer document.deinit();
+    const m = document.value;
+    if (m.columns.len == 0 or m.columns.len > 64 or m.row_count > 1024 * 1024 or m.segments.len > 4096) return error.SelectLimit;
+    const pred = try resolveColumn(m, plan.predicate);
+    var project: [sql.max_columns]usize = undefined;
+    var needed: [64]bool = @splat(false);
+    needed[pred] = true;
+    for (plan.columns[0..plan.len], 0..) |name, n| {
+        project[n] = try resolveColumn(m,name);
+        needed[project[n]] = true;
+    }
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    const w = &out.writer;
+    try w.print("{{\"view\":\"checkpointed-manifest\",\"wal_tip\":\"not-read\",\"epoch\":{d},\"columns\":[", .{m.epoch});
+    for (project[0..plan.len],0..) |index,n| {
+        if (n != 0) try w.writeByte(',');
+        // Exact case-insensitive match to an ASCII identifier, not untrusted
+        // free-form metadata copied into JSON.
+        try w.print("\"{s}\"", .{m.columns[index].name});
+    }
+    try w.writeAll("],\"rows\":[");
+    var rows: usize = 0;
+    var total_bytes: u64 = 0;
+    for (m.segments) |seg| {
+        if (seg.files.len != m.columns.len) return error.VerifyFailed;
+        var data: [64]?[]u8 = @splat(null);
+        defer for (&data) |*buf| { if (buf.*) |bytes| a.free(bytes); };
+        for (needed[0..m.columns.len],0..) |need,i| {
+            if (need) data[i] = try selectColumn(ctx,a,m,seg,i,&total_bytes);
+        }
+        // SQL "=" never matches NULL; still authorize/verify every required
+        // input object for the declared plan, regardless of its parameter.
+        const value = switch (binding) { .integer => |v| v, .sql_null => continue };
+        for (0..@intCast(seg.rows)) |r| {
+            const c = m.columns[pred];
+            if (try sql.cell(data[pred].?,r,c.stride,c.ty[0]=='i') != value) continue;
+            if (rows >= 4096) return error.SelectLimit;
+            if (rows != 0) try w.writeByte(',');
+            try w.writeByte('[');
+            for (project[0..plan.len],0..) |index,n| {
+                const col = m.columns[index];
+                const number = try sql.cell(data[index].?,r,col.stride,col.ty[0]=='i');
+                const bounded = std.math.cast(i64,number) orelse return error.SelectLimit;
+                if (n != 0) try w.writeByte(',');
+                try w.print("{d}", .{bounded});
+            }
+            try w.writeByte(']');
+            rows += 1;
+        }
+    }
+    try w.writeAll("]}\n");
+    return a.dupe(u8,out.written());
 }
