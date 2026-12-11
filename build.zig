@@ -118,6 +118,14 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const reader_first = b.step("check-threaded-reader-start", "Check four normal readers first open, read and close distinct snapshot handles together.");
+    const reader_start = b.addSystemCommand(&.{ "python3", "verification/check_threaded_reader_start.py" });
+    reader_start.addFileInput(b.path("verification/check_threaded_reader_start.py"));
+    reader_start.addFileInput(b.path("verification/check_unique_order_ack.py"));
+    reader_start.addFileArg(lib.getEmittedBin());
+    reader_start.addArg(pathFromRoot(b, ".zig-cache/db-first-readers"));
+    reader_first.dependOn(&reader_start.step);
+
     const direct_receipts = b.step("check-direct-order-receipts", "Check typed direct order mutation receipts and fresh outcomes (SQLite test oracle only).");
     const direct_orders = b.addSystemCommand(&.{ "python3", "verification/check_direct_order_receipts.py" });
     direct_orders.addFileInput(b.path("verification/check_direct_order_receipts.py"));

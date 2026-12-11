@@ -361,3 +361,16 @@ Linux 持久小事务的 `.tx.E.commit` 是恢复代码可采用的凭据，不�
 zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'legacy commit marker phases'
 zig build -j2 -Doptimize=ReleaseSafe check-order-reconciliation check-direct-order-receipts --summary all
 ```
+
+### P0-B：首次同时读取时的快照注册
+
+读取句柄分片表只初始化一次。发布「已初始化」使用 release，两个检查点均为 acquire；调用方看到
+标志后才能使用已构造的分片互斥锁和映射。后续句柄仍按分片加锁，本改变不重新定义快照或事务语义。
+Linux ReleaseSafe 原生库 `f888b4c8550e9e9a75fc776597ec2822f4573dbba961cc2ad790cab567d2bbfd`，
+相关 15/15 构建步骤。真正的新进程第一次调用读表时，4 个线程分别打开、持有并关闭独立句柄；
+各自读完相同 epoch 2 的 256 个订单并核对 ID 和带符号金额，共 1,024 行匹配。建表、写入和预先
+形成 checkpoint 在其他进程中完成。不是竞争检测器、断电测试或任意线程时序的穷举。
+
+```sh
+zig build -j2 -Doptimize=ReleaseSafe check-threaded-reader-start --summary all
+```

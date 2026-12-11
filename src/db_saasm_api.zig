@@ -64,18 +64,19 @@ fn txReentrancyPop(key: u64) void {
 const READ_HANDLE_SHARDS: usize = 32;
 var read_shard_locks: [READ_HANDLE_SHARDS]std.atomic.Mutex = std.mem.zeroes([READ_HANDLE_SHARDS]std.atomic.Mutex);
 var read_shard_maps: [READ_HANDLE_SHARDS]std.AutoHashMap(usize, ReadHandleEntry) = undefined;
-var read_shards_initialized: bool = false;
+var read_shards_initialized = std.atomic.Value(bool).init(false);
 var read_shards_init_lock: std.atomic.Mutex = .unlocked;
 
 fn ensureReadShards() void {
-    if (read_shards_initialized) return;
+    if (read_shards_initialized.load(.acquire)) return;
     while (!read_shards_init_lock.tryLock()) std.atomic.spinLoopHint();
     defer read_shards_init_lock.unlock();
-    if (read_shards_initialized) return;
+    if (read_shards_initialized.load(.acquire)) return;
     for (&read_shard_maps) |*m| {
         m.* = std.AutoHashMap(usize, ReadHandleEntry).init(std.heap.page_allocator);
     }
-    read_shards_initialized = true;
+    // Publish all 32 constructed maps to callers that bypass the init mutex.
+    read_shards_initialized.store(true, .release);
 }
 
 fn readShardIndex(key: usize) usize {
