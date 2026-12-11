@@ -447,7 +447,7 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
         error.StaleMetadata => "retry the DB operation after refreshing table metadata",
         error.ConstraintViolation => "use unique values for columns with unique DB indexes",
         error.CommitUncertain => "reconcile using a fresh reader and a stable business ID; do not blindly retry",
-        error.StorageUnavailable => "check support for the bound WAL directory and regular file; no pathname fallback is used",
+        error.StorageUnavailable => "check support for the bound table directory and regular WAL/lock objects; no pathname fallback is used",
         error.FuelExhausted => "raise the limit with --fuel <steps> or SA_DB_QMOD_FUEL, or simplify the query module",
         error.InvalidFuelLimit => "use a positive integer step budget for --fuel or SA_DB_QMOD_FUEL",
         error.AotLibraryInvalid => "check that the AOT library exists, is a valid shared library, and still matches the hash recorded at registration",

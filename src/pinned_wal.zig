@@ -1,4 +1,4 @@
-//! Linux explicit transaction WAL sink. The caller owns and keeps the
+//! Linux explicit transaction WAL sink and table writer lock. The caller owns and keeps the
 //! fsync-capable table-lock directory alive. This binds file I/O to that
 //! object; it is not a substitute for authorizing who can acquire the root.
 const std = @import("std");
@@ -29,7 +29,11 @@ fn regular(fd: i32) error{Unavailable}!Identity {
     var st: linux.Statx = undefined;
     while (true) {
         const rc = linux.statx(fd, "", linux.AT.EMPTY_PATH, .{ .TYPE = true, .NLINK = true, .INO = true, .MNT_ID = true }, &st);
-        switch (linux.errno(rc)) { .SUCCESS => break, .INTR => continue, else => return error.Unavailable }
+        switch (linux.errno(rc)) {
+            .SUCCESS => break,
+            .INTR => continue,
+            else => return error.Unavailable,
+        }
     }
     if (!st.mask.TYPE or !st.mask.NLINK or !st.mask.INO or !st.mask.MNT_ID or !linux.S.ISREG(st.mode) or st.nlink != 1)
         return error.Unavailable;
@@ -37,7 +41,11 @@ fn regular(fd: i32) error{Unavailable}!Identity {
 }
 
 const Target = struct { fd: i32, created: bool, id: Identity };
-fn acquire(dir: i32, path: [*:0]const u8) error{StorageUnavailable}!Target {
+const Kind = enum { wal, writer_lock };
+fn openFlags(kind: Kind, creating: bool) linux.O {
+    return .{ .ACCMODE = if (kind == .wal) .WRONLY else .RDWR, .APPEND = kind == .wal, .CREAT = creating, .EXCL = creating, .NOFOLLOW = creating, .CLOEXEC = true, .NOCTTY = true, .NONBLOCK = !creating or kind == .writer_lock };
+}
+fn acquire(dir: i32, path: [*:0]const u8, kind: Kind) error{StorageUnavailable}!Target {
     // No existing device or named pipe is opened for writing in order to
     // inspect it. First pin and identify an existing object with O_PATH.
     for (0..2) |_| {
@@ -45,7 +53,7 @@ fn acquire(dir: i32, path: [*:0]const u8) error{StorageUnavailable}!Target {
             error.Absent => {
                 // Same ordinary create permission request as the previous
                 // storage API. The caller's umask still applies; no chmod.
-                const fd = under(dir, path, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .APPEND = true, .NOFOLLOW = true, .CLOEXEC = true }, 0o666) catch |ce| switch (ce) {
+                const fd = under(dir, path, openFlags(kind, true), 0o666) catch |ce| switch (ce) {
                     error.Exists => continue,
                     else => return error.StorageUnavailable,
                 };
@@ -60,8 +68,12 @@ fn acquire(dir: i32, path: [*:0]const u8) error{StorageUnavailable}!Target {
         var buf: [48]u8 = undefined;
         const proc = std.fmt.bufPrintSentinel(&buf, "/proc/self/fd/{d}", .{pinned}, 0) catch return error.StorageUnavailable;
         const fd: i32 = while (true) {
-            const rc = linux.openat(linux.AT.FDCWD, proc.ptr, .{ .ACCMODE = .WRONLY, .APPEND = true, .CLOEXEC = true, .NONBLOCK = true, .NOCTTY = true }, 0);
-            switch (linux.errno(rc)) { .SUCCESS => break @intCast(rc), .INTR => continue, else => return error.StorageUnavailable }
+            const rc = linux.openat(linux.AT.FDCWD, proc.ptr, openFlags(kind, false), 0);
+            switch (linux.errno(rc)) {
+                .SUCCESS => break @intCast(rc),
+                .INTR => continue,
+                else => return error.StorageUnavailable,
+            }
         };
         errdefer _ = linux.close(fd);
         if (!std.meta.eql(id, regular(fd) catch return error.StorageUnavailable)) return error.StorageUnavailable;
@@ -70,33 +82,70 @@ fn acquire(dir: i32, path: [*:0]const u8) error{StorageUnavailable}!Target {
     return error.StorageUnavailable;
 }
 
+fn stillNamed(dir: i32, path: [*:0]const u8, expected: Identity) bool {
+    const current = under(dir, path, .{ .PATH = true, .CLOEXEC = true }, 0) catch return false;
+    defer _ = linux.close(current);
+    return std.meta.eql(expected, regular(current) catch return false);
+}
+
+pub const Wait = enum { blocking, nonblocking };
+/// The owner keeps dir alive until the resulting lock is released. No caller
+/// pathname/suffix is accepted. No unvalidated existing object is locked.
+pub fn lock(io: std.Io, dir: i32, table_name: []const u8, wait: Wait) error{ StorageUnavailable, Locked }!std.Io.File {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
+    var name: [256]u8 = undefined;
+    const leaf = std.fmt.bufPrintSentinel(&name, "{s}.write.lock", .{table_name}, 0) catch return error.StorageUnavailable;
+    const target = try acquire(dir, leaf.ptr, .writer_lock);
+    const file: std.Io.File = .{ .handle = target.fd, .flags = .{ .nonblocking = true } };
+    errdefer file.close(io);
+    switch (wait) {
+        .blocking => file.lock(io, .exclusive) catch return error.StorageUnavailable,
+        .nonblocking => if (!(file.tryLock(io, .exclusive) catch return error.StorageUnavailable)) return error.Locked,
+    }
+    errdefer file.unlock(io);
+    // Acquiring a blocking lock may take time. Verify the identified name
+    // still belongs to this same open object after waiting, not just before.
+    if (!stillNamed(dir, leaf.ptr, target.id)) return error.StorageUnavailable;
+    return file;
+}
+
 pub fn append(dir: i32, table_name: []const u8, bytes: []const u8) Error!void {
     if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
     if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
     if (bytes.len == 0) return;
     var name: [256]u8 = undefined;
     const leaf = std.fmt.bufPrintSentinel(&name, "{s}.wal", .{table_name}, 0) catch return error.StorageUnavailable;
-    const target = try acquire(dir, leaf.ptr);
+    const target = try acquire(dir, leaf.ptr, .wal);
     defer _ = linux.close(target.fd);
     var sent: usize = 0;
     while (sent < bytes.len) {
         const len = @min(bytes.len - sent, 1024 * 1024);
         const rc = linux.write(target.fd, bytes[sent..].ptr, len);
         switch (linux.errno(rc)) {
-            .SUCCESS => { if (rc == 0 or rc > len) return error.CommitUncertain; sent += rc; },
+            .SUCCESS => {
+                if (rc == 0 or rc > len) return error.CommitUncertain;
+                sent += rc;
+            },
             .INTR => continue,
             else => return error.CommitUncertain,
         }
     }
-    while (true) switch (linux.errno(linux.fdatasync(target.fd))) { .SUCCESS => break, .INTR => continue, else => return error.CommitUncertain };
+    while (true) switch (linux.errno(linux.fdatasync(target.fd))) {
+        .SUCCESS => break,
+        .INTR => continue,
+        else => return error.CommitUncertain,
+    };
     if (target.created) {
-        while (true) switch (linux.errno(linux.fsync(dir))) { .SUCCESS => break, .INTR => continue, else => return error.CommitUncertain };
+        while (true) switch (linux.errno(linux.fsync(dir))) {
+            .SUCCESS => break,
+            .INTR => continue,
+            else => return error.CommitUncertain,
+        };
     }
     // Fail uncertain rather than call a replaced/detached publication
     // confirmed. Cooperating writers still require the existing exclusive lock.
-    const current = under(dir, leaf.ptr, .{ .PATH = true, .CLOEXEC = true }, 0) catch return error.CommitUncertain;
-    defer _ = linux.close(current);
-    if (!std.meta.eql(target.id, regular(current) catch return error.CommitUncertain)) return error.CommitUncertain;
+    if (!stillNamed(dir, leaf.ptr, target.id)) return error.CommitUncertain;
 }
 
 test "normal WAL append remains with its opened directory after an owner renames it" {
@@ -113,4 +162,36 @@ test "normal WAL append remains with its opened directory after an owner renames
     const result = try tmp.dir.readFileAlloc(io, "orders-archived/Orders_2026.wal", std.testing.allocator, .limited(128));
     defer std.testing.allocator.free(result);
     try std.testing.expectEqualStrings("one\ntwo\n", result);
+}
+
+test "normal writer elections share the held lock and independent tables do not contend" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(io, "current", .default_dir);
+    var original = try tmp.dir.openDir(io, "current", .{ .iterate = true });
+    defer original.close(io);
+    {
+        const first = try lock(io, original.handle, "Orders", .blocking);
+        defer {
+            first.unlock(io);
+            first.close(io);
+        }
+        try std.testing.expectError(error.Locked, lock(io, original.handle, "Orders", .nonblocking));
+        const independent = try lock(io, original.handle, "Invoices", .nonblocking);
+        defer {
+            independent.unlock(io);
+            independent.close(io);
+        }
+        try tmp.dir.rename("current", tmp.dir, "archive", io);
+        var archive = try tmp.dir.openDir(io, "archive", .{ .iterate = true });
+        defer archive.close(io);
+        try std.testing.expectError(error.Locked, lock(io, archive.handle, "Orders", .nonblocking));
+    }
+    const next = try lock(io, original.handle, "Orders", .nonblocking);
+    defer {
+        next.unlock(io);
+        next.close(io);
+    }
 }

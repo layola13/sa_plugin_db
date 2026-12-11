@@ -943,6 +943,21 @@ fn tableWriteLockPath(allocator: std.mem.Allocator, root_dir: []const u8, table_
     return path;
 }
 
+// Both durable Linux writer and cache-maintenance election must operate on
+// the same canonical regular lock object. A busy election never waits.
+fn acquireLinuxDirectoryLock(path: []const u8, table_name: []const u8, wait: @import("pinned_wal.zig").Wait) TableError!TableWriteLock {
+    const parent = std.fs.path.dirname(path) orelse ".";
+    // .iterate obtains an fsync-capable FD, not O_PATH. It is retained with
+    // the exclusive file lock; neither lock nor receipt reopens this path.
+    var dir = sio.cwd().openDir(if (parent.len == 0) "." else parent, .{ .iterate = true }) catch |err| return mapFileError(err);
+    errdefer dir.close();
+    const file = @import("pinned_wal.zig").lock(sio.io(), dir.fd(), table_name, wait) catch |err| return switch (err) {
+        error.Locked => error.Locked,
+        error.StorageUnavailable => error.StorageUnavailable,
+    };
+    return .{ .file = .{ .inner = file }, .receipt_dir = dir };
+}
+
 pub fn acquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!TableWriteLock {
     if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
     if (isMemoryRoot(root_dir) or skipDurabilitySync()) {
@@ -975,16 +990,8 @@ pub fn acquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const u8,
     const path = try tableWriteLockPath(allocator, root_dir, table_name);
     defer allocator.free(path);
     try ensureParentDir(path);
+    if (comptime builtin.os.tag == .linux) return acquireLinuxDirectoryLock(path, table_name, .blocking);
     const flags = std.Io.Dir.CreateFileOptions{ .read = true, .truncate = false, .lock = .exclusive };
-    if (comptime builtin.os.tag == .linux) {
-        const parent = std.fs.path.dirname(path) orelse ".";
-        // On Linux .iterate requests an fsync-capable directory FD rather
-        // than O_PATH. The table lock and its receipt barrier share this FD.
-        var dir = sio.cwd().openDir(if (parent.len == 0) "." else parent, .{ .iterate = true }) catch |err| return mapFileError(err);
-        errdefer dir.close();
-        const file = dir.createFile(std.fs.path.basename(path), flags) catch |err| return mapFileError(err);
-        return .{ .file = file, .receipt_dir = dir };
-    }
     const file = sio.cwd().createFile(path, flags) catch |err| return mapFileError(err);
     return .{ .file = file };
 }
@@ -1026,6 +1033,7 @@ pub fn tryAcquireTableWriteLock(allocator: std.mem.Allocator, root_dir: []const 
     const path = tableWriteLockPath(allocator, root_dir, table_name) catch return null;
     defer allocator.free(path);
     ensureParentDir(path) catch return null;
+    if (comptime builtin.os.tag == .linux) return acquireLinuxDirectoryLock(path, table_name, .nonblocking) catch null;
     var file = sio.cwd().createFile(path, .{
         .read = true,
         .truncate = false,
