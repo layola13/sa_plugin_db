@@ -380,6 +380,8 @@ fn isDbCliError(err: anyerror) bool {
         error.QueryHashUnknown,
         error.DuplicateRegister,
         error.DbCapabilityEscalation,
+        error.RowNotCheckpointed,
+        error.UnsupportedPublishedRow,
         error.UnsupportedOperation,
         error.StaleMetadata,
         error.ConstraintViolation,
@@ -489,6 +491,8 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.AotAbiMismatch => "DB AOT library ABI version mismatch",
         error.AotUnsupportedShape => "DB module shape is not supported by the AOT tier",
         error.AotAlreadyRegistered => "DB query hash already has a registered AOT library",
+        error.RowNotCheckpointed => "row not present in the checkpointed manifest",
+        error.UnsupportedPublishedRow => "checkpointed read supports bounded, non-null plain integer columns only",
         error.UnsupportedOperation => "DB operation is not implemented",
         error.OutOfMemory => "out of memory while processing DB command",
         else => @errorName(err),
@@ -793,6 +797,19 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
     if (std.mem.eql(u8, sub, "exec")) return try runDbExec(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "ingest")) return try runDbIngest(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "index-u64")) return try runDbIndexU64(allocator, argv, stdout);
+    if (std.mem.eql(u8, sub, "row")) {
+        if (argv.len < 6 or !std.mem.eql(u8, argv[5], "--checkpointed")) return error.UnexpectedArgument;
+        for (argv[6..]) |flag| {
+            if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read="))
+                return error.UnexpectedArgument;
+        }
+        const at = std.fmt.parseUnsigned(u64, argv[4], 10) catch return error.InvalidFormat;
+        const record = try @import("published_status.zig").readRow(ctx, allocator, try cliTableIdentifier(argv[3]), at);
+        defer allocator.free(record.bytes);
+        // No partial output if any projected field was not authorized/verified.
+        try stdout.print("view: checkpointed-manifest\nwal_tip: not-read\nepoch: {d}\nrow_index: {d}\nrow_hex: {x}\n", .{ record.epoch, at, record.bytes });
+        return 0;
+    }
     if (std.mem.eql(u8, sub, "status") and argv.len >= 5 and std.mem.eql(u8, argv[4], "--checkpointed")) {
         for (argv[5..]) |flag| {
             if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read="))

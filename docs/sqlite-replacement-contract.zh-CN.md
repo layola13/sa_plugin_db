@@ -155,3 +155,32 @@ python3 verification/check_checkpointed_status_cli.py "$SCOPED_SA" "$TEST_PLUGIN
 
 只覆盖这个显式只读视图及当前 Linux 配套宿主。旧的无选项 status/inspect、verify、写入、
 锁、缓存/AOT/FFI 并未因此获得目录对象隔离；不向未受信任的调用者承诺这些入口已经安全。
+
+### P0-A：受管项目可读到真实订单行，而不只读元数据
+
+`sa db row TABLE ZERO_BASED_ROW --checkpointed ...` 用相同的已发布版本，再根据该行所属段
+分别向宿主获取其全部整数列对象。每个对象都需要自己的 read grant：仅允许 manifest / 版本元数据、
+只允许 ID、只允许金额、只允许另一段均不能得到任何行字节。列文件名严格对应表名、段号、列号
+和可选的规范数字改写 epoch；核对每个对象完整字节数与 SHA-256 后才输出。输出中的
+`row_hex` 是该行固定宽度的原始小端编码，不是 SQL 字符串；`wal_tip: not-read`
+始终明确说明这不是实时查询。例（以真正被引用的文件名为准）：
+
+```sh
+sa db row Orders_2026 0 --checkpointed \
+  '--allow-read=$PROJECT/Orders_2026.manifest' '--allow-read=$PROJECT/Orders_2026.meta.2' \
+  '--allow-read=$PROJECT/Orders_2026.col0.0.dat' '--allow-read=$PROJECT/Orders_2026.col1.0.dat'
+```
+
+仅接受 u8/i8/u16/i16/u32/i32/u64/i64 的非空普通整数列：最多 64 列、512 字节/行、
+每个被读取对象最多 16 MiB、同一行所有列合计最多扫描 64 MiB。不支持的类型/大小明确拒绝。
+为了核对文件摘要，这个版本会读目标段的整列，**不能拿它声称点查提速**。不检查或读取不相关的段、
+索引和 WAL，也不证明未改造的 FFI、缓存、写路径和整个 DB 都已隔离。
+
+已安装宿主 `a22fd264…` 和插件 `5e8f4fb6…` 的 12 个实际 CLI 场景，4 次成功、8 次
+缺权或行尚未 checkpoint，并验证没有部分输出。覆盖两个段、负金额 -890、最后一行，
+以及新提交仍在 WAL 时不可从历史视图读取。每次都核对项目文件集和完整摘要不变。
+原来 7 个状态场景、10 个 schema 场景和唯一键提交验收也通过。
+
+```sh
+python3 verification/check_published_row_cli.py "$SCOPED_SA" "$TEST_PLUGIN_HOME" "$TEST_PLUGIN_HOME/installed/db/current/libdb.so" "$OWNED_WORK_DISK"
+```
