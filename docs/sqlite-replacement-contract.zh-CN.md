@@ -1,0 +1,22 @@
+# SQLite 完全退出发布产品：可验收的兼容边界
+
+**状态：未替代；未切默认，没有迁移或改写用户数据。** 终点是发布产品通过自有 `sa_plugin_db` 提供现有业务和公开接口承诺，不在安装或运行时链接、加载或回退到 SQLite。SQLite 仅可作为独立测试对照或经批准的、与发布产物分离的迁移工具。读多、单表或某个性能项目通过，均为中间结果。
+
+## 已钉住的直接证据
+
+| 对象与固定版本 | 看到了什么 | 不证明什么 |
+|---|---|---|
+| [SCI prelude](https://github.com/layola13/sci/blob/6a90a9e7f8f4db6bcca83fd4c7bed0a15bd8ff83/sa_std/db/prelude.sa) 与[正本门面](https://github.com/layola13/sci/blob/6a90a9e7f8f4db6bcca83fd4c7bed0a15bd8ff83/sa_std/db/storage/plugin_sqlite.sa) | prelude 导入门面；`sa_std/plugin_sqlite.sa` 为相同内容的兼容副本。每份 14 个宏：开关、exec/query_json、prepare、五种 bind、step_json、reset、clear、finalize。两处 .sla 是导入路径。 | 14 个宏不是 28 个不同功能；源码导入不等于每个二进制都会载入 SQLite，也不是外部调用方清单。 |
+| [Node 声明](https://github.com/layola13/sa_plugin_node/blob/ffe3fec1536d1e7fa9ea7f9c1998bff96bd25e44/node_extra.sai) 与[实际装载器](https://github.com/layola13/sa_plugin_node/blob/ffe3fec1536d1e7fa9ea7f9c1998bff96bd25e44/src/node_saasm_extra.zig#L9475-L9490) | 37 个声明与本版同名 Zig 导出对应。除了上述语句类，还有状态/版本、changes/last_insert_rowid、分步备份、session/changeset/patchset、tag store。此实现运行时动态打开系统库。 | 只查静态链接依赖会漏。某接口被声明、某符号存在，并不说明它已经接自有引擎。 |
+| [SCI 原生低级 shim](https://github.com/layola13/sci/blob/6a90a9e7f8f4db6bcca83fd4c7bed0a15bd8ff83/src/runtime/sa_std/core_util.zig#L292-L310)、[C 发射](https://github.com/layola13/sci/blob/6a90a9e7f8f4db6bcca83fd4c7bed0a15bd8ff83/src/emit_c/binding_emit_task_chan_pthread_sqlite.zig#L66-L85)、[JS](https://github.com/layola13/sci/blob/6a90a9e7f8f4db6bcca83fd4c7bed0a15bd8ff83/src/emit_js/shims_misc_chan_mem_globals.zig#L367-L379) | 另有原生、生成 C/JS 的 prepare/step/finalize 固定返回实现及演示。它们与 Node 的真实数据库路径不同。 | 能链接、返回成功或声称有一行，不是结果正确。实际业务见证必须读回改变过的值、检查第二次取行和关闭行为。Windows 声明需另测，不能外推。 |
+| [自有库 README](https://github.com/layola13/sa_plugin_db/blob/5451386493bb09326ef56ce544d8610e7c692829/README.md#L1-L22)、[事务入口与提交选择](https://github.com/layola13/sa_plugin_db/blob/5451386493bb09326ef56ce544d8610e7c692829/src/table.zig) | 现成的是有类型列存储和读句柄；实现有持久磁盘单表事务、WAL/检查点与另一种小事务提交路径。不同入口与输入可能走不同路径。 | 有 WAL 不等于完整 SQL、跨表原子性或所有确认/恢复要求已满足。进程正常重开不是断电证明。 |
+
+范围：以上是指定版本的发布源、门面与声明。未在此把所有外部应用、所有发行包或平台标为已审，文档示例与测试引用也不计为现网使用量。PG/MySQL 客户端及 Redis 不是被替换的本地 SQLite 引擎。保留兼容符号名可以是合法设计；必须验证背后执行者，而非只删字符串。
+
+## 封板顺序
+
+1. **先保护数据。** 表名是 schema 标识符，不是访问授权；主根与所有附属文件须有对象级授权。持久写者须以已发布版本为准，不得凭本进程缓存确认别人的提交。正常串行换写者、并发写/读快照、事务可见性、重开、持久性与各平台分别列证据，不能互相代签。
+2. **签业务与公共契约。** 把应用、发布目标、导出、后端/平台、数据类型、空值、错误、文件格式、快照与事务需求逐项记录。区分业务实际使用与对外已承诺的功能；对外 SQL 文本入口不能因内部应用只用点查而直接裁剪。记录旧 statement 生命周期、绑定/清理和结果类型；单独签备份、变更集、跨表订单与库存一起提交/回滚，以及旧数据读取或迁移。
+3. **同一份业务输入，通过两个真正的引擎。** 数据与安装物固定；比完整结果、类型与排序、错误、确认后状态和恢复。分清已测能力、明确不支持、未测。并列测试夹具可以保留 SQLite，但不能把测试包装器、模拟返回值、关闭同步、降低隔离或静默回退当成功。性能另记完整事务或取完结果的吞吐、请求级 p99、CPU、错误和同窗散布；记录句柄/连接复用次数。
+4. **只读迁移演练与回滚。** 不改旧库；向全新自有库导入自有夹具，核对逐表数量、逻辑值与关系/约束、索引结果、备份还原；验证中止与重复运行不影响原件。真实数据迁移、切流或删除旧数据均需单独授权，演练成功不是执行许可。
+5. **发布门。** 在干净构建和未安装 SQLite 的隔离运行环境中，盘点发布包、依赖、动态装载与后端回退；所有对外支持的业务和接口走真实自有引擎，含错误与诊断。对照/迁移工具和依赖不进入发布产品。发布矩阵、产物哈希、执行过的测试名称/数量、原始结果、失败和跳过均可回溯。缺任一必需功能时保持未完成，不靠删除 API 或宣称只支持子集达标。
