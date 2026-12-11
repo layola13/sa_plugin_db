@@ -671,3 +671,18 @@ python3 verification/check_owned_begin_catalog.py "$HOST" "$CURRENT_HOME" "$PREV
 ```
 
 [目录/旧格式及保留的 WAL、只读调用方和安装产物证据](../verification/evidence/owned-begin-catalog.json)
+
+### Qmod 分组事务：排队不是业务确认
+
+这一节针对 Linux、同进程 Qmod 分组写入，不是把 Node 默认存储切到原生 DB。对准备好的提交单元，`groupSubmit` 先校验基底的 epoch 和摘要、检查长度加法、取得一个队列空位，然后才一起更新队列和预计 WAL 长度。游标、队列位置、预计长度在接纳前不会被这个请求改变。未建立协调器时，分配失败返回普通错误，不以进程 panic 代替错误。空闲时从 epoch 缓存读取的是同一条记录内的 epoch/摘要；查询 WAL 长度只把“文件不存在”当作 0。退回独占路径时释放的是原先取得的那个协调器。
+
+接纳只是内存状态，不能作为下单成功的依据。写入线程仍须等原有 WAL 批次同步、发布完成边界及逐请求确认。这里不把不确定提交当作回滚，不改幂等或补单规则。这个补丁也不消除其他路径的分配失败，不把以根目录字符串建键的相关缓存升级成对象授权。
+
+可在项目根目录重跑命名用例（Zig 0.17.0、Linux x86-64，`WORK` 先创建在自己的工作盘上）。它会核对真实测试名、非零执行数、每次的确认 epoch 和整表金额总和，输出每个进程的结果。它只用临时自有订单式数据，不启动生产服务，不模拟存储损坏或掉电。
+
+```sh
+python3 verification/check_group_admission.py --zig "$ZIG" --sio ../sci/src/sa_io.zig --work "$WORK"
+zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-sal-facade check-interfaces check-order-reconciliation
+```
+
+三次新进程各写四次、每次更新 600 行；两个顺序更新后另有两个正常并发更新。每次都必须收到四个成功结果，最终 epoch 恰好前进四步，金额总和必为最后一个完整事务的结果，不能是两批数据混合。实际记录见 [group-write-admission.json](../verification/evidence/group-write-admission.json)。未验证：跨机器/硬件掉电、内存耗尽实机行为、字符串别名之间的协调、完整 WAL 检查点、全部托管 CLI 路径，亦不代表 SQLite 已替换。

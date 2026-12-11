@@ -1,0 +1,120 @@
+{
+  "backend": "real qmod registration + execQuery; no managed Qmod permission claim",
+  "base": "02f497c49ace945c4007d0b0fcc1f38370085f5d",
+  "direct_executable_sha256": "0af5353a53eb3f60d80d39943af87a32deabdd81a0d11f5443af5253e966d84c",
+  "direct_runs": [
+    {
+      "ack_epoch": 5,
+      "base_epoch": 1,
+      "final_sum": 28200,
+      "ordinary_updates": 4,
+      "rows": 600
+    },
+    {
+      "ack_epoch": 5,
+      "base_epoch": 1,
+      "final_sum": 18600,
+      "ordinary_updates": 4,
+      "rows": 600
+    },
+    {
+      "ack_epoch": 5,
+      "base_epoch": 1,
+      "final_sum": 18600,
+      "ordinary_updates": 4,
+      "rows": 600
+    }
+  ],
+  "documented_runner_independent_workdir": {
+    "executable_sha256": "80a6c58cef8bf5c27b4772d8ac57b3b286c214f63163181a5677ca36cd736e08",
+    "observations": [
+      {
+        "ack_epoch": 5,
+        "base_epoch": 1,
+        "final_sum": 28200,
+        "rows": 600
+      },
+      {
+        "ack_epoch": 5,
+        "base_epoch": 1,
+        "final_sum": 28200,
+        "rows": 600
+      },
+      {
+        "ack_epoch": 5,
+        "base_epoch": 1,
+        "final_sum": 18600,
+        "rows": 600
+      }
+    ]
+  },
+  "named_test": "qmod ordinary admitted group updates preserve the durable frontier",
+  "not_covered": [
+    "old unpublished workspace/binaries not claimed recovered",
+    "Node provider/default switch and complete SQLite API",
+    "native power loss and actual I/O or allocation failures",
+    "root identity, legacy command permissions and non-Linux",
+    "group frontier mirror memory failure, legacy checkpoint and process-wide byte-path aliasing"
+  ],
+  "official_build": {
+    "cmd": "zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-sal-facade check-interfaces check-order-reconciliation --summary all",
+    "libdb_sha256": "8fd450fb47918bc200a99acfe673e4004d115e09a80ee34514b815121415f048",
+    "qualified_output": [
+      "db.sal facade covers db.sai: declared=321 facade_calls=321",
+      "db ABI symbols match: declared=321 exported_sa_db=321"
+    ],
+    "summary": "Build Summary: 14/14 steps succeeded"
+  },
+  "official_orders_reconciliation": {
+    "actual": {
+      "actual_commit_succeeded": true,
+      "epoch": 2,
+      "rows": 1
+    },
+    "actual_io_error": false,
+    "actual_successful_marker": {
+      "commit_marker_and_manifest_match": true,
+      "epoch": 2,
+      "metadata_bytes": 1441,
+      "pending_removed_after_confirmation": true
+    },
+    "blind_retries": 0,
+    "business_receipt": "deliberately_withheld_after_normal_commit",
+    "final_rows": 1,
+    "fresh_reconcile": [
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "confirmed_by_identity_and_amount"
+      },
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "confirmed_by_identity_and_amount"
+      },
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "conflict_stop"
+      },
+      {
+        "epoch": 2,
+        "rows": 1,
+        "state": "pending_not_found"
+      }
+    ],
+    "hardware_power_loss_test": false,
+    "library_sha256": "8fd450fb47918bc200a99acfe673e4004d115e09a80ee34514b815121415f048"
+  },
+  "platform": "Linux x86_64; ReleaseSafe; normal synchronization; fresh owned fixture per process",
+  "sci_source": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "source_sha256": {
+    "src/db_stub.zig": "934071c869b8f0edc704e67735fda1c4b58f11d1ed39aaed7397e0ee5772d81b",
+    "src/table.zig": "10381fa34efb2ef47dd05e05ef845ca43ee7a2dbea817e62e2e5c00e433f9522",
+    "verification/check_group_admission.py": "0db4cae1612d2d842446ddf842e9e0ad1228ef56b2b15732f9c6c08ffdc876ca"
+  },
+  "zig": {
+    "sdk_sha256": "7c61539af19fa4082c94848f1c2b57b89e76dc6cfd5bd4c57764c3caf8f82272",
+    "version": "0.17.0"
+  }
+}

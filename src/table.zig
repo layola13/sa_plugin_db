@@ -9199,6 +9199,14 @@ fn epochTipView(allocator: std.mem.Allocator, entry: *const EpochTipCacheEntry) 
     return .{ .epoch = entry.tip_epoch, .meta_json = entry.tip_meta_json, .meta_hash = entry.tip_meta_hash, .files = files };
 }
 
+/// Admission samples the epoch and hash from one cache entry under one lock.
+pub fn groupEpochTipStamp(root_dir: []const u8, table_name: []const u8) ?struct { epoch: u64, meta_hash: [32]u8 } {
+    while (!epoch_tip_cache_mutex.tryLock()) std.atomic.spinLoopHint();
+    defer epoch_tip_cache_mutex.unlock();
+    const entry = epochTipCacheLookup(root_dir, table_name) orelse return null;
+    return .{ .epoch = entry.tip_epoch, .meta_hash = entry.tip_meta_hash };
+}
+
 /// The epoch of this process's un-folded epoch tip for a table,
 /// or null. Cache-only (no I/O): backs the read-side fold check.
 pub fn epochTipEpoch(root_dir: []const u8, table_name: []const u8) ?u64 {
@@ -9836,6 +9844,19 @@ pub fn noteWalUnitCommitted(allocator: std.mem.Allocator, root_dir: []const u8, 
 /// The table WAL's current byte length (0 when absent).
 pub fn walByteLen(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) u64 {
     return walFileSize(allocator, root_dir, table_name);
+}
+
+/// Queue admission must distinguish a missing WAL from an unreadable length.
+/// This is not a root authorization API and opens no writer.
+pub fn groupWalByteLen(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!u64 {
+    const path = try walFilePath(allocator, root_dir, table_name);
+    defer allocator.free(path);
+    const stat = sio.cwd().statFile(path) catch |err| switch (err) {
+        error.FileNotFound => return 0,
+        else => return TableError.StorageUnavailable,
+    };
+    if (stat.kind != .file) return TableError.StorageUnavailable;
+    return stat.size;
 }
 
 pub fn appendEpochCommitWal(

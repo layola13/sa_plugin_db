@@ -3391,7 +3391,7 @@ fn groupLock() void {
     while (!group_mutex.tryLock()) std.atomic.spinLoopHint();
 }
 
-fn groupStateFor(table_name: []const u8) *GroupTableState {
+fn groupStateFor(table_name: []const u8) ExecError!*GroupTableState {
     groupLock();
     defer group_mutex.unlock();
     if (!group_states_init) {
@@ -3399,10 +3399,13 @@ fn groupStateFor(table_name: []const u8) *GroupTableState {
         group_states_init = true;
     }
     if (group_states.get(table_name)) |state| return state;
-    const state = std.heap.page_allocator.create(GroupTableState) catch @panic("group commit state OOM");
-    state.* = .{ .queue = std.array_list.Managed(*GroupRequest).init(std.heap.page_allocator) };
-    const key = std.heap.page_allocator.dupe(u8, table_name) catch @panic("group commit state OOM");
-    group_states.put(key, state) catch @panic("group commit state OOM");
+    const alloc = std.heap.page_allocator;
+    const state = alloc.create(GroupTableState) catch return ExecError.OutOfMemory;
+    errdefer alloc.destroy(state);
+    state.* = .{ .queue = std.array_list.Managed(*GroupRequest).init(alloc) };
+    const key = alloc.dupe(u8, table_name) catch return ExecError.OutOfMemory;
+    errdefer alloc.free(key);
+    group_states.put(key, state) catch return ExecError.OutOfMemory;
     return state;
 }
 
@@ -3472,23 +3475,22 @@ fn groupRecoverIfPoisoned(allocator: std.mem.Allocator, table_name: []const u8, 
 /// group submissions decline (and their callers queue up here
 /// in turn), so the fallback's solo append is the only commit
 /// motion for the table (docs §11.1).
-fn groupEnterExclusive(allocator: std.mem.Allocator, table_name: []const u8) ExecError!void {
-    const state = groupStateFor(table_name);
+fn groupEnterExclusive(allocator: std.mem.Allocator, table_name: []const u8) ExecError!*GroupTableState {
+    const state = try groupStateFor(table_name);
     while (true) {
         try groupRecoverIfPoisoned(allocator, table_name, state);
         groupLock();
         if (state.queue.items.len == 0 and !state.leader_active and !state.exclusive) {
             state.exclusive = true;
             group_mutex.unlock();
-            return;
+            return state;
         }
         group_mutex.unlock();
         sio.io().sleep(.fromNanoseconds(200_000), .awake) catch {};
     }
 }
 
-fn groupExitExclusive(table_name: []const u8) void {
-    const state = groupStateFor(table_name);
+fn groupExitExclusive(state: *GroupTableState) void {
     groupLock();
     state.exclusive = false;
     group_mutex.unlock();
@@ -3644,7 +3646,7 @@ fn groupSubmit(
     prepared: *const PreparedEpochUnit,
     unit_bytes: []const u8,
 ) GroupError!void {
-    const state = groupStateFor(table_name);
+    const state = try groupStateFor(table_name);
     try groupRecoverIfPoisoned(allocator, table_name, state);
     // With an empty queue, make sure a staging tip entry exists
     // when the WAL holds a pure epoch stream, so the submit-time
@@ -3670,66 +3672,57 @@ fn groupSubmit(
         .meta_json = prepared.meta_json,
         .base_epoch = base_epoch,
         .base_hash = base_hash,
-        .new_epoch = base_epoch + 1,
+        .new_epoch = std.math.add(u64, base_epoch, 1) catch return ExecError.StorageUnavailable,
         .expected_pre_len = 0,
     };
 
-    var become_leader = false;
-    groupLock();
-    if (state.exclusive) {
-        // A locked-flow fallback commit is in progress; its
-        // solo append must not interleave with a batch.
-        group_mutex.unlock();
-        return error.GroupDeclined;
-    }
-    // Re-derive the chain whenever the queue is idle: with no
-    // units in flight there is no in-memory base to protect,
-    // and re-deriving keeps the coordinator exact across solo
-    // (locked-path) commits and long idle gaps.
-    if (!state.chain_valid or (state.queue.items.len == 0 and !state.leader_active)) {
-        if (table_mod.epochTipEpoch(".", table_name)) |tip_epoch| {
-            state.chain_epoch = tip_epoch;
-            state.chain_hash = table_mod.epochTipMetaHash(".", table_name) orelse std.mem.zeroes([32]u8);
-        } else {
-            const witness = table_mod.readActiveManifestWitness(allocator, ".", table_name) catch |err| {
-                group_mutex.unlock();
-                return mapTableError(err);
-            };
-            state.chain_epoch = witness.epoch;
-            state.chain_hash = witness.meta_hash;
-        }
-        state.staging_wal_len = table_mod.walByteLen(allocator, ".", table_name);
-        state.frontier_len = state.staging_wal_len;
-        // Everything already in the file reached it through a
-        // synced append (phase-1 commits sync synchronously),
-        // so the chain tip at derive time is durable.
-        state.frontier_epoch = state.chain_epoch;
-    }
-    if (state.chain_epoch != base_epoch or !std.mem.eql(u8, &state.chain_hash, &base_hash)) {
-        group_mutex.unlock();
-        return error.StaleBase;
-    }
-    req.expected_pre_len = state.staging_wal_len;
-    state.staging_wal_len += unit_bytes.len;
-    state.unappended_bytes += unit_bytes.len;
-    state.chain_epoch = req.new_epoch;
-    state.chain_hash = hashBytes(prepared.meta_json);
-    state.chain_valid = true;
-    state.queue.append(req) catch {
-        group_mutex.unlock();
-        return ExecError.OutOfMemory;
-    };
-    if (!state.leader_active) {
-        state.leader_active = true;
-        become_leader = true;
-    }
-    groupPublishLocked(state, table_name);
-    // Extend the staging tip inside the same critical section,
-    // so a concurrent stager never observes the projected
-    // length ahead of the tip entry it validates against.
-    table_mod.epochTipNoteQueuedAppend(".", table_name, base_epoch, base_hash, req.expected_pre_len, req.expected_pre_len + unit_bytes.len, prepared.files.items, prepared.meta_json);
-    group_mutex.unlock();
+    const become_leader = admit: {
+        groupLock();
+        defer group_mutex.unlock();
+        if (state.exclusive) return error.GroupDeclined;
 
+        // Stage all fallible work in locals. A rejected submission must
+        // not advance the chain, projected length or durable frontier.
+        const derive = !state.chain_valid or (state.queue.items.len == 0 and !state.leader_active);
+        var chain_epoch = state.chain_epoch;
+        var chain_hash = state.chain_hash;
+        var pre_len = state.staging_wal_len;
+        if (derive) {
+            if (table_mod.groupEpochTipStamp(".", table_name)) |tip| {
+                chain_epoch = tip.epoch;
+                chain_hash = tip.meta_hash;
+            } else {
+                const witness = table_mod.readActiveManifestWitness(allocator, ".", table_name) catch |err| return mapTableError(err);
+                chain_epoch = witness.epoch;
+                chain_hash = witness.meta_hash;
+            }
+            pre_len = table_mod.groupWalByteLen(allocator, ".", table_name) catch |err| return mapTableError(err);
+        }
+        if (chain_epoch != base_epoch or !std.mem.eql(u8, &chain_hash, &base_hash))
+            return error.StaleBase;
+        const post_len = std.math.add(u64, pre_len, unit_bytes.len) catch return ExecError.StorageUnavailable;
+        const extra = std.math.add(u64, state.unappended_bytes, unit_bytes.len) catch return ExecError.StorageUnavailable;
+        try state.queue.ensureUnusedCapacity(1);
+
+        // Admission only: readers/clients still wait for the existing
+        // fdatasync and acknowledgment path before this unit is durable.
+        req.expected_pre_len = pre_len;
+        state.queue.appendAssumeCapacity(req);
+        if (derive) {
+            state.frontier_len = pre_len;
+            state.frontier_epoch = chain_epoch;
+        }
+        state.staging_wal_len = post_len;
+        state.unappended_bytes = extra;
+        state.chain_epoch = req.new_epoch;
+        state.chain_hash = hashBytes(prepared.meta_json);
+        state.chain_valid = true;
+        const start = !state.leader_active;
+        state.leader_active = true;
+        groupPublishLocked(state, table_name);
+        table_mod.epochTipNoteQueuedAppend(".", table_name, base_epoch, base_hash, pre_len, post_len, prepared.files.items, prepared.meta_json);
+        break :admit start;
+    };
     if (become_leader) groupLead(allocator, table_name, state);
     if (cell.wait()) |err| return err;
 }
@@ -3749,7 +3742,7 @@ fn commitWriteTableGroup(allocator: std.mem.Allocator, write_table: *WriteTable)
     }
     if (!any_dirty) return;
     const table_name = write_table.parsed.value.table_name;
-    const next_epoch = write_table.parsed.value.epoch + 1;
+    const next_epoch = std.math.add(u64, write_table.parsed.value.epoch, 1) catch return ExecError.StorageUnavailable;
 
     var owned_paths = std.array_list.Managed([]const u8).init(allocator);
     defer {
@@ -4030,10 +4023,9 @@ fn evalWriteDbQmod(allocator: std.mem.Allocator, source: []const u8, main_name: 
         }
         // Take the exclusive token before the locked flow on
         // every exit path (see the read-write wrapper).
-        try groupEnterExclusive(allocator, table_name);
-        const result = evalWriteDbQmodLocked(allocator, source, main_name, table_name, params_path, meter);
-        groupExitExclusive(table_name);
-        return result;
+        const owner = try groupEnterExclusive(allocator, table_name);
+        defer groupExitExclusive(owner);
+        return evalWriteDbQmodLocked(allocator, source, main_name, table_name, params_path, meter);
     }
     return evalWriteDbQmodLocked(allocator, source, main_name, table_name, params_path, meter);
 }
@@ -4042,7 +4034,7 @@ fn evalWriteDbQmod(allocator: std.mem.Allocator, source: []const u8, main_name: 
 /// mirrors `evalWriteDbQmodLocked` statement for statement;
 /// only the staging source and the commit differ.
 fn evalWriteDbQmodGroupOnce(allocator: std.mem.Allocator, source: []const u8, main_name: []const u8, table_name: []const u8, params_path: ?[]const u8, meter: *FuelMeter) GroupError!?u64 {
-    const gstate = groupStateFor(table_name);
+    const gstate = try groupStateFor(table_name);
     {
         groupLock();
         gstate.staging_in_flight += 1;
@@ -4226,10 +4218,9 @@ fn evalReadWriteDbQmod(allocator: std.mem.Allocator, source: []const u8, main_na
         // queued its freshness check would fail the exec
         // spuriously; with a batch in flight its solo append
         // would interleave with the batch.
-        try groupEnterExclusive(allocator, grants.write_table);
-        const result = evalReadWriteDbQmodLocked(allocator, source, main_name, grants, params_path, meter);
-        groupExitExclusive(grants.write_table);
-        return result;
+        const owner = try groupEnterExclusive(allocator, grants.write_table);
+        defer groupExitExclusive(owner);
+        return evalReadWriteDbQmodLocked(allocator, source, main_name, grants, params_path, meter);
     }
     return evalReadWriteDbQmodLocked(allocator, source, main_name, grants, params_path, meter);
 }
@@ -4239,7 +4230,7 @@ fn evalReadWriteDbQmod(allocator: std.mem.Allocator, source: []const u8, main_na
 /// body statement for statement; only the staging source and
 /// the commit differ.
 fn evalReadWriteDbQmodGroupOnce(allocator: std.mem.Allocator, source: []const u8, main_name: []const u8, grants: ReadWriteGrant, params_path: ?[]const u8, meter: *FuelMeter) GroupError!?u64 {
-    const gstate = groupStateFor(grants.write_table);
+    const gstate = try groupStateFor(grants.write_table);
     {
         groupLock();
         gstate.staging_in_flight += 1;
@@ -7083,6 +7074,50 @@ fn groupTestSum(allocator: std.mem.Allocator, hash: []const u8) !u64 {
     defer run.deinit(allocator);
     try std.testing.expectEqual(@as(u8, 0), run.ok.code);
     return run.ok.result_u64.?;
+}
+
+test "qmod ordinary admitted group updates preserve the durable frontier" {
+    var cwd = try sio.cwd().openDir(".", .{});
+    defer cwd.close();
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try (sio.Dir{ .inner = tmp.dir }).setAsCwd();
+    defer cwd.setAsCwd() catch {};
+    const a = std.testing.allocator;
+    const rows: u32 = 600;
+    const f = try concSetup(a, tmp, rows, 5);
+    defer concFreeFixture(a, f);
+    try std.testing.expectEqual(@as(u64, rows * 5), try groupTestSum(a, f.sum_hash));
+    const base = (try table_mod.readActiveManifestWitness(a, ".", "conc")).epoch;
+    const owner = try groupEnterExclusive(a, "conc");
+    try std.testing.expect(owner.exclusive);
+    groupExitExclusive(owner);
+    var prior: u64 = 0;
+    for ([_]u64{ 11, 23 }, 1..) |value, step| {
+        try groupTestWriteParams(tmp, "regular.params", value);
+        var write = GroupWriterCtx{ .hash = f.setall_hash, .params = "regular.params", .expect = value };
+        write.work();
+        try std.testing.expect(write.ok);
+        const snap = table_mod.groupWalState(".", "conc");
+        try std.testing.expectEqual(base + step, snap.frontier_epoch);
+        try std.testing.expect(snap.frontier_len > prior and !snap.active and snap.projected_extra == 0);
+        prior = snap.frontier_len;
+    }
+    try std.testing.expectEqual(@as(u64, rows * 23), try groupTestSum(a, f.sum_hash));
+    try groupTestWriteParams(tmp, "first.params", 31);
+    try groupTestWriteParams(tmp, "second.params", 47);
+    var first = GroupWriterCtx{ .hash = f.setall_hash, .params = "first.params", .expect = 31 };
+    var second = GroupWriterCtx{ .hash = f.setall_hash, .params = "second.params", .expect = 47 };
+    const worker = try std.Thread.spawn(.{}, GroupWriterCtx.work, .{&first});
+    second.work();
+    worker.join();
+    try std.testing.expect(first.ok and second.ok);
+    const snap = table_mod.groupWalState(".", "conc");
+    try std.testing.expect(!snap.active and snap.projected_extra == 0 and snap.frontier_len != 0);
+    try std.testing.expectEqual(base + 4, snap.frontier_epoch);
+    const sum = try groupTestSum(a, f.sum_hash);
+    try std.testing.expect(sum == rows * 31 or sum == rows * 47);
+    std.debug.print(" ordinary_updates=4 base_epoch={d} ack_epoch={d} rows={d} sum={d} ", .{ base, snap.frontier_epoch, rows, sum });
 }
 
 test "qmod group commit acks concurrent writers only after the sync lands" {
