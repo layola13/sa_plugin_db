@@ -1,0 +1,116 @@
+//! Linux explicit transaction WAL sink. The caller owns and keeps the
+//! fsync-capable table-lock directory alive. This binds file I/O to that
+//! object; it is not a substitute for authorizing who can acquire the root.
+const std = @import("std");
+const builtin = @import("builtin");
+const linux = std.os.linux;
+const schema = @import("schema.zig");
+const How = extern struct { flags: u64, mode: u64, resolve: u64 };
+const beneath_no_links_or_mounts: u64 = 0x08 | 0x02 | 0x04 | 0x01;
+pub const Error = error{ StorageUnavailable, CommitUncertain };
+const OpenError = error{ Absent, Exists, Unavailable };
+
+fn under(dir: i32, name: [*:0]const u8, flags: linux.O, mode: u32) OpenError!i32 {
+    const how = How{ .flags = @as(u32, @bitCast(flags)), .mode = mode, .resolve = beneath_no_links_or_mounts };
+    while (true) {
+        const rc = linux.syscall4(.openat2, @bitCast(@as(isize, dir)), @intFromPtr(name), @intFromPtr(&how), @sizeOf(How));
+        switch (linux.errno(rc)) {
+            .SUCCESS => return @intCast(rc),
+            .INTR => continue,
+            .NOENT => return error.Absent,
+            .EXIST => return error.Exists,
+            else => return error.Unavailable,
+        }
+    }
+}
+
+const Identity = struct { ino: u64, mnt: u64, major: u32, minor: u32 };
+fn regular(fd: i32) error{Unavailable}!Identity {
+    var st: linux.Statx = undefined;
+    while (true) {
+        const rc = linux.statx(fd, "", linux.AT.EMPTY_PATH, .{ .TYPE = true, .NLINK = true, .INO = true, .MNT_ID = true }, &st);
+        switch (linux.errno(rc)) { .SUCCESS => break, .INTR => continue, else => return error.Unavailable }
+    }
+    if (!st.mask.TYPE or !st.mask.NLINK or !st.mask.INO or !st.mask.MNT_ID or !linux.S.ISREG(st.mode) or st.nlink != 1)
+        return error.Unavailable;
+    return .{ .ino = st.ino, .mnt = st.mnt_id, .major = st.dev_major, .minor = st.dev_minor };
+}
+
+const Target = struct { fd: i32, created: bool, id: Identity };
+fn acquire(dir: i32, path: [*:0]const u8) error{StorageUnavailable}!Target {
+    // No existing device or named pipe is opened for writing in order to
+    // inspect it. First pin and identify an existing object with O_PATH.
+    for (0..2) |_| {
+        const pinned = under(dir, path, .{ .PATH = true, .CLOEXEC = true }, 0) catch |err| switch (err) {
+            error.Absent => {
+                // Same ordinary create permission request as the previous
+                // storage API. The caller's umask still applies; no chmod.
+                const fd = under(dir, path, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .APPEND = true, .NOFOLLOW = true, .CLOEXEC = true }, 0o666) catch |ce| switch (ce) {
+                    error.Exists => continue,
+                    else => return error.StorageUnavailable,
+                };
+                errdefer _ = linux.close(fd);
+                return .{ .fd = fd, .created = true, .id = regular(fd) catch return error.StorageUnavailable };
+            },
+            else => return error.StorageUnavailable,
+        };
+        defer _ = linux.close(pinned);
+        const id = regular(pinned) catch return error.StorageUnavailable;
+        // Reopen only the kernel object we already own (not a user pathname).
+        var buf: [48]u8 = undefined;
+        const proc = std.fmt.bufPrintSentinel(&buf, "/proc/self/fd/{d}", .{pinned}, 0) catch return error.StorageUnavailable;
+        const fd: i32 = while (true) {
+            const rc = linux.openat(linux.AT.FDCWD, proc.ptr, .{ .ACCMODE = .WRONLY, .APPEND = true, .CLOEXEC = true, .NONBLOCK = true, .NOCTTY = true }, 0);
+            switch (linux.errno(rc)) { .SUCCESS => break @intCast(rc), .INTR => continue, else => return error.StorageUnavailable }
+        };
+        errdefer _ = linux.close(fd);
+        if (!std.meta.eql(id, regular(fd) catch return error.StorageUnavailable)) return error.StorageUnavailable;
+        return .{ .fd = fd, .created = false, .id = id };
+    }
+    return error.StorageUnavailable;
+}
+
+pub fn append(dir: i32, table_name: []const u8, bytes: []const u8) Error!void {
+    if (comptime builtin.os.tag != .linux) return error.StorageUnavailable;
+    if (!schema.isTableIdentifier(table_name)) return error.StorageUnavailable;
+    if (bytes.len == 0) return;
+    var name: [256]u8 = undefined;
+    const leaf = std.fmt.bufPrintSentinel(&name, "{s}.wal", .{table_name}, 0) catch return error.StorageUnavailable;
+    const target = try acquire(dir, leaf.ptr);
+    defer _ = linux.close(target.fd);
+    var sent: usize = 0;
+    while (sent < bytes.len) {
+        const len = @min(bytes.len - sent, 1024 * 1024);
+        const rc = linux.write(target.fd, bytes[sent..].ptr, len);
+        switch (linux.errno(rc)) {
+            .SUCCESS => { if (rc == 0 or rc > len) return error.CommitUncertain; sent += rc; },
+            .INTR => continue,
+            else => return error.CommitUncertain,
+        }
+    }
+    while (true) switch (linux.errno(linux.fdatasync(target.fd))) { .SUCCESS => break, .INTR => continue, else => return error.CommitUncertain };
+    if (target.created) {
+        while (true) switch (linux.errno(linux.fsync(dir))) { .SUCCESS => break, .INTR => continue, else => return error.CommitUncertain };
+    }
+    // Fail uncertain rather than call a replaced/detached publication
+    // confirmed. Cooperating writers still require the existing exclusive lock.
+    const current = under(dir, leaf.ptr, .{ .PATH = true, .CLOEXEC = true }, 0) catch return error.CommitUncertain;
+    defer _ = linux.close(current);
+    if (!std.meta.eql(target.id, regular(current) catch return error.CommitUncertain)) return error.CommitUncertain;
+}
+
+test "normal WAL append remains with its opened directory after an owner renames it" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(io, "orders", .default_dir);
+    var dir = try tmp.dir.openDir(io, "orders", .{ .iterate = true });
+    defer dir.close(io);
+    try append(dir.handle, "Orders_2026", "one\n");
+    try tmp.dir.rename("orders", tmp.dir, "orders-archived", io);
+    try append(dir.handle, "Orders_2026", "two\n");
+    const result = try tmp.dir.readFileAlloc(io, "orders-archived/Orders_2026.wal", std.testing.allocator, .limited(128));
+    defer std.testing.allocator.free(result);
+    try std.testing.expectEqualStrings("one\ntwo\n", result);
+}

@@ -105,6 +105,7 @@ pub const ScopedTimer = struct {
 };
 
 pub const ExecError = error{
+    StorageUnavailable,
     CommitUncertain,
     OutOfMemory,
     InvalidFormat,
@@ -532,6 +533,7 @@ fn mapTableError(err: table_mod.TableError) ExecError {
         error.VerifyFailed => ExecError.SnapshotCorrupted,
         error.ConstraintViolation => ExecError.ConstraintViolation,
         error.CommitUncertain => ExecError.CommitUncertain,
+        error.StorageUnavailable => ExecError.StorageUnavailable,
     };
 }
 

@@ -110,6 +110,7 @@ pub const TableError = error{
     VerifyFailed,
     ConstraintViolation,
     CommitUncertain,
+    StorageUnavailable,
 };
 
 pub const TableInfo = struct {
@@ -10677,7 +10678,16 @@ fn commitWriteTransactionWal(allocator: std.mem.Allocator, tx: *WriteTransaction
     // The single durability barrier for this commit: everything needed to
     // replay the transaction is on stable storage before we ack.
     noteCommitEpochBeforePublish(allocator, tx.root_dir, tx.table_name);
-    try walAppendSync(allocator, tx.root_dir, tx.table_name, frame.items, .explicit_tx);
+    if (comptime builtin.os.tag == .linux) {
+        // A pathname captured at begin is not the object that owns the lock.
+        // Open/append the canonical WAL and sync its creation in that directory.
+        const dir = tx.write_lock.receipt_dir orelse return error.StorageUnavailable;
+        if (test_sync_gate) |gate| gate.wait();
+        @import("pinned_wal.zig").append(dir.fd(), tx.table_name, frame.items) catch |err| return switch (err) {
+            error.StorageUnavailable => error.StorageUnavailable,
+            error.CommitUncertain => error.CommitUncertain,
+        };
+    } else try walAppendSync(allocator, tx.root_dir, tx.table_name, frame.items, .explicit_tx);
     walCheckpointStateOnCommit(allocator, tx.root_dir, tx.table_name);
 
     // Mirror the legacy commit tail so a second commit is a no-op.

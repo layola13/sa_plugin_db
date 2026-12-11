@@ -197,3 +197,26 @@ legacy 发布的中途 I/O 结果等仍需分别界定。
 具名纯状态检查和真实 13/13 ReleaseSafe 构建/常规 WAL、独立作者、唯一约束与业务对账通过；
 底层 Linux 产物 SHA-256 `941dcd0c8af4fca4887b3e0d1ec2aa144a178a4ab3d3de04f2c25129e451d1a3`。
 两项纯检查验证阶段分类和 ABI 10 的表示，未注入 I/O 故障、未宣称设备真返回错误或经历断电。
+
+### P0-A/B：Linux 显式写事务把 WAL 绑定在原已打开的目录上
+
+Linux 大事务的 WAL 不再按 `begin` 时的目录字符串重新打开：在写者持有的原目录描述符下，
+只打开原表名生成的普通单链接 `.wal` 文件。已存在的文件先只定位，核对设备、挂载和 inode 后才追加；
+创建使用独占新建和原 umask，写完必须同步文件，若为新文件再同步父目录，并在回执前核对原目录内
+仍是同一对象。不能完成必要的内核对象检查时不会退回当前目录/普通路径。未开始写入的对象错误
+为 `SA_DB_ERR_IO`（8）；写入尝试后确认不了则沿用 `COMMIT_UNCERTAIN`（10），不是回滚保证。
+
+实际 ReleaseSafe ELF `b57959600b96b9f0026f2c32f4f062689d1d54e1118d42579f14ad79ec40dea4`：
+自有目录正常归档改名后，已开始的真实 256 行订单事务在原目录对象新建 9,786 字节 WAL；另一个进程
+按归档名追加 256 行，WAL 达 19,572 字节，前一段逐字节不变，旧目录名未重建。第三个进程核完
+全部 512 行 ID/金额（epoch 3）。普通多进程写者、8,192 行两批次、唯一约束和业务回执核对仍通过；
+持有/重开快照及回滚的单表流程与仅用作测试的 SQLite 3.53.1 相同。重跑：
+
+```sh
+zig build -j2 -Doptimize=ReleaseSafe check-pinned-wal check-unique-order-ack check-acknowledged-wal check-acknowledged-writers check-order-reconciliation check-sal-facade --summary all
+```
+
+这是锁持有期间**一个 WAL 写入对象**的绑定，不是对外部原始 FFI 传入的初始根目录做宿主授权。
+未在此阶段封闭写锁文件、其他分组/后台 WAL、普通 checkpoint 和全部列/索引路径；不宣称持有锁时
+一般元数据也已完全支持改名。策略需要 Linux openat2/statx 等支持；本阶段不改变其他系统。
+上面是正常重开和目录改名，不是注入故障、设备断电或整库替换证明。

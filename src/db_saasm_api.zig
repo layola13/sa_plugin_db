@@ -370,6 +370,7 @@ fn tableStatus(err: table.TableError) u32 {
         error.VerifyFailed => SA_DB_ERR_VERIFY_FAILED,
         error.ConstraintViolation => SA_DB_ERR_CONSTRAINT,
         error.CommitUncertain => SA_DB_ERR_COMMIT_UNCERTAIN,
+        error.StorageUnavailable => SA_DB_ERR_IO,
     };
 }
 
