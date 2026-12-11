@@ -465,3 +465,17 @@ python3 verification/check_managed_insert_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_H
 ```
 
 这不是完整订单对账：`--checkpointed` 在未 checkpoint 时可能看不到已确认行；`--current` 此阶段明确不可用，不能把旧快照的 miss 当作重交依据。下一道门槛是在同一托管通道以业务 ID 做提交后的最新读取、与旧快照区分，并强制与证明唯一约束。恢复、通用写操作、跨表、其他平台、真实介质掉电及替换交付依赖均未由本节验证。
+
+### 真正的最新读取：`sa db select TABLE --current`（Linux x86-64）
+
+新操作 11 将预期清单与完整 WAL 在同一张表的共享锁下捕获；这才是本次读取的时间点。投影与过滤沿用同一参数 SELECT：基于相同清单哈希校验 checkpoint 文件，叠加连续且全部提交的普通整型 INSERT 事务，结果整体返回；没有恢复、写回、隐式 checkpoint、部分结果或回退到旧快照。清单变化、写锁忙、旧宿主、未支持的 WAL 或超过本节上限时，明确不可用；权限不足报告拒绝。读完以后表仍可继续发展，一次调用不是长期持有的事务。
+
+以 `Orders_2026` 的普通业务夹具验证：确认 #62401/−495 和 #62402/725 后清单始终为 epoch 0；原先持有的原生只读句柄仍为 0 行 / epoch 0，显式旧 checkpoint 查询 miss，新的托管 `--current` 查询却在没有 checkpoint 的情况下返回正确行及真实 epoch 1/2。一次原生 checkpoint 之后，再次托管写入时，新的当前查询分别读到磁盘旧行和新 WAL 的行。与测试专用 SQLite 3.53.1 比较，全部内容一致；8 个缺少单项读授权、旧操作 10 宿主、写锁忙和缺少所需列文件均拒绝，文件摘要和修改时间未变。订单没有重发。无索引写原有 12 个缺权、旧宿主、竞争写及单据验收继续通过；checkpoint SELECT 14 项、行读取 12 项回归通过。
+
+同样使用前节的 Linux 构建与本地具名测试；本节独立宿主与安装插件 SHA-256：
+`9eb9c0f6ea127efa4a49e872e95809de4c7526036f3c1b7986f34d01c7d5c387`，
+`4b2e42aea3ba529b56e690168273ac491b1b3dc675f8b40c416f35f7ca72f37e`。
+```sh
+python3 verification/check_managed_insert_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --previous-host "$PRE_INSERT_HOST" --previous-view-host "$PRE_CURRENT_HOST"
+```
+仍是有界无索引整数表（WAL ≤1 MiB），不是通用事务会话，也没有在同一托管通道证明唯一业务键；这样的当前读不能单独提供跨次提交的幂等保证。未迁移或切换任何产品。

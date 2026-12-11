@@ -352,7 +352,7 @@ const skills = [_]plugin.SkillSection{
             "db lock <table>",
             "db unlock <table>",
             "db create <schema.sadb-schema>",
-            "db select <table> --checkpointed <SQL> <--bind-i64=N|--bind-null>",
+            "db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>",
             "db insert <table> <SQL> <--bind-i64=N...>",
         },
     },
@@ -872,8 +872,9 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
         return 0;
     }
     if (std.mem.eql(u8, sub, "select")) {
-        if (argv.len >= 5 and std.mem.eql(u8, argv[4], "--current")) return error.CurrentSnapshotUnavailable;
-        if (argv.len < 7 or !std.mem.eql(u8, argv[4], "--checkpointed")) return error.UnexpectedArgument;
+        if (argv.len < 7) return error.UnexpectedArgument;
+        const current=std.mem.eql(u8,argv[4],"--current");
+        if (!current and !std.mem.eql(u8, argv[4], "--checkpointed")) return error.UnexpectedArgument;
         const query = @import("read_select.zig");
         const name = try cliTableIdentifier(argv[3]);
         const plan = try query.prepare(argv[5]);
@@ -886,7 +887,8 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
         for (argv[7..]) |flag| {
             if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read=")) return error.UnexpectedArgument;
         }
-        const result = try @import("published_status.zig").select(ctx, allocator, name, plan, binding);
+        const view=@import("published_status.zig");
+        const result = if(current) try view.selectCurrent(ctx,allocator,name,plan,binding) else try view.select(ctx, allocator, name, plan, binding);
         defer allocator.free(result);
         try stdout.writeAll(result);
         return 0;
@@ -1039,7 +1041,7 @@ test "db plugin wrapper exports runtime descriptor" {
     const items = exported.skills_ptr[0].items;
     try std.testing.expectEqual(@as(usize, 18), items.len);
     try std.testing.expectEqualStrings("db insert <table> <SQL> <--bind-i64=N...>", items[17]);
-    try std.testing.expectEqualStrings("db select <table> --checkpointed <SQL> <--bind-i64=N|--bind-null>", items[16]);
+    try std.testing.expectEqualStrings("db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>", items[16]);
     try std.testing.expectEqualStrings("db create <schema.sadb-schema>", items[15]);
     try std.testing.expectEqualStrings("db init <schema.sadb-schema>", items[0]);
     try std.testing.expectEqualStrings("db register-aot <hash> --lib <lib.so> [--symbol <name>] [--replace]", items[2]);

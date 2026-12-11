@@ -52,6 +52,7 @@ pub const BrokerOp = enum(u32) {
     project_publish_interface = 8,
     project_create_table = 9,
     project_append_row = 10,
+    project_table_snapshot = 11,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -180,6 +181,35 @@ pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest)!BoundAp
     if(status==@intFromEnum(BrokerStatus.invalid_request))return error.InvalidFormat;
     if(status==@intFromEnum(BrokerStatus.failed))return error.BrokerIoFailed;
     return error.AccessDenied;
+}
+
+const ViewRequest = extern struct {
+    table_ptr:[*]const u8, table_len:usize, disk_epoch:u64, manifest_sha:[32]u8, wal_ptr:?[*]u8, wal_cap:usize,
+};
+const ViewResponse = extern struct { wal_len:usize };
+
+/// Capture a fresh, bounded WAL against one known manifest. No unlocked file
+/// read or checkpoint-only fallback. A resizing call takes a new snapshot.
+pub fn projectCurrentWal(ctx:*const Context,a:std.mem.Allocator,table:[]const u8,epoch:u64,sha:[32]u8)![]u8 {
+    if (ctx.broker_abi_version<broker_abi_version or ctx.broker_ctx==null) return error.CurrentSnapshotUnavailable;
+    const call=ctx.broker_call orelse return error.CurrentSnapshotUnavailable;
+    var cap:usize=4096;
+    for (0..2) |_| {
+        const data=try a.alloc(u8,cap);
+        var keep=false;defer if(!keep)a.free(data);
+        const req=ViewRequest{.table_ptr=table.ptr,.table_len=table.len,.disk_epoch=epoch,.manifest_sha=sha,.wal_ptr=data.ptr,.wal_cap=cap};
+        var out=ViewResponse{.wal_len=0};
+        const status=call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_table_snapshot),&req,&out);
+        if(status==@intFromEnum(BrokerStatus.denied))return error.AccessDenied;
+        if(status==@intFromEnum(BrokerStatus.ok)){
+            if(out.wal_len>cap)return error.CurrentSnapshotUnavailable;
+            const owned=try a.realloc(data,out.wal_len);keep=true;return owned;
+        }
+        if(status!=@intFromEnum(BrokerStatus.insufficient_buffer) or out.wal_len<=cap or out.wal_len>1024*1024)return error.CurrentSnapshotUnavailable;
+        // Bound live memory while avoiding repeated generation races.
+        cap=1024*1024;
+    }
+    return error.CurrentSnapshotUnavailable;
 }
 
 pub const PluginDescriptor = extern struct {

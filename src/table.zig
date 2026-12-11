@@ -30871,13 +30871,29 @@ pub const BoundAppendPlan = struct {
 const BoundAppendFrontier = struct { rows: u64, epoch: u64 };
 
 fn plainAppendFrontier(a: std.mem.Allocator, v: TableMeta, wal: []const u8) !BoundAppendFrontier {
+    return walkPlainWal(a,v.row_count,v.epoch,v.max_rows,v.row_bytes,wal,null);
+}
+
+/// Row slices borrow the immutable captured WAL. The list never escapes unless
+/// *every* record and transaction was checked; no incomplete prefix is a view.
+pub const PlainView = struct { rows: [][]const u8, tip_rows:u64, tip_epoch:u64 };
+pub fn currentPlainRows(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,width:u64,wal:[]const u8)!PlainView {
+    if(width==0 or width>64 or base_rows>max_rows)return error.BoundAppendUnsupported;
+    var rows:std.ArrayList([]const u8)=.empty;
+    defer rows.deinit(a);
+    const tip=try walkPlainWal(a,base_rows,base_epoch,max_rows,width,wal,&rows);
+    if(tip.rows-base_rows!=rows.items.len)return error.VerifyFailed;
+    return .{.rows=try rows.toOwnedSlice(a),.tip_rows=tip.rows,.tip_epoch=tip.epoch};
+}
+
+fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,width:u64,wal:[]const u8,rows:?*std.ArrayList([]const u8))!BoundAppendFrontier {
     if (wal.len > 1024 * 1024) return error.BoundAppendUnsupported;
     const parsed = try walParseValidPrefix(a, wal);
     defer a.free(parsed.records);
     // This is not the recovery/checkpoint path. Never extend a partial or
     // ambiguous log, ignore an unsupported edit, or take a stale unit as new.
     if (parsed.valid_bytes != wal.len) return error.BoundAppendUnsupported;
-    var tip = BoundAppendFrontier{ .rows = v.row_count, .epoch = v.epoch };
+    var tip = BoundAppendFrontier{ .rows = base_rows, .epoch = base_epoch };
     var started: ?u64 = null;
     var staged: u64 = 0;
     for (parsed.records) |r| {
@@ -30890,9 +30906,10 @@ fn plainAppendFrontier(a: std.mem.Allocator, v: TableMeta, wal: []const u8) !Bou
                 staged = 0;
             },
             WAL_RECORD_ROW => {
-                if (started == null or p.len != 10 + v.row_bytes or p[1] != WAL_ROW_OP_INSERT or
-                    std.mem.readInt(u64, p[2..10], .little) != tip.rows or tip.rows >= v.max_rows)
+                if (started == null or p.len != 10 + width or p[1] != WAL_ROW_OP_INSERT or
+                    std.mem.readInt(u64, p[2..10], .little) != tip.rows or tip.rows >= max_rows)
                     return error.BoundAppendUnsupported;
+                if(rows)|output|try output.append(a,p[10..]);
                 tip.rows += 1;
                 staged += 1;
             },
@@ -31028,6 +31045,14 @@ test "ordinary bound order plan exactly matches native WAL after an existing com
     const both = try sio.cwd().readFileAlloc(a, "Orders_2026.wal", 1024 * 1024);
     defer a.free(both);
     try std.testing.expect(std.mem.startsWith(u8, both, base));
+    const old_view=try currentPlainRows(a,0,0,4096,16,base);defer a.free(old_view.rows);
+    const new_view=try currentPlainRows(a,0,0,4096,16,both);defer a.free(new_view.rows);
+    try std.testing.expectEqual(@as(u64,1),old_view.tip_epoch);
+    try std.testing.expectEqual(@as(usize,256),old_view.rows.len);
+    try std.testing.expectEqual(@as(u64,2),new_view.tip_epoch);
+    try std.testing.expectEqual(@as(usize,257),new_view.rows.len);
+    try std.testing.expectEqual(@as(u64,62401),std.mem.readInt(u64,new_view.rows[256][0..8],.little));
+    try std.testing.expectEqual(@as(i64,-495),std.mem.readInt(i64,new_view.rows[256][8..16],.little));
     const suffix = both[base.len..];
     try std.testing.expect(suffix.len > 17);
     const actual_id = std.mem.readInt(u64, suffix[5..13], .little);

@@ -1,6 +1,7 @@
 """Ordinary scoped INSERT on private projects, actual durable native readback and independent SQL oracle."""
 import argparse
 import concurrent.futures
+import contextlib
 import ctypes as C
 import hashlib
 import fcntl
@@ -15,7 +16,7 @@ import tempfile
 
 p=argparse.ArgumentParser()
 for n in ("host","plugins","library","work"):p.add_argument(n,type=Path)
-p.add_argument("--previous-host",type=Path);p.add_argument("--role",choices=("read","index"))
+p.add_argument("--previous-host",type=Path);p.add_argument("--previous-view-host",type=Path);p.add_argument("--role",choices=("read","index"))
 a=p.parse_args()
 if not __debug__ or sys.platform!="linux" or "SA_DB_UNSAFE_NO_SYNC" in os.environ:raise SystemExit("requires normal Linux durability")
 sa,home,lib,work=(x.resolve(strict=True) for x in (a.host,a.plugins,a.library,a.work))
@@ -69,7 +70,16 @@ def denial(root,run,pattern):
 def ack(result,n,e):
     assert result.returncode==0 and result.stderr=="" and result.stdout==f"publication: confirmed\nrows: {n}\nepoch: {e}\n",(result.returncode,result.stdout,result.stderr)
 def manifest(root):return json.loads((root/(T+".manifest")).read_bytes())
-with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd:
+def current(root,epoch,bound,permission,reference,expected_epoch):
+    args=["select",T,"--current","SELECT ID,CENTS FROM Orders_2026 WHERE ID=?", "--bind-null" if bound is None else "--bind-i64="+str(bound),*permission]
+    before=unchanged(root);answer=cmd(root,args)
+    assert answer.returncode==0 and not answer.stderr,(answer.returncode,answer.stdout,answer.stderr)
+    got=json.loads(answer.stdout)
+    assert got=={"view":"current-locked","wal_tip":"read","epoch":expected_epoch,"columns":["ID","CENTS"],
+        "rows":[list(row) for row in reference.execute("SELECT ID,CENTS FROM Orders_2026 WHERE ID=?",(bound,))]},got
+    assert manifest(root)["epoch"]==epoch and unchanged(root)==before
+    return got["rows"]
+with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd, contextlib.ExitStack() as stack:
     root=Path(wd);(root/(T+".sadb-schema")).write_bytes(schema)
     created=cmd(root,["create",T+".sadb-schema",*flags([T+x for x in (".sadb-schema",".meta",".wal")],"read"),*flags([T+x for x in (".write.lock",".sai",".meta.0",".manifest")],"write")])
     assert created.returncode==0 and "publication: confirmed" in created.stdout,(created.stdout,created.stderr)
@@ -86,7 +96,27 @@ with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd:
         fcntl.flock(holder.fileno(),fcntl.LOCK_EX)
         denial(root,lambda:insert(root,62401,-495,base),"another writer holds the table")
         fcntl.flock(holder.fileno(),fcntl.LOCK_UN)
+    from check_cross_process_order_snapshots import Native, Snapshot
+    retained=Native(lib,root);handle=stack.enter_context(retained.reader())
+    def held():
+        record=Snapshot()
+        assert retained.meta(handle,C.byref(record))==0 and (record.width,record.columns)==(16,2)
+        return (record.rows,record.epoch)
+    assert held()==(0,0)
+    cur_flags=base[:8]; assert len(cur_flags)==8
+    assert current(root,0,62401,cur_flags,oracle,0)==[]
+    before=unchanged(root);args=["select",T,"--current","SELECT ID,CENTS FROM Orders_2026 WHERE ID=?","--bind-i64=62401"]
+    for i in range(len(cur_flags)):
+        denial(root,lambda i=i:cmd(root,[*args,*cur_flags[:i],*cur_flags[i+1:]]),"access denied")
+    if a.previous_view_host:
+        denial(root,lambda:cmd(root,[*args,*cur_flags],a.previous_view_host.resolve(strict=True)),"current managed read unavailable")
+    with (root/(T+".write.lock")).open("rb") as holder:
+        fcntl.flock(holder.fileno(),fcntl.LOCK_EX)
+        denial(root,lambda:cmd(root,[*args,*cur_flags]),"current managed read unavailable")
+        fcntl.flock(holder.fileno(),fcntl.LOCK_UN)
+    assert unchanged(root)==before
     result=insert(root,62401,-495,base);ack(result,1,1);oracle.execute(statement,(-495,62401))
+    assert current(root,0,62401,cur_flags,oracle,1)==[[62401,-495]] and held()==(0,0)
     wal=root/(T+".wal");first=wal.read_bytes();wi=wal.stat().st_ino
     sig=root/(T+".epoch");st=sig.stat()
     assert first and st.st_size==0 and manifest(root)["epoch"]==0
@@ -97,8 +127,12 @@ with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd:
     # checkpoint-only view does not contain it. No blind order re-submission.
     old=cmd(root,["select",T,"--checkpointed","SELECT ID,CENTS FROM Orders_2026 WHERE ID=?","--bind-i64=62401",*base[:2]])
     assert old.returncode==0 and json.loads(old.stdout)=={"view":"checkpointed-manifest","wal_tip":"not-read","epoch":0,"columns":["ID","CENTS"],"rows":[]}
-    denial(root,lambda:cmd(root,["select",T,"--current","SELECT ID,CENTS FROM Orders_2026 WHERE ID=?","--bind-i64=62401",*base]),
-           "current managed read unavailable")
+    assert current(root,0,62401,cur_flags,oracle,2)==[[62401,-495]]
+    assert current(root,0,62402,cur_flags,oracle,2)==[[62402,725]]
+    assert current(root,0,None,cur_flags,oracle,2)==[] and held()==(0,0)
+    # This handle represents its original generation; the managed SELECT is
+    # independently fresh without forcing a native checkpoint or replay.
+    stack.close()
     inputs=[(62403,300),(62404,-300)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         attempts=list(pool.map(lambda pair:insert(root,*pair,base),inputs))
@@ -118,6 +152,12 @@ with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd:
     # The first native read folded WAL; a fresh proposal can start at this
     # new manifest instead of using the old file or discarding committed rows.
     ack(insert(root,62405,800,latest),total+1,disk+1);oracle.execute(statement,(800,62405))
+    checkpoint_meta=json.loads((root/manifest(root)["meta_path"]).read_bytes())
+    projects=[f["path"] for segment in checkpoint_meta["segments"] for f in segment["files"]]
+    full=latest[:8]+flags(projects,"read")
+    assert current(root,disk,62401,full,oracle,disk+1)==[[62401,-495]]
+    assert current(root,disk,62405,full,oracle,disk+1)==[[62405,800]]
+    denial(root,lambda:cmd(root,[*args,*full[:-1]]),"access denied")
     assert ref_check(root,oracle,disk+1)==total+1
     idx=native(root,"index")
     denial(root,lambda:insert(root,62406,900,grants(idx["epoch"])),"unsupported managed insert")
@@ -128,4 +168,7 @@ with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd:
       "first_wal_bytes":len(first),"second_wal_bytes":2*len(first),"same_wal_and_signal_inodes":True,
       "concurrent_attempts":2,"concurrent_confirmed":confirmed,"concurrent_definite_nonpublication":clear_refusals,
       "fresh_complete_rows":total+1,"new_checkpoint_base_accepted":True,"precheckpoint_select_was_explicitly_not_current":True,
-      "existing_unique_index_refused":True,"current_mode_explicitly_unavailable":True,"held_writer_definite_refusal":True,"retried_orders":0,"physical_power_loss_test":False},sort_keys=True))
+      "existing_unique_index_refused":True,"managed_unique_reconciliation":False,
+      "precheckpoint_current_read_signed_orders":2,"held_native_snapshot_rows_epoch":[0,0],
+      "current_missing_read_grants_unchanged":8,"previous_view_host_refused":bool(a.previous_view_host),
+      "current_mixed_checkpoint_wal_rows_verified":2,"current_refused_held_writer":True,"held_writer_definite_refusal":True,"retried_orders":0,"physical_power_loss_test":False},sort_keys=True))

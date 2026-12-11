@@ -29,6 +29,7 @@ const Metadata = struct {
     columns: []const Column,
     locked: bool,
     segments: []const Segment,
+    indexes: []const std.json.Value = &.{}, dicts: []const std.json.Value = &.{}, blobs: []const std.json.Value = &.{},
 };
 
 pub const View = struct { rows: u64, segments: usize, epoch: u64, locked: bool };
@@ -39,6 +40,10 @@ fn details(ctx: *const plugin.Context, alloc: std.mem.Allocator, table_name: []c
     defer alloc.free(manifest_leaf);
     const manifest_bytes = try plugin.projectLeafBytes(ctx, alloc, manifest_leaf);
     defer alloc.free(manifest_bytes);
+    return detailsFromManifest(ctx,alloc,table_name,manifest_bytes);
+}
+
+fn detailsFromManifest(ctx:*const plugin.Context,alloc:std.mem.Allocator,table_name:[]const u8,manifest_bytes:[]const u8)!std.json.Parsed(Metadata) {
     if (manifest_bytes.len > 1024 * 1024) return error.InvalidFormat;
     const manifest = std.json.parseFromSlice(Manifest, alloc, manifest_bytes, .{}) catch |err|
         return if (err == error.OutOfMemory) error.OutOfMemory else error.InvalidFormat;
@@ -196,7 +201,37 @@ pub fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []co
     if (!std.ascii.eqlIgnoreCase(plan.from, table_name)) return error.UnsupportedSelect;
     const document = try details(ctx, a, table_name);
     defer document.deinit();
-    const m = document.value;
+    return selectView(ctx,a,document.value,plan,binding,null);
+}
+
+/// Present state at a successful shared-lock capture during this invocation.
+/// Immutable checkpoint bytes read afterwards must verify against this exact
+/// generation; missing grants/older hosts/busy or mixed logs cannot yield a miss.
+pub fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const u8,plan:sql.Plan,binding:sql.Binding)![]u8 {
+    if(!schema.isTableIdentifier(name) or !std.ascii.eqlIgnoreCase(plan.from,name))return error.UnsupportedSelect;
+    const leaf=try std.fmt.allocPrint(a,"{s}.manifest",.{name});defer a.free(leaf);
+    const bytes=try plugin.projectLeafBytes(ctx,a,leaf);defer a.free(bytes);
+    if(bytes.len>32768)return error.CurrentSnapshotUnavailable;
+    const doc=try detailsFromManifest(ctx,a,name,bytes);defer doc.deinit();
+    const m=doc.value;
+    if(m.locked or m.columns.len==0 or m.columns.len>8 or m.row_bytes==0 or m.row_bytes>64 or
+        m.indexes.len!=0 or m.dicts.len!=0 or m.blobs.len!=0) return error.CurrentSnapshotUnavailable;
+    var width:u64=0;
+    for(m.columns)|c|{
+        if(!supportedInteger(c))return error.CurrentSnapshotUnavailable;
+        width+=c.stride;
+    }
+    if(width!=m.row_bytes)return error.VerifyFailed;
+    var sha:[32]u8=undefined;std.crypto.hash.sha2.Sha256.hash(bytes,&sha,.{});
+    const wal=try plugin.projectCurrentWal(ctx,a,name,m.epoch,sha);defer a.free(wal);
+    const view=@import("table.zig").currentPlainRows(a,m.row_count,m.epoch,m.max_rows,m.row_bytes,wal) catch |err|
+        return if(err==error.OutOfMemory)error.OutOfMemory else error.CurrentSnapshotUnavailable;
+    defer a.free(view.rows);
+    if(view.tip_rows>1024*1024)return error.SelectLimit;
+    return selectView(ctx,a,m,plan,binding,view);
+}
+
+fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.Plan,binding:sql.Binding,current:?@import("table.zig").PlainView)![]u8 {
     if (m.columns.len == 0 or m.columns.len > 64 or m.row_count > 1024 * 1024 or m.segments.len > 4096) return error.SelectLimit;
     const pred = try resolveColumn(m, plan.predicate);
     var project: [sql.max_columns]usize = undefined;
@@ -209,7 +244,8 @@ pub fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []co
     var out: std.Io.Writer.Allocating = .init(a);
     defer out.deinit();
     const w = &out.writer;
-    try w.print("{{\"view\":\"checkpointed-manifest\",\"wal_tip\":\"not-read\",\"epoch\":{d},\"columns\":[", .{m.epoch});
+    if(current)|v| try w.print("{{\"view\":\"current-locked\",\"wal_tip\":\"read\",\"epoch\":{d},\"columns\":[", .{v.tip_epoch})
+    else try w.print("{{\"view\":\"checkpointed-manifest\",\"wal_tip\":\"not-read\",\"epoch\":{d},\"columns\":[", .{m.epoch});
     for (project[0..plan.len],0..) |index,n| {
         if (n != 0) try w.writeByte(',');
         // Exact case-insensitive match to an ASCII identifier, not untrusted
@@ -245,6 +281,26 @@ pub fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []co
             try w.writeByte(']');
             rows += 1;
         }
+    }
+    if(current)|v|{
+        var offsets:[8]usize=undefined;
+        var start:usize=0;
+        for(m.columns,0..)|c,i|{offsets[i]=start;start+=c.stride;}
+        if(binding==.integer) for(v.rows)|row|{
+            const c=m.columns[pred];
+            if(try sql.cell(row[offsets[pred]..],0,c.stride,c.ty[0]=='i')!=binding.integer)continue;
+            if(rows>=4096)return error.SelectLimit;
+            if(rows!=0)try w.writeByte(',');
+            try w.writeByte('[');
+            for(project[0..plan.len],0..)|index,n|{
+                const col=m.columns[index];
+                const value=try sql.cell(row[offsets[index]..],0,col.stride,col.ty[0]=='i');
+                const bounded=std.math.cast(i64,value) orelse return error.SelectLimit;
+                if(n!=0)try w.writeByte(',');
+                try w.print("{d}",.{bounded});
+            }
+            try w.writeByte(']');rows+=1;
+        };
     }
     try w.writeAll("]}\n");
     return a.dupe(u8,out.written());
