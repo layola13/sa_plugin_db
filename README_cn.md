@@ -268,3 +268,8 @@ SA_PLUGIN_DEV=1 sa db verify flash_sale
 ---
 
 *说明：在实际 SA 应用中，你可以使用自动生成的 `.sai` 头文件来配合程序开发，而以上的 CLI 命令为离线管理和 Query 的调试提供了核心支撑。*
+
+**本分支的 `sa db init`** 需要配套 SCI 的 `dot-db-scoped-root` 宿主。项目根目录下示例：
+`sa db init Orders.sadb-schema '--allow-read=$PROJECT/Orders.sadb-schema' '--allow-write=$PROJECT/Orders.sai'`。
+只输出到标准输出时，传 `--stdout` 并仅授权读 schema。旧宿主明确拒绝，不会降级为从当前目录写入。
+生成的接口默认私有（0600）。[核验范围与未完成项](docs/sqlite-replacement-contract.zh-CN.md)。

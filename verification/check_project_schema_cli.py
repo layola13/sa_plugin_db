@@ -45,9 +45,31 @@ def main():
         src.write_bytes(expanded)
         run(["--allow-read"], 0, IFACE)
         assert src.read_bytes() == expanded
+        dest = root / "Orders_2026.sai"
+        rd = "--allow-read=$PROJECT/" + src.name
+        wr = "--allow-write=$PROJECT/" + dest.name
+        def disk(flags, rc, before):
+            out = subprocess.run([str(sa), "db", "init", src.name, *flags], cwd=root, env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+            assert out.returncode == rc, (out.returncode, out.stdout, out.stderr)
+            if rc:
+                assert b"access denied" in out.stderr.lower() and out.stdout == b"", out
+                assert (dest.read_bytes() if dest.exists() else None) == before
+            else:
+                assert out.stdout == (dest.name + "\n").encode()
+            assert sorted(x.name for x in root.iterdir()) == sorted([src.name]+([dest.name] if dest.exists() else []))
+        disk([], 1, None)
+        disk([rd], 1, None)
+        disk([rd, "--allow-write=$PROJECT/Receipts.sai"], 1, None)
+        disk([rd, wr], 0, None)
+        assert dest.read_bytes() == IFACE and (dest.stat().st_mode & 0o777) == 0o600
+        src.write_bytes(SCHEMA.replace(b"MAX_ROWS = 8", b"MAX_ROWS = 16"))
+        disk([rd], 1, IFACE)
+        disk([rd, wr], 0, IFACE)
+        assert dest.read_bytes() == IFACE.replace(b"MAX_ROWS = 8", b"MAX_ROWS = 16")
     def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
-    print(json.dumps({"cases":4, "grants":"missing, other file, exact file, declared read",
-                      "iface_bytes":len(IFACE), "outputs_on_disk":0,
+    print(json.dumps({"read_only_cases":4, "create_replace_cases":6, "grants":"missing, other file, exact file, declared read",
+                      "iface_bytes":len(IFACE), "stdout_mode_outputs_on_disk":0, "disk_mode_outputs_on_disk":1,
                       "sha256_sa":digest(sa), "sha256_db":digest(plugins / "installed/db/current/libdb.so")}, sort_keys=True))
 
 if __name__ == "__main__":

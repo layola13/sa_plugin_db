@@ -49,6 +49,7 @@ pub const BrokerOp = enum(u32) {
     process_spawn = 4,
     // Optional v1 SCI host operation. Never substitute the old ambient fs_read.
     project_read_leaf = 7,
+    project_publish_interface = 8,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -97,9 +98,31 @@ pub fn projectSchemaBytes(ctx: *const Context, a: std.mem.Allocator, leaf: []con
             continue;
         }
         if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidPath;
+        if (status == @intFromEnum(BrokerStatus.failed)) return error.BrokerIoFailed;
         return error.AccessDenied;
     }
     return error.InvalidFormat;
+}
+
+pub const BrokerProjectPublishRequest = extern struct {
+    name_ptr: [*]const u8,
+    name_len: usize,
+    data_ptr: [*]const u8,
+    data_len: usize,
+};
+pub const BrokerProjectPublishResponse = extern struct { publication: u32 };
+
+pub fn publishInterface(ctx: *const Context, name: []const u8, data: []const u8) !void {
+    if (ctx.broker_abi_version < broker_abi_version or ctx.broker_ctx == null) return error.AccessDenied;
+    const call = ctx.broker_call orelse return error.AccessDenied;
+    const req = BrokerProjectPublishRequest{ .name_ptr = name.ptr, .name_len = name.len, .data_ptr = data.ptr, .data_len = data.len };
+    var resp = BrokerProjectPublishResponse{ .publication = 0 };
+    const status = call(ctx.broker_ctx, @intFromEnum(BrokerOp.project_publish_interface), &req, &resp);
+    if (resp.publication == 2) return error.InterfacePublicationUnconfirmed;
+    if (status == @intFromEnum(BrokerStatus.ok) and resp.publication == 1) return;
+    if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidPath;
+    if (status == @intFromEnum(BrokerStatus.failed)) return error.BrokerIoFailed;
+    return error.AccessDenied;
 }
 
 pub const PluginDescriptor = extern struct {

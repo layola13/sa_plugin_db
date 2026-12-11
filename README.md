@@ -1460,3 +1460,11 @@ SA_PLUGIN_DEV=1 sa plugin install --dev /home/vscode/projects/sa_plugins/sa_plug
 
 The installed plugin exposes only the new read-handle query symbols; the removed
 direct query symbols are no longer exported from `libdb.so`.
+
+**Scoped `sa db init` (this branch):** build with the accompanying SCI
+`dot-db-scoped-root` host. For a file directly in the project root, run
+`sa db init Orders.sadb-schema '--allow-read=$PROJECT/Orders.sadb-schema' '--allow-write=$PROJECT/Orders.sai'`.
+To emit identical interface bytes without writing to disk, use `--stdout` and
+grant only the schema read. Older broker versions refuse rather than writing
+via cwd. Generated interfaces are private by default (0600). See the
+[verified scope and remaining gaps](docs/sqlite-replacement-contract.zh-CN.md).

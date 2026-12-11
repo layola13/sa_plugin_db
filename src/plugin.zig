@@ -363,6 +363,8 @@ fn isDbCliError(err: anyerror) bool {
         error.FileNotFound,
         error.NotDir,
         error.AccessDenied,
+        error.BrokerIoFailed,
+        error.InterfacePublicationUnconfirmed,
         error.InvalidFormat,
         error.InvalidQueryHash,
         error.QueryRegistryCorrupted,
@@ -420,7 +422,9 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
         error.UnexpectedArgument => "remove the extra DB argument",
         error.InvalidPath => "check the DB schema or table path",
         error.FileNotFound, error.NotDir => "check that the DB schema file exists",
-        error.AccessDenied => "check filesystem permissions for the DB path",
+        error.AccessDenied => "check host and plugin grants on single files in the project root; init needs schema read and interface write (or --stdout)",
+        error.BrokerIoFailed => "check the host supports scoped interface I/O on this filesystem",
+        error.InterfacePublicationUnconfirmed => "check the interface before retrying; publication may already be visible",
         error.InvalidFormat => "check the DB schema format",
         error.InvalidQueryHash => "use a 64-character hexadecimal DB query hash",
         error.QueryRegistryCorrupted => "re-register the query or repair the corrupted DB qmod registry metadata",
@@ -459,6 +463,8 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.FileNotFound => "DB path not found",
         error.NotDir => "DB path is not a directory",
         error.AccessDenied => "DB path access denied",
+        error.BrokerIoFailed => "scoped DB file operation failed",
+        error.InterfacePublicationUnconfirmed => "DB interface publication not confirmed",
         error.InvalidFormat => "invalid DB schema format",
         error.InvalidQueryHash => "invalid DB query hash",
         error.QueryRegistryCorrupted => "DB query registry metadata is corrupted",
@@ -491,42 +497,39 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
     try writer.print("  help: {s}\n", .{dbCliHint(argv, err)});
 }
 
-fn runDbInit(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer, stderr: *std.Io.Writer) anyerror!?u8 {
-    _ = stderr;
+/// A host project grant, not the plugin process's cwd, chooses both objects.
+fn runDbInit(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
-    if (argv.len > 4) return error.UnexpectedArgument;
-
+    var stream_only = false;
+    for (argv[4..]) |flag| {
+        if (std.mem.eql(u8, flag, "--stdout") and !stream_only) {
+            stream_only = true;
+        } else if (std.mem.eql(u8, flag, "--allow-read") or std.mem.startsWith(u8, flag, "--allow-read=") or
+            std.mem.eql(u8, flag, "--allow-write") or std.mem.startsWith(u8, flag, "--allow-write=")) {
+            // The real SCI host has already interpreted these options. The
+            // plugin never derives rights from their presence or value.
+            continue;
+        } else return error.UnexpectedArgument;
+    }
     const source_path = argv[3];
-    const source = sio.cwd().readFileAlloc(allocator, source_path, 16 * 1024 * 1024) catch |err| switch (err) {
-        error.FileNotFound => return error.FileNotFound,
-        error.AccessDenied => return error.AccessDenied,
-        error.IsDir => return error.NotDir,
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return error.InvalidPath,
-    };
+    const source = try plugin.projectSchemaBytes(ctx, allocator, source_path);
     defer allocator.free(source);
-
     var parsed = schema.compile(allocator, source, source_path) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.InvalidFormat,
     };
     defer parsed.deinit();
-
-    const iface_path = try schema.ifaceFilePath(allocator, source_path);
-    defer allocator.free(iface_path);
-
-    var file = sio.cwd().createFile(iface_path, .{ .truncate = true }) catch |err| switch (err) {
-        error.PathAlreadyExists => unreachable,
-        error.AccessDenied => return error.AccessDenied,
-        error.IsDir => return error.InvalidPath,
-        else => return error.InvalidPath,
-    };
-    defer file.close();
-    var wbuf: [8192]u8 = undefined;
-    var fw = file.writer(&wbuf);
-    try schema.writeIface(&fw.interface, parsed);
-    try fw.interface.flush();
-    try stdout.print("{s}\n", .{iface_path});
+    if (stream_only) {
+        try schema.writeIface(stdout, parsed);
+        return 0;
+    }
+    const iface = try schema.ifaceFilePath(allocator, source_path);
+    defer allocator.free(iface);
+    var generated: std.Io.Writer.Allocating = .init(allocator);
+    defer generated.deinit();
+    try schema.writeIface(&generated.writer, parsed);
+    try plugin.publishInterface(ctx, iface, generated.written());
+    try stdout.print("{s}\n", .{iface});
     return 0;
 }
 
@@ -775,33 +778,15 @@ fn runDbUnlock(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *
     return 0;
 }
 
-/// Produce the canonical interface on stdout without mutating the project.
-/// Additional flags are only host-side read grant selectors; their text is
-/// never consulted as an authorization decision by the plugin.
-fn runDbInitStdout(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
-    for (argv[5..]) |flag| {
-        if (std.mem.eql(u8, flag, "--allow-read") or std.mem.startsWith(u8, flag, "--allow-read=")) continue;
-        return error.UnexpectedArgument;
-    }
-    const source = try plugin.projectSchemaBytes(ctx, allocator, argv[3]);
-    defer allocator.free(source);
-    var parsed = schema.compile(allocator, source, argv[3]) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return error.InvalidFormat,
-    };
-    defer parsed.deinit();
-    try schema.writeIface(stdout, parsed);
-    return 0;
-}
-
-fn runDbCommandImpl(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer, stderr: *std.Io.Writer) anyerror!?u8 {
+fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer, stderr: *std.Io.Writer) anyerror!?u8 {
+    _ = stderr;
     if (argv.len < 2) return null;
     if (!std.mem.eql(u8, argv[1], "db")) return null;
     if (argv.len < 3) return error.MissingSourcePath;
 
     const sub = argv[2];
     if (std.mem.eql(u8, sub, "init")) {
-        return try runDbInit(allocator, argv, stdout, stderr);
+        return try runDbInit(ctx, allocator, argv, stdout);
     }
     if (std.mem.eql(u8, sub, "register")) return try runDbRegister(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "register-aot")) return try runDbRegisterAot(allocator, argv, stdout);
@@ -877,12 +862,7 @@ fn runDbCommandAbi(ctx: *const plugin.Context, argv: [*]const [*:0]const u8, arg
     const stdout_writer = makeAnyWriter(stdout, &stdout_storage) orelse return @intFromEnum(plugin.AbiStatus.failed);
     const stderr_writer = makeAnyWriter(stderr, &stderr_storage) orelse return @intFromEnum(plugin.AbiStatus.failed);
 
-    const readonly_init = args.len >= 5 and std.mem.eql(u8, args[1], "db") and std.mem.eql(u8, args[2], "init") and std.mem.eql(u8, args[4], "--stdout");
-    const action = if (readonly_init)
-        runDbInitStdout(ctx, allocator, args, stdout_writer)
-    else
-        runDbCommandImpl(allocator, args, stdout_writer, stderr_writer);
-    const result = action catch |err| {
+    const result = runDbCommandImpl(ctx, allocator, args, stdout_writer, stderr_writer) catch |err| {
         if (!isDbCliError(err)) return @intFromEnum(plugin.AbiStatus.failed);
         writeDbCliError(stderr_writer, args, err) catch return @intFromEnum(plugin.AbiStatus.failed);
         stdout_writer.flush() catch return @intFromEnum(plugin.AbiStatus.failed);
@@ -1119,13 +1099,8 @@ test "db inspect rejects malformed 64-byte hash text before table lookup" {
 }
 
 test "db plugin wrapper runs init command through ABI" {
-    var original_cwd = try sio.cwd().openDir(".", .{});
-    defer original_cwd.close();
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-
-    try (sio.Dir{ .inner = tmp.dir }).setAsCwd();
-    defer original_cwd.setAsCwd() catch {};
 
     var file = try (sio.Dir{ .inner = tmp.dir }).createFile("flash_sale.sadb-schema", .{ .truncate = true });
     defer file.close();
@@ -1135,7 +1110,35 @@ test "db plugin wrapper runs init command through ABI" {
         \\#def COL_PRICE_STRIDE = 4 // f32
     );
 
-    var ctx = plugin.Context{ .allocator = std.testing.allocator };
+    // The ABI fixture owns one directory. The positive case passes a real
+    // broker callback; an empty Context is a separate, explicit refusal.
+    const Project = struct {
+        dir: sio.Dir,
+        fn call(raw: ?*anyopaque, op: u32, req: ?*const anyopaque, resp: ?*anyopaque) callconv(.c) u32 {
+            const self: *@This() = @ptrCast(@alignCast(raw orelse return @intFromEnum(plugin.BrokerStatus.denied)));
+            if (op == @intFromEnum(plugin.BrokerOp.project_read_leaf)) {
+                const r: *const plugin.BrokerFsReadRequest = @ptrCast(@alignCast(req.?));
+                const o: *plugin.BrokerFsReadResponse = @ptrCast(@alignCast(resp.?));
+                o.value_len = 0;
+                if (!std.mem.eql(u8, r.path_ptr[0..r.path_len], "flash_sale.sadb-schema")) return @intFromEnum(plugin.BrokerStatus.denied);
+                const value = self.dir.readFileAlloc(std.testing.allocator, "flash_sale.sadb-schema", 1024) catch return @intFromEnum(plugin.BrokerStatus.failed);
+                defer std.testing.allocator.free(value);
+                o.value_len = value.len;
+                if (r.value_cap < value.len) return @intFromEnum(plugin.BrokerStatus.insufficient_buffer);
+                @memcpy(r.value_ptr.?[0..value.len], value);
+            } else if (op == @intFromEnum(plugin.BrokerOp.project_publish_interface)) {
+                const r: *const plugin.BrokerProjectPublishRequest = @ptrCast(@alignCast(req.?));
+                const o: *plugin.BrokerProjectPublishResponse = @ptrCast(@alignCast(resp.?));
+                o.publication = 0;
+                if (!std.mem.eql(u8, r.name_ptr[0..r.name_len], "flash_sale.sai")) return @intFromEnum(plugin.BrokerStatus.denied);
+                self.dir.writeFile(.{ .sub_path = "flash_sale.sai", .data = r.data_ptr[0..r.data_len] }) catch return @intFromEnum(plugin.BrokerStatus.failed);
+                o.publication = 1;
+            } else return @intFromEnum(plugin.BrokerStatus.unsupported);
+            return @intFromEnum(plugin.BrokerStatus.ok);
+        }
+    };
+    var owned = Project{ .dir = .{ .inner = tmp.dir } };
+    var ctx = plugin.Context{ .allocator = std.testing.allocator, .broker_abi_version = 1, .broker_call = Project.call, .broker_ctx = &owned };
     var stdout_buffer = std.array_list.Managed(u8).init(std.testing.allocator);
     defer stdout_buffer.deinit();
     var stderr_buffer = std.array_list.Managed(u8).init(std.testing.allocator);
@@ -1154,6 +1157,14 @@ test "db plugin wrapper runs init command through ABI" {
     argv[3] = try std.testing.allocator.dupeSentinel(u8, "flash_sale.sadb-schema", 0);
 
     var out_code: u8 = 255;
+    var empty = plugin.Context{ .allocator = std.testing.allocator };
+    const refusal = runDbCommandAbi(&empty, argv.ptr, argv.len, captureHostStream(&stdout_ctx), captureHostStream(&stderr_ctx), &out_code);
+    try std.testing.expectEqual(@intFromEnum(plugin.AbiStatus.ok), refusal);
+    try std.testing.expectEqual(@as(u8, 1), out_code);
+    try std.testing.expect(std.mem.containsAtLeast(u8, stderr_buffer.items, 1, "access denied"));
+    try std.testing.expectEqual(@as(usize, 0), stdout_buffer.items.len);
+    try std.testing.expectError(error.FileNotFound, owned.dir.access("flash_sale.sai", .{}));
+    stderr_buffer.clearRetainingCapacity();
     const status = runDbCommandAbi(&ctx, argv.ptr, argv.len, captureHostStream(&stdout_ctx), captureHostStream(&stderr_ctx), &out_code);
 
     try std.testing.expectEqual(@intFromEnum(plugin.AbiStatus.ok), status);
