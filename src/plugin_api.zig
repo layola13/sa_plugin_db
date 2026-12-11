@@ -51,6 +51,7 @@ pub const BrokerOp = enum(u32) {
     project_read_leaf = 7,
     project_publish_interface = 8,
     project_create_table = 9,
+    project_append_row = 10,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -150,6 +151,34 @@ pub fn publishInitialTable(ctx: *const Context, table_name: []const u8, schema_s
     if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidFormat;
     if (status == @intFromEnum(BrokerStatus.not_found)) return error.FileNotFound;
     if (status == @intFromEnum(BrokerStatus.failed)) return error.BrokerIoFailed;
+    return error.AccessDenied;
+}
+
+pub const BoundAppendRequest = extern struct {
+    table_ptr: [*]const u8, table_len:usize, disk_epoch:u64, before_rows:u64, before_epoch:u64, wal_len:u64, wal_present:u32,
+    manifest_sha:[32]u8, meta_sha:[32]u8, wal_sha:[32]u8, frame_ptr:[*]const u8,frame_len:usize,
+};
+pub const BoundAppendResponse = extern struct { state:u32,rows:u64,epoch:u64 };
+
+pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest)!BoundAppendResponse {
+    if(ctx.broker_abi_version<broker_abi_version or ctx.broker_ctx==null)return error.AccessDenied;
+    const call=ctx.broker_call orelse return error.AccessDenied;
+    var out=BoundAppendResponse{.state=0,.rows=0,.epoch=0};
+    const status=call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_append_row),req,&out);
+    if(out.state==2)return error.CommitUncertain;
+    if(out.state==3)return error.BoundAppendStale;
+    if(out.state==4)return error.BoundAppendUnsupported;
+    if(out.state==5)return error.BoundAppendBusy;
+    if(status==@intFromEnum(BrokerStatus.ok)){
+        const rows=std.math.add(u64,req.before_rows,1) catch return error.CommitUncertain;
+        const epoch=std.math.add(u64,req.before_epoch,1) catch return error.CommitUncertain;
+        if(out.state!=1 or out.rows!=rows or out.epoch!=epoch)return error.CommitUncertain;
+        return out;
+    }
+    if(status==@intFromEnum(BrokerStatus.unsupported))return error.BoundAppendHostUnsupported;
+    if(status==@intFromEnum(BrokerStatus.not_found))return error.FileNotFound;
+    if(status==@intFromEnum(BrokerStatus.invalid_request))return error.InvalidFormat;
+    if(status==@intFromEnum(BrokerStatus.failed))return error.BrokerIoFailed;
     return error.AccessDenied;
 }
 

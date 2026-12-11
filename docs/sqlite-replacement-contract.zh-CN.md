@@ -451,3 +451,17 @@ INSERT，位置、基准和结束 epoch 均相符；不执行恢复，也不会�
 zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'ordinary bound order plan'
 zig build -j2 -Doptimize=ReleaseSafe check-acknowledged-wal check-unique-order-ack check-direct-order-receipts check-sal-facade --summary all
 ```
+
+### 实际托管 DML：仅无索引表上的一条参数化 INSERT（Linux x86-64）
+
+真实安装的插件已可执行 `sa db insert Orders_2026 'INSERT INTO orders_2026 (CENTS,ID) VALUES (?1,?2);' --bind-i64=-495 --bind-i64=62401 …`。绑定独立传入并重排至物理列；必须列全、1–8 个普通非空整型字段。SCI 需要原子核对并发布 WAL 的专用操作 10；旧宿主明确拒绝，不回退到进程目录或 SQLite。每次需要上述九个表对象的读权（manifest、版本元数据、兼容/待恢复控制、写锁、WAL、epoch）和锁/WAL/epoch 的写权，插件自身清单也须授权。WAL 含新帧最多 1 MiB，已有字节只接受完整、连续、可校验的原生 INSERT 事务。锁忙/计划已过期是明确未写入；一旦有可能发布而最终证据不全则为 uncertain，不是回滚，也不能据此重交。
+
+真实宿主 SHA-256 `cc6e64da3027184412e2502110b2c5e4c0f5c5bd9da27f183c16338937e4d46b`；实际安装的 Linux 插件 `758ca6c64a22ed21e8f1f99f74a3bc4048abbea9873700d6c835f62ae859ae20`。宿主构建 3/3、其普通双计划具名测试 1/1；插件构建及原生校验 13/13，SQL 解析 2/2。下列已安装 CLI 验收逐项去掉 12 个调用者授权、使用旧宿主、或让正常写者持锁，均明确拒绝且项目文件摘要和 mtime 不变。两次确认写 rows/epoch=1/1、2/2，WAL 从 96 至 192 字节，WAL 与 epoch inode 保持、通知时间推进；另两个竞争请求本次一成一拒，拒绝者没有重试。独立原生读者折叠 WAL 后，托管写在新清单上继续；最终四条完整订单与仅作测试的 SQLite 3.53.1 相同。在建立真实唯一索引后，新写入明确不支持且文件未改。既有参数 SELECT 14 项、行读取 12 项、建表 8 个缺权项也复验。
+
+```sh
+zig test -OReleaseSafe src/read_select.zig
+zig build -j2 -Doptimize=ReleaseSafe install check-sal-facade check-unique-order-ack check-direct-order-receipts check-order-reconciliation --summary all
+python3 verification/check_managed_insert_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --previous-host "$PREVIOUS_HOST"
+```
+
+这不是完整订单对账：`--checkpointed` 在未 checkpoint 时可能看不到已确认行；`--current` 此阶段明确不可用，不能把旧快照的 miss 当作重交依据。下一道门槛是在同一托管通道以业务 ID 做提交后的最新读取、与旧快照区分，并强制与证明唯一约束。恢复、通用写操作、跨表、其他平台、真实介质掉电及替换交付依赖均未由本节验证。

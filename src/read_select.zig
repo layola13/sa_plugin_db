@@ -73,6 +73,55 @@ pub fn prepare(sql: []const u8) ParseError!Plan {
     return plan;
 }
 
+pub const Insert = struct {
+    into: []const u8,
+    columns: [max_columns][]const u8 = undefined,
+    len: usize = 0,
+};
+
+/// A positional INSERT plan. Only explicit complete columns and independently
+/// supplied single-row integer bindings are supported; SQL is never expanded.
+pub fn prepareInsert(text: []const u8) ParseError!Insert {
+    if (text.len == 0 or text.len > 4096) return error.UnsupportedSelect;
+    var t = Tokens{ .text = text };
+    try t.keyword("insert");
+    try t.keyword("into");
+    var plan = Insert{ .into = try t.identifier() };
+    if (!t.punct('(')) return error.UnsupportedSelect;
+    while (true) {
+        if (plan.len == max_columns) return error.UnsupportedSelect;
+        const name = try t.identifier();
+        for (plan.columns[0..plan.len]) |earlier| if (std.ascii.eqlIgnoreCase(name, earlier)) return error.UnsupportedSelect;
+        plan.columns[plan.len] = name;
+        plan.len += 1;
+        if (!t.punct(',')) break;
+    }
+    if (!t.punct(')')) return error.UnsupportedSelect;
+    try t.keyword("values");
+    if (!t.punct('(')) return error.UnsupportedSelect;
+    for (0..plan.len) |i| {
+        if (i != 0 and !t.punct(',')) return error.UnsupportedSelect;
+        if (!t.punct('?')) return error.UnsupportedSelect;
+        if (t.pos < text.len and std.ascii.isDigit(text[t.pos])) {
+            if (text[t.pos] != '1' + @as(u8, @intCast(i))) return error.UnsupportedSelect;
+            t.pos += 1;
+        }
+    }
+    if (!t.punct(')')) return error.UnsupportedSelect;
+    _ = t.punct(';');
+    t.space();
+    if (t.pos != text.len) return error.UnsupportedSelect;
+    return plan;
+}
+
+test "separately bound single row INSERT names and positions" {
+    const p = try prepareInsert("INSERT INTO Orders_2026 (CENTS, id) VALUES (?1, ?2);");
+    try std.testing.expectEqualStrings("Orders_2026", p.into);
+    try std.testing.expectEqual(@as(usize, 2), p.len);
+    try std.testing.expectEqualStrings("CENTS", p.columns[0]);
+    for ([_][]const u8{ "INSERT INTO Orders_2026 (ID, id) VALUES (?,?)", "INSERT INTO Orders_2026 (ID) VALUES (1)", "INSERT INTO Orders_2026 (ID) VALUES (?2)" }) |q| try std.testing.expectError(error.UnsupportedSelect, prepareInsert(q));
+}
+
 /// Read a plain little-endian integer column; widening before comparison keeps
 /// unsigned and signed semantics distinct, including the full u64 range.
 pub fn cell(data: []const u8, row: usize, width: usize, signed: bool) error{VerifyFailed}!i128 {

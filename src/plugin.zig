@@ -353,6 +353,7 @@ const skills = [_]plugin.SkillSection{
             "db unlock <table>",
             "db create <schema.sadb-schema>",
             "db select <table> --checkpointed <SQL> <--bind-i64=N|--bind-null>",
+            "db insert <table> <SQL> <--bind-i64=N...>",
         },
     },
 };
@@ -387,6 +388,7 @@ fn isDbCliError(err: anyerror) bool {
         error.RowNotCheckpointed,
         error.UnsupportedPublishedRow,
         error.UnsupportedSelect,
+        error.BoundAppendUnsupported, error.BoundAppendStale, error.BoundAppendBusy, error.BoundAppendHostUnsupported, error.CurrentSnapshotUnavailable,
         error.SelectLimit,
         error.UnsupportedOperation,
         error.StaleMetadata,
@@ -515,6 +517,11 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.RowNotCheckpointed => "row not present in the checkpointed manifest",
         error.UnsupportedPublishedRow => "checkpointed read supports bounded, non-null plain integer columns only",
         error.UnsupportedSelect => "unsupported checkpointed SELECT statement, table or column",
+        error.BoundAppendUnsupported => "unsupported managed INSERT: table, bound columns, constraints or active log shape",
+        error.BoundAppendHostUnsupported => "host does not support object-bound INSERT",
+        error.CurrentSnapshotUnavailable => "current managed read unavailable; a checkpointed miss is not permission to resubmit an order",
+        error.BoundAppendStale => "managed INSERT was not published: refresh the current table state",
+        error.BoundAppendBusy => "managed INSERT was not published: another writer holds the table",
         error.SelectLimit => "checkpointed SELECT exceeds its supported query or signed integer result limit",
         error.UnsupportedOperation => "DB operation is not implemented",
         error.OutOfMemory => "out of memory while processing DB command",
@@ -844,7 +851,28 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
     if (std.mem.eql(u8, sub, "exec")) return try runDbExec(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "ingest")) return try runDbIngest(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "index-u64")) return try runDbIndexU64(allocator, argv, stdout);
+    if (std.mem.eql(u8, sub, "insert")) {
+        if (argv.len < 6) return error.UnexpectedArgument;
+        const q=@import("read_select.zig");
+        const name=try cliTableIdentifier(argv[3]);
+        const plan=q.prepareInsert(argv[4]) catch return error.BoundAppendUnsupported;
+        if (argv.len < 5+plan.len) return error.InvalidParams;
+        var bound:[q.max_columns]i64=undefined;
+        const prefix="--bind-i64=";
+        for(argv[5..][0..plan.len],0..) |flag,i| {
+            if(!std.mem.startsWith(u8,flag,prefix))return error.InvalidParams;
+            bound[i]=std.fmt.parseInt(i64,flag[prefix.len..],10) catch return error.InvalidParams;
+        }
+        for(argv[5+plan.len..])|flag|{
+            if(!std.mem.eql(u8,flag,"--allow-read") and !std.mem.startsWith(u8,flag,"--allow-read=") and
+                !std.mem.eql(u8,flag,"--allow-write") and !std.mem.startsWith(u8,flag,"--allow-write=")) return error.UnexpectedArgument;
+        }
+        const receipt=try @import("published_status.zig").insert(ctx,allocator,name,plan,bound[0..plan.len]);
+        try stdout.print("publication: confirmed\nrows: {d}\nepoch: {d}\n",.{receipt.rows,receipt.epoch});
+        return 0;
+    }
     if (std.mem.eql(u8, sub, "select")) {
+        if (argv.len >= 5 and std.mem.eql(u8, argv[4], "--current")) return error.CurrentSnapshotUnavailable;
         if (argv.len < 7 or !std.mem.eql(u8, argv[4], "--checkpointed")) return error.UnexpectedArgument;
         const query = @import("read_select.zig");
         const name = try cliTableIdentifier(argv[3]);
@@ -1009,7 +1037,8 @@ test "db plugin wrapper exports runtime descriptor" {
     try std.testing.expectEqualStrings("db", std.mem.span(exported.name));
     try std.testing.expectEqual(@as(usize, 1), exported.skills_len);
     const items = exported.skills_ptr[0].items;
-    try std.testing.expectEqual(@as(usize, 17), items.len);
+    try std.testing.expectEqual(@as(usize, 18), items.len);
+    try std.testing.expectEqualStrings("db insert <table> <SQL> <--bind-i64=N...>", items[17]);
     try std.testing.expectEqualStrings("db select <table> --checkpointed <SQL> <--bind-i64=N|--bind-null>", items[16]);
     try std.testing.expectEqualStrings("db create <schema.sadb-schema>", items[15]);
     try std.testing.expectEqualStrings("db init <schema.sadb-schema>", items[0]);

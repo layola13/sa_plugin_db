@@ -30914,6 +30914,15 @@ fn plainAppendFrontier(a: std.mem.Allocator, v: TableMeta, wal: []const u8) !Bou
 /// No file opens, mutation or callback. Only bind ordinary non-null integer
 /// fields of an unindexed table; other constraints/types require native review.
 pub fn prepareBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, values: []const i64, txid: u64) !BoundAppendPlan {
+    return prepareBoundAppendImpl(a,name,manifest,meta,wal,null,values,txid);
+}
+
+pub fn prepareNamedBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: []const []const u8, values: []const i64) !BoundAppendPlan {
+    if (names.len != values.len) return error.BoundAppendUnsupported;
+    return prepareBoundAppendImpl(a,name,manifest,meta,wal,names,values,walNextTxId());
+}
+
+fn prepareBoundAppendImpl(a: std.mem.Allocator, name: []const u8, manifest: []const u8, meta: []const u8, wal: []const u8, names: ?[]const []const u8, values: []const i64, txid: u64) !BoundAppendPlan {
     if (!schema.isTableIdentifier(name) or name.len > 128 or manifest.len > 32 * 1024 or meta.len > 1024 * 1024)
         return error.BoundAppendUnsupported;
     const mh = try parseTableManifest(a, manifest);
@@ -30939,7 +30948,18 @@ pub fn prepareBoundAppend(a: std.mem.Allocator, name: []const u8, manifest: []co
     if (sum != v.row_count) return error.VerifyFailed;
     var row: [64]u8 = undefined;
     var used: usize = 0;
-    for (v.columns, values) |c, value| {
+    var taken:[8]bool=@splat(false);
+    for (v.columns, 0..) |c, field_index| {
+        const source_index = if (names) |named| blk: {
+            var result:?usize=null;
+            for(named,0..) |candidate,i| if(std.ascii.eqlIgnoreCase(c.name,candidate)){
+                if(result!=null or taken[i])return error.BoundAppendUnsupported;
+                result=i;
+            };
+            break :blk result orelse return error.BoundAppendUnsupported;
+        } else field_index;
+        taken[source_index]=true;
+        const value=values[source_index];
         if (c.nullable or c.logical_type != 0 or c.logical_scale != 0 or c.stride == 0 or c.stride > row.len - used)
             return error.BoundAppendUnsupported;
         inline for (.{ u8, i8, u16, i16, u32, i32, u64, i64 }) |T| {

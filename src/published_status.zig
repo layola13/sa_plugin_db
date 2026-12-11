@@ -249,3 +249,26 @@ pub fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []co
     try w.writeAll("]}\n");
     return a.dupe(u8,out.written());
 }
+
+/// Fetch only canonical source objects to prepare a single managed append.
+pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u8,plan:sql.Insert,values:[]const i64)!plugin.BoundAppendResponse {
+    if(!schema.isTableIdentifier(table_name) or !std.ascii.eqlIgnoreCase(table_name,plan.into))return error.BoundAppendUnsupported;
+    const manifest_leaf=try std.fmt.allocPrint(a,"{s}.manifest",.{table_name});defer a.free(manifest_leaf);
+    const manifest=try plugin.projectLeafBytes(ctx,a,manifest_leaf);defer a.free(manifest);
+    if(manifest.len>32768)return error.BoundAppendUnsupported;
+    const parsed=std.json.parseFromSlice(Manifest,a,manifest,.{}) catch |err|return if(err==error.OutOfMemory)error.OutOfMemory else error.InvalidFormat;
+    defer parsed.deinit();
+    if(!std.mem.eql(u8,parsed.value.table_name,table_name) or !std.mem.eql(u8,parsed.value.magic,"sa-db-table-manifest") or parsed.value.version!=1)return error.VerifyFailed;
+    const meta_leaf=try std.fmt.allocPrint(a,"{s}.meta.{d}",.{table_name,parsed.value.epoch});defer a.free(meta_leaf);
+    if(!std.mem.eql(u8,meta_leaf,parsed.value.meta_path))return error.VerifyFailed;
+    const meta=try plugin.projectLeafBytes(ctx,a,meta_leaf);defer a.free(meta);
+    const wal_leaf=try std.fmt.allocPrint(a,"{s}.wal",.{table_name});defer a.free(wal_leaf);
+    const wal:?[]u8=plugin.projectLeafBytes(ctx,a,wal_leaf) catch |err|switch(err){error.FileNotFound=>null,else=>return err};
+    defer if(wal)|raw|a.free(raw);
+    const p=try @import("table.zig").prepareNamedBoundAppend(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values);
+    defer a.free(p.frame);
+    const req=plugin.BoundAppendRequest{.table_ptr=table_name.ptr,.table_len=table_name.len,.disk_epoch=p.disk_epoch,
+        .before_rows=p.before_rows,.before_epoch=p.before_epoch,.wal_len=p.wal_len,.wal_present=@intFromBool(wal!=null),
+        .manifest_sha=p.manifest_sha,.meta_sha=p.meta_sha,.wal_sha=p.wal_sha,.frame_ptr=p.frame.ptr,.frame_len=p.frame.len};
+    return plugin.postBoundAppend(ctx,&req);
+}
