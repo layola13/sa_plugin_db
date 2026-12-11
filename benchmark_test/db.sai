@@ -326,3 +326,7 @@
 
 // Immediate declared-key validation, no deferred or path fallback.
 @extern sa_db_tx_stage_unique_i64(handle: ptr, &query: ptr, query_len: u64, &values: ptr, value_count: u64, &key: ptr, key_len: u64, &out_staged_rows: ptr) -> u32
+
+// Retention only. Caller owns 24 bytes; successful release consumes and clears it.
+@extern sa_db_read_owner_lease_acquire(owner: ptr, &out_lease: ptr) -> u32
+@extern sa_db_read_owner_lease_release(owner: ptr, &lease: ptr) -> u32

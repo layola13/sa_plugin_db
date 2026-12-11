@@ -1,0 +1,119 @@
+{
+  "base_db_published": "b621aae5c4592afb0b4b1014fb20305647b2b2cf",
+  "host_published": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "installed_separate_from_build_test_binary": true,
+  "node_source_ref": "ffe3fec1536d1e7fa9ea7f9c1998bff96bd25e44",
+  "platform": "Linux x86-64; Zig 0.17 ReleaseSafe on owned ordinary fixtures",
+  "real_existing_statement_regression": {
+    "db_sha256": "d3b4277973d2382dc4c0304ed47acbc4d2ba15ad74097125897dc625d509fbf9",
+    "host_sha256": "4897a300f5ea5d09c93e6109a78fddd623767615eda124fada4fe036fb5c8f6e",
+    "native": {
+      "canonical_names": [
+        "ID",
+        "CENTS"
+      ],
+      "different_statements_concurrent": true,
+      "fresh": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ],
+        [
+          62405,
+          -495
+        ]
+      ],
+      "fresh_epoch": 4,
+      "held_epoch": 3,
+      "held_reads_left_owned_files_unchanged": true,
+      "initial": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ]
+      ],
+      "ordinary_unsupported_refused": true,
+      "other_snapshot_did_not_receive_rows": true,
+      "reader_close_busy_until_finalize": true,
+      "sqlite_mapped_in_native_process": false,
+      "typed_exports_executed": 8
+    },
+    "node": {
+      "fresh": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ],
+        [
+          62405,
+          -495
+        ]
+      ],
+      "initial": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ]
+      ],
+      "sqlite_dso_present": true,
+      "version": "3.46.1"
+    },
+    "reference_node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+    "scope": "held native capability only; not a cross-tenant sandbox, a live/current lease, or the Node default"
+  },
+  "real_retention": {
+    "capacity": 256,
+    "copy_cannot_double_release": true,
+    "fresh_epoch": 4,
+    "fresh_independent_order": [
+      62941,
+      -440
+    ],
+    "full_admission_output_cleared": true,
+    "held_rows_epoch": [
+      3,
+      3
+    ],
+    "host_sha256": "4897a300f5ea5d09c93e6109a78fddd623767615eda124fada4fe036fb5c8f6e",
+    "installed_db_sha256": "d3b4277973d2382dc4c0304ed47acbc4d2ba15ad74097125897dc625d509fbf9",
+    "lease_operations_changed_no_project_files": true,
+    "lease_proof_logged": false,
+    "native_sqlite_mapped": false,
+    "node_migrated": false,
+    "null_owner_output_cleared": true,
+    "original_close_denied_until_last_release": true,
+    "release_clears_consumed_token": true,
+    "sa_caller": {
+      "exit": 0,
+      "process": "independent compiled SA facade",
+      "sha256": "c1ecc2b545f26bfd04cb408bdc862199a640a0b0dc4047e0869ce7112b264ff6"
+    },
+    "two_overlapping_consumers": 2,
+    "wrong_exact_owner_preserved_lease": true
+  },
+  "release_build": "14/14; 321/321 ELF C/table declarations and SA facades",
+  "scope": "Retention of an existing authenticated-by-its-issuer native immutable snapshot; not a new database connection, general in-process sandbox or Node migration.",
+  "verified_sources_sha256": {
+    "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+    "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+    "src/read_owner_lease.zig": "7974c0bacd9f10867614530dc78dac559e94324f258ce01fefbec9d68741745d",
+    "verification/check_read_owner_lease.py": "a8b6d669a6336f8bfa69ad7232f9ad296b675d396eb5158a86661c10562a83bc",
+    "verification/read_owner_lease.sa": "066e344167363d432427c3aa5cb58e1de3343a63dc60cea12754b73cacb56aa6"
+  }
+}

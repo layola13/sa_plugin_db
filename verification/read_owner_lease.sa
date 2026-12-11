@@ -1,0 +1,87 @@
+// Independent in-memory SA caller. The 24-byte lease is never printed.
+@import "../db.sal"
+
+@const ROOT = utf8:":memory:held_conn_orders"
+#def ROOT_LEN = 24
+@const TABLE = utf8:"Orders_2026"
+#def TABLE_LEN = 11
+@const SCHEMA_PATH = utf8:"Orders_2026.sadb-schema"
+#def SCHEMA_PATH_LEN = 23
+@const SCHEMA = utf8:"#def MAX_ROWS = 8\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n"
+#def SCHEMA_LEN = 81
+
+@main() -> i32:
+L_ENTRY:
+    info = stack_alloc SaDbTableInfo_SIZE
+    row = stack_alloc 16
+    lease = stack_alloc SaDbReadOwnerLease_size
+    EXPAND DB_INIT_SCHEMA init_status, ROOT, ROOT_LEN, SCHEMA_PATH, SCHEMA_PATH_LEN, SCHEMA, SCHEMA_LEN, info
+    // An initialized in-memory schema does not yet contain a readable table.
+    // Materialize one ordinary order before retaining its immutable owner.
+    store row+0, 62942 as i64
+    store row+8, 125 as i64
+    EXPAND DB_TX_BEGIN begin_status, writer, ROOT, ROOT_LEN, TABLE, TABLE_LEN
+    EXPAND DB_TX_INSERT_ROW put_status, writer, row, 16, info
+    EXPAND DB_TX_COMMIT commit_status, writer, info
+    EXPAND DB_OPEN_READ_TABLE open_status, owner, ROOT, ROOT_LEN, TABLE, TABLE_LEN
+    EXPAND DB_READ_OWNER_LEASE_ACQUIRE hold_status, owner, lease
+    EXPAND DB_CLOSE_READ_TABLE busy_status, owner
+    EXPAND DB_READ_OWNER_LEASE_RELEASE release_status, owner, lease
+    clear_id = load lease+0 as u64
+    EXPAND DB_CLOSE_READ_TABLE close_status, owner
+    start0 = eq init_status, 0
+    start1 = eq begin_status, 0
+    start2 = eq put_status, 0
+    start3 = eq commit_status, 0
+    valid1 = and start0, start1
+    valid2 = and valid1, start2
+    ok0 = and valid2, start3
+    !start0
+    !start1
+    !start2
+    !start3
+    !valid1
+    !valid2
+    !begin_status
+    !put_status
+    !commit_status
+    !writer
+    !init_status
+    ok1 = eq open_status, 0
+    !open_status
+    ok2 = eq hold_status, 0
+    !hold_status
+    ok3 = eq busy_status, 4
+    !busy_status
+    ok4 = eq release_status, 0
+    !release_status
+    ok5 = eq clear_id, 0
+    !clear_id
+    ok6 = eq close_status, 0
+    !close_status
+    both1 = and ok0, ok1
+    !ok0
+    !ok1
+    both2 = and both1, ok2
+    !both1
+    !ok2
+    both3 = and both2, ok3
+    !both2
+    !ok3
+    both4 = and both3, ok4
+    !both3
+    !ok4
+    both5 = and both4, ok5
+    !both4
+    !ok5
+    both6 = and both5, ok6
+    !both5
+    !ok6
+    !owner
+    br both6 -> L_SUCCESS, L_MISMATCH
+L_SUCCESS:
+    !both6
+    return 0
+L_MISMATCH:
+    !both6
+    return 1

@@ -2192,3 +2192,14 @@
     %out_status = call @sa_db_tx_stage_unique_i64(%handle, &%query, %query_len, &%values, %value_count, &%key, %key_len, &__db_stage_unique_count_%out_staged_rows)
     %out_staged_rows = load __db_stage_unique_count_%out_staged_rows+0 as u64
 [END_MACRO]
+
+// A lease keeps a previously opened snapshot alive. It is not a connection,
+// a file authority or a way to execute SQL. Never print or persist its bytes.
+#def SaDbReadOwnerLease_size = 24
+[MACRO] DB_READ_OWNER_LEASE_ACQUIRE %out_status, %owner, %lease
+    %out_status = call @sa_db_read_owner_lease_acquire(%owner, &%lease)
+[END_MACRO]
+
+[MACRO] DB_READ_OWNER_LEASE_RELEASE %out_status, %owner, %lease
+    %out_status = call @sa_db_read_owner_lease_release(%owner, &%lease)
+[END_MACRO]

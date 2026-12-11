@@ -641,3 +641,18 @@ python3 verification/check_owned_begin_wal.py "$HOST" "$CURRENT_HOME" "$PREVIOUS
 ```
 
 [跨进程正常订单结果、具名模块验证、安装哈希和边界](../verification/evidence/owned-native-begin-wal.json)。
+
+### 外部连接持有者的前置：保留已打开的只读快照，不接受文件名
+
+如一个可信调用方要把**已有**原生只读表交给另一个组件，不能把一次调用的插件 Context 指针留到下次，也不能让第一次调用结束后原持有者关闭该快照。新增的 `DB_READ_OWNER_LEASE_ACQUIRE` / `RELEASE` 是持有期约定，不是连接、查询或权限授予接口。acquire 只接受真实并仍打开的原生快照；调用方为每次申请备一个**全新**、至少 24 字节且按 8 字节对齐的出参，不能拿正在使用的 token 作为另一次申请的输出。token 只能保存在可信进程内，不要输出或持久化。一次释放同时需要该 owner 和完整 token。成功清零缓冲区、一次性消费；不匹配不能消费。最多 256 个在用租约，申请失败不遗留引用。不同时持有 registry 锁和原读表分片锁。它保护对象的生命周期，不鉴别同一进程里的不可信本地代码。
+
+两个真实消费者同时持有时，对同一快照的 close 返回 4；最后一个归还后可关闭。另一个受管进程正常落下一笔后，独立最新查询读取到订单 `62941/-440`、epoch 4，手中快照仍是 3 行/epoch 3。整个过程不会因一次 lease 拒绝而写入自有数据目录。真实编译的 SA 进程从一笔普通内存订单取得 owner 并完成持有、忙、释放、关闭；旧的 8 个 statement 导出与真实 Node SQLite 3.46.1 的对照也通过。**没有把 Node 的 37 个入口切到原生、改变发布默认，或实现备份/会话等价。**
+
+复跑：使用文首指定的 SCI、安装好的插件和自有工作目录。先用 `sa check verification/read_owner_lease.sa`，按上一节相同的产品对象编译、链接方式构建该 SA 文件，再运行：
+
+```sh
+python3 verification/check_read_owner_lease.py "$HOST" "$HOME_WITH_PLUGIN" "$OWNED_WORK" --sa-caller "$BUILT_SA_EXE"
+python3 verification/check_retained_statement_abi.py "$HOST" "$HOME_WITH_PLUGIN" "$REAL_NODE_SO" "$OWNED_WORK"
+```
+
+[ELF、实运行断言、产物哈希与未覆盖项](../verification/evidence/read-owner-lease.json)
