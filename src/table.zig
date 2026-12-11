@@ -6098,6 +6098,45 @@ pub fn prepareInitialTableImage(backing: std.mem.Allocator, leaf: []const u8, so
     return .{ .arena = arena, .table_name = shape.table_name, .schema_sha = schema_sha, .iface = iface.written(), .meta = json, .manifest = manifest_json };
 }
 
+/// Build the two real native generations as a single fresh-table proposal.
+/// Retaining generation zero and installing the correct canonical empty
+/// index matters to recovery/compatibility; no output file is opened here.
+pub const FirstUniqueImage=struct {
+    initial:InitialTableImage, column:usize, index_leaf:[]const u8, meta:[]const u8, manifest:[]const u8,
+    pub fn deinit(self:*FirstUniqueImage)void{self.initial.deinit();}
+};
+pub fn prepareFirstUniqueImage(backing:std.mem.Allocator,leaf:[]const u8,source:[]const u8,key:[]const u8)(TableError || error{UnsupportedOperation})!FirstUniqueImage {
+    if(!schema.isTableIdentifier(key) or key.len>128)return error.InvalidFormat;
+    var initial=try prepareInitialTableImage(backing,leaf,source);errdefer initial.deinit();
+    const a=initial.arena.allocator();
+    const original=try parseTableMeta(a,initial.meta);defer original.deinit();
+    var m=original.value;
+    if(m.columns.len==0 or m.columns.len>8 or m.row_bytes==0 or m.row_bytes>64)return error.UnsupportedOperation;
+    var chosen:?usize=null;
+    for(m.columns,0..)|c,i|{
+        if(c.nullable or c.logical_type!=0 or c.logical_scale!=0)return error.UnsupportedOperation;
+        inline for(.{u8,i8,u16,i16,u32,i32,u64,i64})|T|{
+            if(std.mem.eql(u8,c.ty,@typeName(T)) and c.stride==@sizeOf(T))break;
+        }else return error.UnsupportedOperation;
+        if(std.ascii.eqlIgnoreCase(key,c.name)){
+            if(chosen!=null or !std.mem.eql(u8,c.ty,"u64") or c.stride!=8)return error.UnsupportedOperation;
+            chosen=i;
+        }
+    }
+    const i=chosen orelse return error.UnsupportedOperation;
+    const q=CreateIndexRequest{.kind=.u64,.column_index=i,.unique=true};
+    const path=try indexFileName(a,initial.table_name,"u64",i,1);
+    var ix=try makeIndexMetaFromRequest(a,q);
+    ix.path=path;ix.sha256=try hashHexAlloc(a,"");
+    m.indexes=try a.alloc(IndexMeta,1);m.indexes[0]=ix;m.epoch=1;
+    const json=std.json.Stringify.valueAlloc(a,m,.{}) catch |err|return mapJsonError(err);
+    const h=TableManifest{.magic="sa-db-table-manifest",.version=1,.table_name=initial.table_name,.epoch=1,
+        .meta_path=try tableVersionedMetaName(a,initial.table_name,1),.meta_sha256=try hashHexAlloc(a,json),.meta_bytes=json.len};
+    const manifest=std.json.Stringify.valueAlloc(a,h,.{}) catch |err|return mapJsonError(err);
+    if(json.len>1024*1024 or manifest.len>32768)return error.InvalidFormat;
+    return .{.initial=initial,.column=i,.index_leaf=path,.meta=json,.manifest=manifest};
+}
+
 pub fn initTableFromSchemaBytes(
     allocator: std.mem.Allocator,
     root_dir: []const u8,
@@ -31084,4 +31123,24 @@ test "ordinary bound order plan exactly matches native WAL after an existing com
     const indexed_meta = try sio.cwd().readFileAlloc(a, indexed_header.value.meta_path, 1024 * 1024);
     defer a.free(indexed_meta);
     try std.testing.expectError(error.BoundAppendUnsupported, prepareBoundAppend(a, name, indexed_manifest, indexed_meta, "", &.{ 62403, 495 }, 1));
+}
+
+test "first unique order image equals ordinary native empty key declaration at each generation" {
+    if(comptime builtin.os.tag!=.linux)return error.SkipZigTest;
+    const a=std.testing.allocator;const leaf="Orders_2026.sadb-schema";
+    const sql_schema="#def MAX_ROWS = 4096\n#def COL_CENTS_STRIDE = 8 // i64\n#def COL_ID_STRIDE = 8 // u64\n";
+    var image=try prepareFirstUniqueImage(a,leaf,sql_schema,"id");defer image.deinit();
+    try std.testing.expectEqual(@as(usize,1),image.column);
+    try std.testing.expectError(error.UnsupportedOperation,prepareFirstUniqueImage(a,leaf,sql_schema,"CENTS"));
+    var saved=try sio.cwd().openDir(".",.{});defer saved.close();
+    var tmp=std.testing.tmpDir(.{.iterate=true});defer tmp.cleanup();
+    try (sio.Dir{.inner=tmp.dir}).setAsCwd();defer saved.setAsCwd() catch {};
+    _=try initTableFromSchemaBytes(a,".",leaf,sql_schema);
+    const info=try createU64Index(a,".","Orders_2026",1,true);
+    try std.testing.expectEqual(@as(u64,1),info.epoch);
+    for([_][]const u8{"Orders_2026.sai","Orders_2026.meta.0","Orders_2026.meta.1",image.index_leaf,"Orders_2026.manifest"},
+        [_][]const u8{image.initial.iface,image.initial.meta,image.meta,"",image.manifest})|name,expected|{
+        const actual=try sio.cwd().readFileAlloc(a,name,1024*1024);defer a.free(actual);
+        try std.testing.expectEqualSlices(u8,expected,actual);
+    }
 }

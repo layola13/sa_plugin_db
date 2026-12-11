@@ -491,3 +491,8 @@ python3 verification/check_managed_insert_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_H
 ```sh
 python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --previous-host "$PRE_UNIQUE_HOST"
 ```
+
+**托管声明准备（未发布 DDL）**：纯函数由同一 schema 解析、原生初始元数据与索引构造器生成两个代际。用 ID 在物理第二列、金额第一列的普通夹具，在临时目录真实运行原生“建空表 → 声明 UNIQUE u64”，对 `.sai`、`.meta.0`、`.meta.1`、空索引和最终 manifest 五份内容逐字节比对，全部一致；明确拒绝把普通有符号金额列作为 u64 键。未因此在真实项目创建任何表、授予权限或交付一个托管 DDL 命令。
+```sh
+zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'first unique order image equals'
+```
