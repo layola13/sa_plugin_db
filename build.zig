@@ -118,6 +118,14 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const cross_snapshots = b.step("check-cross-process-order-snapshots", "Compare held and new order snapshots around independent commits (SQLite test oracle only).");
+    const mixed_orders = b.addSystemCommand(&.{ "python3", "verification/check_cross_process_order_snapshots.py" });
+    mixed_orders.addFileInput(b.path("verification/check_cross_process_order_snapshots.py"));
+    mixed_orders.addFileInput(b.path("verification/check_unique_order_ack.py"));
+    mixed_orders.addFileArg(lib.getEmittedBin());
+    mixed_orders.addArg(pathFromRoot(b, ".zig-cache/db-cross-process-orders"));
+    cross_snapshots.dependOn(&mixed_orders.step);
+
     const pinned_wal = b.step("check-pinned-wal", "Check ordinary Linux transactions keep the writer directory across an owner rename.");
     const mover = b.addSystemCommand(&.{ "python3", "verification/check_pinned_wal_transaction.py" });
     mover.addFileInput(b.path("verification/check_pinned_wal_transaction.py"));

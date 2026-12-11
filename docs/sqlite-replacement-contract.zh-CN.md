@@ -241,3 +241,22 @@ zig test src/pinned_wal.zig -O ReleaseSafe --test-filter 'normal writer election
 
 锁的对象绑定和互斥不等于宿主对初始目录的授权，也不是跨表原子提交；历史列/索引和恢复路径、
 真实硬件掉电、其他操作系统仍不能由本结果代签。没有修改主分支、迁移数据或切换数据库默认值。
+
+### P0-B：跨进程持有的旧快照与已确认写者
+
+新增独立测试目标（不参与产品构建，不会给产品增加 SQLite 依赖）：
+
+```sh
+zig build -j2 -Doptimize=ReleaseSafe check-cross-process-order-snapshots --summary all
+```
+
+独立读进程先固定 256 张订单的快照；独立写者由管道标记“已暂存 256 张”和“真实提交已返回”，
+不靠 sleep 猜事件顺序。读者在暂存中、确认回执之后都保有同一旧快照。全新进程打开以及原读进程
+关闭再打开都看到完整 512 张。两种谁先打开的顺序都在全新的自有表上分别验证，以免第一个读者的
+checkpoint 帮另一个掩盖陈旧缓存。每次按全部 512 项 ID 查存在性、已存在项逐一读真实行并核对
+有符号金额，而不只比行数。旧逻辑内容 SHA-256 `3df3d969e6200e93e1a1865b4f583151db05ba5dd3107e6d6fd4221600427e48`，
+新内容 `f8f9d7591824ac7e1890ef610d2ac184eb475e238b5d72623a691d29fd43950f`。
+
+已验证真实 Linux ReleaseSafe `5afdcf83…`（上节完整 SHA）；3/3，测试专用 SQLite 3.53.1
+`WAL` + `synchronous=FULL` 两种顺序的五个业务观察点均相同。不是跨表事务，未测试重启系统、
+设备断电或真实生产数据，也没有并发性能结论。
