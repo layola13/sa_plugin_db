@@ -1,0 +1,190 @@
+{
+  "actual_application": {
+    "db_sha256": "0d420a718185c420684091727a054c39ceb272beb226978f950a89c9157e41ce",
+    "hardware_power_loss_test": false,
+    "host_sha256": "4897a300f5ea5d09c93e6109a78fddd623767615eda124fada4fe036fb5c8f6e",
+    "managed": {
+      "before": [
+        5,
+        4,
+        230
+      ],
+      "confirmed_managed_rows_epochs": [
+        [
+          6,
+          5
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          9,
+          7
+        ]
+      ],
+      "different_historical_amount": "error[SA-DB-CLI]: unsupported managed INSERT: table, bound columns, constraints or active log shape",
+      "existing_live_key_in_batch": "error[SA-DB-CLI]: whole batch was not published: conflicting declared order key",
+      "existing_physical_key": "error[SA-DB-CLI]: managed INSERT was not published: declared unique order key already exists; reconcile the current row",
+      "final": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ],
+        [
+          62403,
+          725
+        ],
+        [
+          62571,
+          -910
+        ],
+        [
+          62572,
+          345
+        ],
+        [
+          62781,
+          -750
+        ],
+        [
+          62782,
+          250
+        ],
+        [
+          62783,
+          640
+        ],
+        [
+          62784,
+          -556
+        ]
+      ],
+      "fresh_no_match_for_rejected_row": true,
+      "missing_non_key_grant": "error[SA-DB-CLI]: DB path access denied",
+      "native_sqlite_mapped": false,
+      "old_host": "error[SA-DB-CLI]: unsupported managed INSERT: table, bound columns, constraints or active log shape",
+      "old_plugin": "error[SA-DB-CLI]: unsupported managed INSERT: table, bound columns, constraints or active log shape",
+      "physical_after": [
+        5,
+        4,
+        556
+      ],
+      "refusals_changed_no_files": true,
+      "same_key_two_processes": [
+        0,
+        1
+      ],
+      "second_process_outcome": "error[SA-DB-CLI]: managed INSERT was not published: another writer holds the table",
+      "within_batch_key": "error[SA-DB-CLI]: whole batch was not published: conflicting declared order key"
+    },
+    "node": {
+      "final": [
+        [
+          62401,
+          -495
+        ],
+        [
+          62402,
+          -495
+        ],
+        [
+          62403,
+          725
+        ],
+        [
+          62571,
+          -910
+        ],
+        [
+          62572,
+          345
+        ],
+        [
+          62781,
+          -750
+        ],
+        [
+          62782,
+          250
+        ],
+        [
+          62783,
+          640
+        ],
+        [
+          62784,
+          -556
+        ]
+      ],
+      "scope": "independent clean durable order-state oracle, not the contention experiment",
+      "version": "3.46.1"
+    },
+    "node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+    "old_db_sha256": "36a81a789968d2907ed6b175550cebc98085681be8195bceb041d8cc61bb635a",
+    "old_host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+    "production_changes": false
+  },
+  "independent_loser_reports": [
+    "error[SA-DB-CLI]: managed INSERT was not published: another writer holds the table",
+    "error[SA-DB-CLI]: managed INSERT was not published: another writer holds the table",
+    "error[SA-DB-CLI]: managed INSERT was not published: another writer holds the table"
+  ],
+  "independent_same_key_pairs": [
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      1
+    ]
+  ],
+  "initial_old_public_pair": {
+    "all_relevant_columns_and_index_individually_granted": true,
+    "app_diagnostic": "error[SA-DB-CLI]: unsupported managed INSERT: table, bound columns, constraints or active log shape\n  help: check DB command arguments",
+    "app_insert_rc": 1,
+    "base_db_sha256": "4574abd882633e6f96956868487f03a5f54636eb88f3d7efe78f498e866aa828",
+    "files_unchanged": true,
+    "fresh_prior_order": {
+      "columns": [
+        "ID",
+        "CENTS"
+      ],
+      "epoch": 4,
+      "rows": [
+        [
+          62602,
+          850
+        ]
+      ],
+      "view": "current-locked",
+      "wal_tip": "read"
+    },
+    "state": [
+      5,
+      4,
+      230
+    ]
+  },
+  "older_typed_tx_and_retained_read_contracts": "passed",
+  "original_normal_atomic_batch_same_new_host_with_each_plugin": [
+    68,
+    68
+  ],
+  "previous_db_public_commit": "9b6aa68f199df286ee11b640caa79c1ffe1184a0",
+  "previous_host_public_commit": "36567a343a397cdaf8081474a26f12534d68198d",
+  "release_safe_steps": "14/14, 319 declarations, wrappers and binary exports",
+  "release_small_sci_steps": "3/3, -Dllvm=false",
+  "scope": "ordinary self-owned Linux orders; read and write gates separately observed; does not cover all native paths, cross-table transactions, physical power loss or migration",
+  "tested_linux_host_public_commit": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "tested_linux_host_tree": "94872aa532de7b357e7ff237e454c3192ebaf7e6"
+}

@@ -354,11 +354,31 @@ pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u
     const wal:?[]u8=plugin.projectLeafBytes(ctx,a,wal_leaf) catch |err|switch(err){error.FileNotFound=>null,else=>return err};
     defer if(wal)|raw|a.free(raw);
     const engine=@import("table.zig");
-    const p=if(count==1)try engine.prepareNamedBoundAppend(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values,key)
-    else try engine.prepareNamedBoundBatch(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values,key orelse return error.InvalidParams,count);
+    const full = wal orelse "";
+    if (full.len > 1024*1024 or meta.len > 1024*1024) return error.BoundAppendUnsupported;
+    var offset: usize = 0;
+    const lineage = @import("managed_wal_lineage.zig");
+    if (key != null and lineage.startsEarlier(full, parsed.value.epoch)) {
+        // This only constructs a proposal. It cannot give permission, witness
+        // any real row, omit bytes from the compare-and-append, or publish.
+        const SchemaTip = struct { row_count:u64, epoch:u64, max_rows:u64, row_bytes:u64 };
+        const tip = std.json.parseFromSlice(SchemaTip, a, meta, .{.ignore_unknown_fields=true}) catch |err|
+            return if(err==error.OutOfMemory)error.OutOfMemory else error.BoundAppendUnsupported;
+        defer tip.deinit();
+        const s = tip.value;
+        if(s.epoch != parsed.value.epoch or s.row_count > 65536) return error.BoundAppendUnsupported;
+        const view = try lineage.capture(a,s.row_count,s.epoch,s.max_rows,s.row_bytes,full);
+        defer view.deinit(a);
+        if(view.history == null or view.active_offset == 0)return error.BoundAppendUnsupported;
+        offset = view.active_offset;
+    }
+    const p=if(count==1)try engine.prepareNamedBoundAppend(a,table_name,manifest,meta,full[offset..],plan.columns[0..plan.len],values,key)
+    else try engine.prepareNamedBoundBatch(a,table_name,manifest,meta,full[offset..],plan.columns[0..plan.len],values,key orelse return error.InvalidParams,count);
     defer a.free(p.frame);
+    var entire_sha=p.wal_sha;
+    if(offset != 0)std.crypto.hash.sha2.Sha256.hash(full,&entire_sha,.{});
     const req=plugin.BoundAppendRequest{.table_ptr=table_name.ptr,.table_len=table_name.len,.disk_epoch=p.disk_epoch,
-        .before_rows=p.before_rows,.before_epoch=p.before_epoch,.wal_len=p.wal_len,.wal_present=@intFromBool(wal!=null),
-        .manifest_sha=p.manifest_sha,.meta_sha=p.meta_sha,.wal_sha=p.wal_sha,.frame_ptr=p.frame.ptr,.frame_len=p.frame.len};
+        .before_rows=p.before_rows,.before_epoch=p.before_epoch,.wal_len=full.len,.wal_present=@intFromBool(wal!=null),
+        .manifest_sha=p.manifest_sha,.meta_sha=p.meta_sha,.wal_sha=entire_sha,.frame_ptr=p.frame.ptr,.frame_len=p.frame.len};
     return plugin.postBoundAppend(ctx,&req,key,count);
 }

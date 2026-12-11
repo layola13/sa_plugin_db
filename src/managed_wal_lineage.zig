@@ -10,6 +10,7 @@ pub const Historical = struct {
 };
 pub const Captured = struct {
     live: table.PlainView,
+    active_offset: usize = 0,
     history: ?Historical = null,
     pub fn deinit(self: Captured, a: std.mem.Allocator) void {
         a.free(self.live.rows);
@@ -31,6 +32,12 @@ fn startEpoch(p: []const u8) ?u64 {
     return std.mem.readInt(u64, p[9..17], .little);
 }
 
+/// An untrusted format hint; callers must still verify both pieces fully.
+pub fn startsEarlier(wal: []const u8, epoch: u64) bool {
+    const h = peek(wal, 0) orelse return false;
+    return (startEpoch(h.payload) orelse return false) < epoch;
+}
+
 pub fn capture(a: std.mem.Allocator, count: u64, epoch: u64, max: u64, width: u64, wal: []const u8) !Captured {
     if (wal.len > 1024 * 1024 or count > max) return error.BoundAppendUnsupported;
     const head = peek(wal, 0);
@@ -49,5 +56,5 @@ pub fn capture(a: std.mem.Allocator, count: u64, epoch: u64, max: u64, width: u6
     errdefer a.free(past.rows);
     if (past.rows.len == 0 or past.tip_epoch > epoch or past.tip_rows > count) return error.BoundAppendUnsupported;
     const live = try table.currentPlainRows(a, count, epoch, max, width, wal[split..]);
-    return .{ .live = live, .history = .{ .first = first, .view = past } };
+    return .{ .live = live, .active_offset = split, .history = .{ .first = first, .view = past } };
 }
