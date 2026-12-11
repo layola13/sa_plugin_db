@@ -67,3 +67,49 @@ transactions. This is stage wall-time attribution, not per-syscall evidence,
 not physical drive timings, and does not reproduce the external 600x number.
 Next: restrict the change to transactions already large enough for the existing
 WAL path, preserve all other framing/commit behavior and qualify small tails.
+
+### Predeclared small-transaction guard for the bounded follow-up
+
+Before timing the narrower change, the auxiliary `--tail-control` run sets
+eight windows, 256 single-row transactions in every arm and two copies of
+the **same baseline ELF** alongside candidate and SQLite. Four balanced
+position/predecessor orders repeat in reverse order. Report every ratio and
+the identical-ELF spread. For the candidate over the geometric mean of its
+two same-window baseline arms, require the seventh ordered ratio out of
+eight to be at most 1.05 for wall time and 1.10 for full-transaction p99.
+This is a conservative practical gate, not a hardware SLA; if the two
+identical controls are unstable, report that uncertainty rather than infer
+equivalence. The native driver and transaction/wire semantics are unchanged.
+
+### Result: bulk benefit reproduced; bounded candidate remains experimental
+
+The narrower local candidate uses the old frame encoder and barriers. Only
+when the transaction **already** has at least the preexisting 4096 bytes of
+staged WAL and the next row fits 256 bytes does it use bounded local framing
+scratch. Small, empty and wide rows keep the existing path. Named frame bytes
+and real 2×4096 independent writers, acknowledgment/reconciliation and small
+writer checks passed (11/11 build steps in native Linux ReleaseSafe).
+
+[Native groups](evidence/wal-orders-bounded-native/summary.json) and
+[matched tail and A/A](evidence/wal-orders-bounded-tail/summary.json) include
+all arms; `arms.csv` and `raw.csv` in each directory preserve the per-arm and
+per-transaction samples. 54 + 32 arms, 175,808 complete row lookups. The
+old/new writer and opposite reader still agreed on all 8192 bulk record frames.
+
+* Bulk wall medians 58.84 / 3.05 / 2.95 ms (baseline / trial / SQLite);
+  baseline/trial paired 18.38×, range 11.41–31.03×. This is ordinary valid
+  data, not a proof of full SQLite semantics.
+* Eight 256-transaction small windows: p99 medians 27.58 / 25.73 /
+  25.12 ms for baseline / trial / identical baseline repeat (SQLite 1.23).
+  The 7th-of-8 trial/geometric-baseline ratio is **1.275**, failing 1.10.
+  A/A median tail spread is 22.4%; do not infer the candidate caused or fixed
+  that spread. Wall 7th-of-8 **1.0525** also misses 1.05. Neither gate passed.
+* No product optimization is promoted. Both trials stay out of the shipping
+  branch. The original SHA-qualified read/reopen proof remains valid.
+
+A separate static finding breaks any claim of equality for *all* business
+semantics: the explicit large-transaction dispatcher selects WAL by staged
+size, while legacy index building is where uniqueness errors can surface.
+The measurements above verify unique, nonconflicting orders, not that the
+large route rejects a conflicting business ID before acknowledging it.
+Fix/verify that transaction contract before re-scoring performance on it.

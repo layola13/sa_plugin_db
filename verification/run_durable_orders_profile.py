@@ -15,7 +15,9 @@ import tempfile
 
 p=argparse.ArgumentParser()
 for key in ("driver","baseline","candidate","scratch","output"):p.add_argument(key,type=Path)
-p.add_argument("--quick",action="store_true",help="one canary per arm; not a timed acceptance result")
+m=p.add_mutually_exclusive_group()
+m.add_argument("--quick",action="store_true",help="one canary per arm; not a timed acceptance result")
+m.add_argument("--tail-control",action="store_true",help="single-row groups with the baseline compared against itself")
 a=p.parse_args()
 if not __debug__ or "SA_DB_UNSAFE_NO_SYNC" in os.environ:raise SystemExit("durable mode and assertions required")
 for name in ("driver","baseline","candidate"):setattr(a,name,getattr(a,name).resolve(strict=True))
@@ -49,6 +51,15 @@ if a.quick:shapes=[("canary",1,512)]
 names=("base","candidate","sqlite")
 versions={"base":a.baseline,"candidate":a.candidate,"sqlite":a.baseline}
 perms=list(itertools.permutations(names))
+if a.tail_control:
+    shapes=[("tail_256",256,1)]
+    names=("base","candidate","sqlite","base_repeat")
+    versions["base_repeat"]=a.baseline
+    # Four balanced orders: every arm and each first-order predecessor are
+    # equally frequent within a set. Repeat the set in the opposite order.
+    a0,b,c,d=names
+    cycle=[(a0,b,d,c),(b,c,a0,d),(c,d,b,a0),(d,a0,c,b)]
+    perms=cycle+cycle[::-1]
 aff=sorted(os.sched_getaffinity(0));cpu=aff[len(aff)//2];os.sched_setaffinity(0,{cpu})
 arms=[];samples=[];hashes={};wals={};first_load=os.getloadavg()
 try:
@@ -70,7 +81,7 @@ try:
                     assert len(times)==txs
                     wal,nrows,frame_sha=wal_rows(Path(d)/"Orders_2026.wal") if which=="plugin" else (0,0,"")
                     # Reopen with the opposite actual engine binary before it can checkpoint.
-                    verifier={"base":"candidate","candidate":"base","sqlite":"sqlite"}[arm]
+                    verifier={"base":"candidate","candidate":"base","sqlite":"sqlite","base_repeat":"base"}[arm]
                     cmd[1]="verify";cmd[3]=versions[verifier]
                     v=run(cmd).split(",");assert v[0]=="V" and int(v[1])==txs*width and len(v[2])==16
                     hashes.setdefault(shape,v[2]);assert hashes[shape]==v[2]
@@ -95,7 +106,8 @@ summary={"canary_only":a.quick,"platform":platform.system()+" "+platform.machine
          "filesystem":run(["stat","-f","-c","%T",a.scratch]),"driver_sha256":sha(a.driver),
          "baseline_sha256":sha(a.baseline),"candidate_sha256":sha(a.candidate),"cpu":cpu,
          "available_process_cpus":aff,"load_before":first_load,"load_after":os.getloadavg(),
-         "schedule":"all six permutations, sequential fresh fixture each arm, one process CPU",
+         "schedule":("balanced four-arm positions and carryover, two sets" if a.tail_control else "all six permutations")
+                    +", sequential fresh fixture each arm, one process CPU",
          "raw_api_times":"monotonic nanoseconds excluding setup and fresh cross-version validation",
          "rows_checked":sum(x["checked_rows"] for x in arms),"arms":len(arms),"shapes":{}}
 for shape,n,w in shapes:
@@ -114,6 +126,21 @@ for shape,n,w in shapes:
             ratios=[x[field]/y[field] for x,y in zip(groups[left],groups[right],strict=True)]
             result[key][field]={"median":statistics.median(ratios),"min":min(ratios),"max":max(ratios)}
     summary["shapes"][shape]=result
+if a.tail_control:
+    # An upper bound for the median from the 7th order statistic of eight
+    # paired ratios has 96.5% one-sided coverage assuming independent windows.
+    # It is not a claim of statistical independence on a shared test machine.
+    shape="tail_256"; by={arm:[z for z in arms if z["arm"]==arm] for arm in names}
+    gates={}
+    for field,margin in (("wall_ns",1.05),("p99_tx_ns",1.10)):
+        ratios=[x[field]/math.sqrt(y[field]*z[field]) for x,y,z in
+                zip(by["candidate"],by["base"],by["base_repeat"],strict=True)]
+        same=[max(x[field],y[field])/min(x[field],y[field]) for x,y in zip(by["base"],by["base_repeat"],strict=True)]
+        gates[field]={"candidate_over_paired_geomean_controls":ratios,"median":statistics.median(ratios),
+                    "seventh_of_eight":sorted(ratios)[6],"predeclared_margin":margin,
+                    "bounded_by_margin_in_seven_of_eight":sorted(ratios)[6]<=margin,
+                    "identical_elf_max_over_min":same,"identical_median_spread":statistics.median(same)}
+    summary["small_tail_guard"]=gates
 summary["sqlite_version"]=next(x["version"] for x in arms if x["arm"]=="sqlite")
 (a.output/"summary.json").write_text(json.dumps(summary,indent=2,sort_keys=True)+"\n")
 print(json.dumps({k:summary[k] for k in ("arms","rows_checked","sqlite_version","cpu","filesystem")}),flush=True)
