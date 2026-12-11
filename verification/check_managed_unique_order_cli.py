@@ -17,6 +17,7 @@ from check_cross_process_order_snapshots import Native, Snapshot
 p=argparse.ArgumentParser()
 for n in ("host","plugins","library","work"):p.add_argument(n,type=Path)
 p.add_argument("--previous-host",type=Path)
+p.add_argument("--managed-create",action="store_true");p.add_argument("--previous-create-host",type=Path)
 args=p.parse_args()
 if not __debug__ or sys.platform!="linux" or "SA_DB_UNSAFE_NO_SYNC" in os.environ:
     raise SystemExit("requires ordinary Linux durability and enabled checks")
@@ -73,13 +74,39 @@ def native(root,role):
     return json.loads(subprocess.check_output(cmd,text=True,timeout=25))
 with tempfile.TemporaryDirectory(dir=work,prefix="owned-managed-unique-") as wd,contextlib.ExitStack() as stack:
     root=Path(wd);(root/(t+".sadb-schema")).write_text("#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n")
-    sr=flags([t+n for n in (".sadb-schema",".meta",".wal")]);sw=flags([t+n for n in (".write.lock",".sai",".meta.0",".manifest")],"write")
-    r=run(root,["create",t+".sadb-schema",*sr,*sw]);assert r.returncode==0 and "publication: confirmed" in r.stdout
-    _,g,_=grants(root)
-    refused(root,lambda:one(root,62401,-495,g),"unsupported managed insert")
-    # Declaring this one real unique index uses the trusted engine fixture,
-    # NOT an unimplemented managed CREATE INDEX nor process-global grants.
-    assert native(root,"index")=={"epoch":1,"rows":0}
+    missing_ddl=0;creators=0
+    if args.managed_create:
+        controls=[t+v for v in (".sadb-schema",".meta",".wal",".epoch",".meta.2",".tx.1.pending",".tx.1.commit",".tx.2.pending",".tx.2.commit")]
+        outputs=[t+v for v in (".write.lock",".sai",".meta.0",".idx.u64.0.1.dat",".meta.1",".manifest")]
+        permits=flags(controls)+flags(outputs,"write")
+        def create(perm,key="ID",binary=host):
+            return run(root,["create",t+".sadb-schema","--unique-u64="+key,*perm],binary)
+        assert len(permits)==15
+        for i in range(len(permits)):
+            refused(root,lambda i=i:create(permits[:i]+permits[i+1:]),"access denied");missing_ddl+=1
+        refused(root,lambda:create(permits,"CENTS"),"operation is not implemented")
+        if args.previous_create_host:
+            refused(root,lambda:create(permits,binary=args.previous_create_host.resolve(strict=True)),"does not support object-bound unique table creation")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            builds=list(pool.map(lambda _:create(permits),range(2)))
+        for r in builds:
+            if r.returncode==0:
+                assert r.stderr=="" and r.stdout==f"table: {t}\nrows: 0\nepoch: 1\nunique-u64: ID\npublication: confirmed\n";creators+=1
+            else:assert r.returncode==1 and not r.stdout and "already exists" in r.stderr.lower(),r
+        assert creators==1
+        assert {f.name for f in root.iterdir()}=={t+".sadb-schema",*outputs}
+        m,md=ctl(root);assert m["epoch"]==1 and md["row_count"]==0 and len(md["indexes"])==1
+        ix=md["indexes"][0];assert ix["kind"]=="u64" and ix["unique"] and ix["column_index"]==0
+        assert ix["sha256"]==sha(root/ix["path"]) and ix["bytes"]==0
+        refused(root,lambda:create(permits),"already exists")
+    else:
+        sr=flags([t+n for n in (".sadb-schema",".meta",".wal")]);sw=flags([t+n for n in (".write.lock",".sai",".meta.0",".manifest")],"write")
+        r=run(root,["create",t+".sadb-schema",*sr,*sw]);assert r.returncode==0 and "publication: confirmed" in r.stdout
+        _,g,_=grants(root)
+        refused(root,lambda:one(root,62401,-495,g),"unsupported managed insert")
+        # Separate regression lane: previously predeclared native index. The
+        # managed-create lane above uses no native schema/index-changing call.
+        assert native(root,"index")=={"epoch":1,"rows":0}
     rd,wr,keygrants=grants(root);assert len(keygrants)==1
     refused(root,lambda:one(root,62401,-495,[f for f in wr if f!=keygrants[0]]),"access denied")
     refused(root,lambda:one(root,62401,-495,wr,key="CENTS"),"unsupported managed insert")
@@ -128,8 +155,26 @@ with tempfile.TemporaryDirectory(dir=work,prefix="owned-managed-unique-") as wd,
     assert reconcile(62500,-900,4)=="confirmed_by_key_and_amount" and reconcile(62410,good[0][0],4)=="confirmed_by_key_and_amount"
     done=native(root,"read");assert done["epoch"]==4 and sorted(map(tuple,done["rows"]))==oracle.execute("SELECT id,cents FROM orders ORDER BY id").fetchall()
     oracle.close()
+    second_position=False
+    if args.managed_create:
+        # Independent table with the same logical query but reversed physical
+        # columns. No raw database or index creation in this second case either.
+        with tempfile.TemporaryDirectory(dir=work,prefix="owned-key-second-position-") as sd:
+            other=Path(sd)
+            (other/(t+".sadb-schema")).write_text("#def MAX_ROWS = 4096\n#def COL_CENTS_STRIDE = 8 // i64\n#def COL_ID_STRIDE = 8 // u64\n")
+            other_out=[t+v for v in (".write.lock",".sai",".meta.0",".idx.u64.1.1.dat",".meta.1",".manifest")]
+            d=run(other,["create",t+".sadb-schema","--unique-u64=id",*flags(controls),*flags(other_out,"write")])
+            assert d.returncode==0 and d.stderr=="" and "publication: confirmed" in d.stdout,(d.returncode,d.stdout,d.stderr)
+            m,md=ctl(other);assert m["epoch"]==1 and md["indexes"][0]["column_index"]==1
+            columns=[c["name"] for c in md["columns"]];assert columns==["CENTS","ID"]
+            rd2,wr2,_=grants(other);assert ack(one(other,97001,-140,wr2))==(1,2)
+            assert observed(other,97001,rd2,2)==[(97001,-140)]
+            refused(other,lambda:one(other,97001,150,wr2),"declared unique order key already exists")
+            second_position=True
     print(json.dumps({"host_sha256":sha(host),"installed_sha256":sha(library),"sqlite_oracle":sqlite3.sqlite_version,
-      "declaration":"native unique u64 on ID","caller_receipt":"withheld_after_success","decisions":decisions,"blind_resubmissions":0,
+      "declaration":"managed create unique u64 on ID" if args.managed_create else "native unique u64 on ID",
+      "key_on_second_physical_column":second_position,"missing_individual_ddl_grants_unchanged":missing_ddl,"competing_table_creators_confirmed":creators,
+      "previous_creation_host_refused":bool(args.managed_create and args.previous_create_host),"caller_receipt":"withheld_after_success","decisions":decisions,"blind_resubmissions":0,
       "held_native_snapshot_rows_epoch":[0,1],"checkpointed_miss_before_fold":True,"managed_precheckpoint_reconciled":True,
       "definite_duplicate_unchanged":["WAL","checkpointed"],"competing_distinct_amounts_same_id_confirmed":1,
       "missing_postcheckpoint_key_objects_unchanged":len(keygrants),"previous_host_refused":bool(old),

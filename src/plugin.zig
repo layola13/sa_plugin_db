@@ -351,7 +351,7 @@ const skills = [_]plugin.SkillSection{
             "db compact <table>",
             "db lock <table>",
             "db unlock <table>",
-            "db create <schema.sadb-schema>",
+            "db create <schema.sadb-schema> [--unique-u64=COLUMN]",
             "db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>",
             "db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]",
         },
@@ -388,7 +388,7 @@ fn isDbCliError(err: anyerror) bool {
         error.RowNotCheckpointed,
         error.UnsupportedPublishedRow,
         error.UnsupportedSelect,
-        error.OrderKeyConflict, error.UniqueAppendHostUnsupported,
+        error.OrderKeyConflict, error.UniqueAppendHostUnsupported, error.UniqueTableHostUnsupported,
         error.BoundAppendUnsupported, error.BoundAppendStale, error.BoundAppendBusy, error.BoundAppendHostUnsupported, error.CurrentSnapshotUnavailable,
         error.SelectLimit,
         error.UnsupportedOperation,
@@ -418,7 +418,7 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
         else if (std.mem.eql(u8, sub, "init"))
             "usage: sa db init <schema.sadb-schema>"
         else if (std.mem.eql(u8, sub, "create"))
-            "usage: sa db create <schema.sadb-schema>"
+            "usage: sa db create <schema.sadb-schema> [--unique-u64=COLUMN]"
         else if (std.mem.eql(u8, sub, "register"))
             "usage: sa db register <query.sa>"
         else if (std.mem.eql(u8, sub, "register-aot"))
@@ -490,6 +490,7 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.InterfacePublicationUnconfirmed => "DB interface publication not confirmed",
         error.CatalogPublicationUnconfirmed => "DB catalog publication not confirmed",
         error.ScopeUnsupported => "DB host does not support scoped table creation",
+        error.UniqueTableHostUnsupported => "DB host does not support object-bound unique table creation",
         error.InvalidFormat => "invalid DB schema format",
         error.InvalidQueryHash => "invalid DB query hash",
         error.QueryRegistryCorrupted => "DB query registry metadata is corrupted",
@@ -574,7 +575,13 @@ fn runDbInit(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []c
 
 fn runDbCreate(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
     if (argv.len < 4) return error.MissingSourcePath;
+    const key_option="--unique-u64=";var unique:?[]const u8=null;
     for (argv[4..]) |flag| {
+        if(std.mem.startsWith(u8,flag,key_option)){
+            if(unique!=null)return error.InvalidParams;
+            unique=try cliTableIdentifier(flag[key_option.len..]);
+            continue;
+        }
         if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read=") and
             !std.mem.eql(u8, flag, "--allow-write") and !std.mem.startsWith(u8, flag, "--allow-write=")) return error.UnexpectedArgument;
     }
@@ -582,6 +589,16 @@ fn runDbCreate(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: [
     if (!table.isInitialSchemaLeaf(leaf)) return error.InvalidPath;
     const source = try plugin.projectSchemaBytes(ctx, allocator, leaf);
     defer allocator.free(source);
+    if(unique)|key|{
+        var image=try table.prepareFirstUniqueImage(allocator,leaf,source,key);defer image.deinit();
+        const b=image.initial;
+        const req=plugin.TableCreateRequest{.table_ptr=b.table_name.ptr,.table_len=b.table_name.len,.schema_sha=b.schema_sha,
+            .iface_ptr=b.iface.ptr,.iface_len=b.iface.len,.meta_ptr=b.meta.ptr,.meta_len=b.meta.len,
+            .manifest_ptr=b.manifest.ptr,.manifest_len=b.manifest.len};
+        try plugin.publishFirstUnique(ctx,req,key,image.column,image.meta,image.manifest);
+        try stdout.print("table: {s}\nrows: 0\nepoch: 1\nunique-u64: {s}\npublication: confirmed\n",.{b.table_name,key});
+        return 0;
+    }
     var fresh = try table.prepareInitialTableImage(allocator, leaf, source);
     defer fresh.deinit();
     try plugin.publishInitialTable(ctx, fresh.table_name, fresh.schema_sha, fresh.iface, fresh.meta, fresh.manifest);
@@ -1054,7 +1071,7 @@ test "db plugin wrapper exports runtime descriptor" {
     try std.testing.expectEqual(@as(usize, 18), items.len);
     try std.testing.expectEqualStrings("db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]", items[17]);
     try std.testing.expectEqualStrings("db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>", items[16]);
-    try std.testing.expectEqualStrings("db create <schema.sadb-schema>", items[15]);
+    try std.testing.expectEqualStrings("db create <schema.sadb-schema> [--unique-u64=COLUMN]", items[15]);
     try std.testing.expectEqualStrings("db init <schema.sadb-schema>", items[0]);
     try std.testing.expectEqualStrings("db register-aot <hash> --lib <lib.so> [--symbol <name>] [--replace]", items[2]);
     try std.testing.expectEqualStrings("db index-u64 <table> <column-index> [unique]", items[5]);

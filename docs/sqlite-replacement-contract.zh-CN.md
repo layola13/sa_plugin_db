@@ -496,3 +496,18 @@ python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLU
 ```sh
 zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'first unique order image equals'
 ```
+
+### 真正的全托管订单库创建（只建立全新的表）
+
+`sa db create Orders_2026.sadb-schema --unique-u64=ID` 现在可直接创建带一条真实唯一键的普通整数表，不再要求受信程序替它提前建索引。由宿主固定目录对象；具体授权须覆盖 schema 和保留控制，不能只给表名。以物理第 0 列的 ID 为例，后缀如下（均以同一表名为前缀）：
+
+- 读：`.sadb-schema`、`.meta`、`.wal`、`.epoch`、`.meta.2`、`.tx.1.pending`、`.tx.1.commit`、`.tx.2.pending`、`.tx.2.commit`。
+- 创建/写：`.write.lock`、`.sai`、`.meta.0`、`.idx.u64.0.1.dat`、`.meta.1`、`.manifest`。若 ID 在第 1 列则索引对象为 `.idx.u64.1.1.dat`，不能借用第 0 列的权限。
+
+旧版本元数据、空索引与新版本元数据先落盘，最终才发布 epoch 1 的清单；不覆盖已存在的项目对象。拒绝不被支持或缺权的请求，不调用旧的路径式 FFI 来凑成功。Linux 实装宿主 SHA-256 `7200d852c3b95b4a4b5eb8966706b309a2a7cebccad40fdd61c1b8fd7f3d8f9a`，安装插件 `1d66d702d600c408b4e950f76be31be24637ecb25eb8e0afdd5be70192e2d6b0`。宿主构建 3/3，插件原生/业务检查 13/13。十五项缺权逐项拒绝且文件 SHA/mtime 不变；旧宿主拒绝，两个并发新建恰好一个获得确认；再次新建不更改已有数据。同一业务工作流自新建、唯一订单写、未 checkpoint 时按 ID 对账到独立重开三笔订单/epoch 4，和测试专用 SQLite 3.53.1 一致。另一个真实安装测试交换物理列顺序，#97001/−140 正确，重复 ID 仍明确不发布。
+
+```sh
+python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --managed-create --previous-create-host "$PRE_UNIQUE_CREATE_HOST" --previous-host "$PRE_UNIQUE_WRITE_HOST"
+```
+
+此处原生句柄只用于独立观察/重开，不再用于建索引或写业务订单；以前使用原生预声明索引及普通无索引建表的回归路径仍通过。这里没有给现有表加索引、物理掉电证据、跨表提交、一般 SQL 兼容或任何交付依赖的切换。

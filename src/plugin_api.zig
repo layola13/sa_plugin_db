@@ -54,6 +54,7 @@ pub const BrokerOp = enum(u32) {
     project_append_row = 10,
     project_table_snapshot = 11,
     project_unique_row = 12,
+    project_create_unique_table = 13,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -153,6 +154,26 @@ pub fn publishInitialTable(ctx: *const Context, table_name: []const u8, schema_s
     if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidFormat;
     if (status == @intFromEnum(BrokerStatus.not_found)) return error.FileNotFound;
     if (status == @intFromEnum(BrokerStatus.failed)) return error.BrokerIoFailed;
+    return error.AccessDenied;
+}
+
+const UniqueCreateRequest=extern struct {
+    base:TableCreateRequest,key_ptr:[*]const u8,key_len:usize,column:u64,meta_ptr:[*]const u8,meta_len:usize,manifest_ptr:[*]const u8,manifest_len:usize,
+};
+pub fn publishFirstUnique(ctx:*const Context,base:TableCreateRequest,key:[]const u8,column:usize,meta:[]const u8,manifest:[]const u8)!void{
+    if(ctx.broker_abi_version<broker_abi_version or ctx.broker_ctx==null)return error.AccessDenied;
+    const call=ctx.broker_call orelse return error.AccessDenied;
+    const req=UniqueCreateRequest{.base=base,.key_ptr=key.ptr,.key_len=key.len,.column=column,.meta_ptr=meta.ptr,
+        .meta_len=meta.len,.manifest_ptr=manifest.ptr,.manifest_len=manifest.len};
+    var out=BrokerProjectPublishResponse{.publication=0};
+    const status=call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_create_unique_table),&req,&out);
+    if(out.publication==2)return error.CatalogPublicationUnconfirmed;
+    if(out.publication==3)return error.TableAlreadyExists;
+    if(status==@intFromEnum(BrokerStatus.ok) and out.publication==1)return;
+    if(status==@intFromEnum(BrokerStatus.unsupported))return error.UniqueTableHostUnsupported;
+    if(status==@intFromEnum(BrokerStatus.invalid_request))return error.InvalidFormat;
+    if(status==@intFromEnum(BrokerStatus.not_found))return error.FileNotFound;
+    if(status==@intFromEnum(BrokerStatus.failed))return error.BrokerIoFailed;
     return error.AccessDenied;
 }
 
