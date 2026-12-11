@@ -1,0 +1,275 @@
+{
+  "arms": 54,
+  "available_process_cpus": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "baseline_sha256": "2e98c435e12d8534b281b80b95698023edaaf052464d11d12f9d40d1e089dba3",
+  "canary_only": false,
+  "candidate_sha256": "e33dacbb81b3801647bed2e6256bf9d566bf6b12946becc861fc742f4e1878e3",
+  "cpu": 4,
+  "driver_sha256": "8e767667546cbf139c0590c469271b09049a0e0940a444d2a27f41036c42c683",
+  "filesystem": "overlayfs",
+  "kernel": "6.18.64",
+  "load_after": [
+    0.40234375,
+    0.3740234375,
+    0.4189453125
+  ],
+  "load_before": [
+    0.19873046875,
+    0.3349609375,
+    0.40673828125
+  ],
+  "platform": "Linux x86_64",
+  "raw_api_times": "monotonic nanoseconds excluding setup and fresh cross-version validation",
+  "rows_checked": 167616,
+  "schedule": "all six permutations, sequential fresh fixture each arm, one process CPU",
+  "shapes": {
+    "bulk": {
+      "base": {
+        "median_begin_us_per_tx": 119.6485,
+        "median_commit_us_per_tx": 1948.603,
+        "median_cpu_ns_per_row": 5583.635009765625,
+        "median_per_arm_p99_tx_us": null,
+        "median_stage_ns_per_row": 5560.801818847656,
+        "median_transaction_us": 47651.854,
+        "rounds": 6,
+        "rows_per_tx": 8192,
+        "txs_per_arm": 1
+      },
+      "base_over_candidate": {
+        "begin_ns": {
+          "max": 1.177416345844004,
+          "median": 1.0181913262822166,
+          "min": 0.9677212001181356
+        },
+        "commit_ns": {
+          "max": 2.295371886867423,
+          "median": 1.331140948974579,
+          "min": 0.8718968920917037
+        },
+        "stage_ns": {
+          "max": 162.52530318124957,
+          "median": 53.25298352531004,
+          "min": 34.94371046439376
+        },
+        "wall_ns": {
+          "max": 55.78194403986969,
+          "median": 19.533792584191183,
+          "min": 14.17427204653462
+        }
+      },
+      "candidate": {
+        "median_begin_us_per_tx": 118.021,
+        "median_commit_us_per_tx": 1398.367,
+        "median_cpu_ns_per_row": 187.7120361328125,
+        "median_per_arm_p99_tx_us": null,
+        "median_stage_ns_per_row": 101.39404296875,
+        "median_transaction_us": 2376.587,
+        "rounds": 6,
+        "rows_per_tx": 8192,
+        "txs_per_arm": 1
+      },
+      "candidate_over_sqlite": {
+        "begin_ns": {
+          "max": 33.39116929221211,
+          "median": 24.886022432012872,
+          "min": 24.044931625786845
+        },
+        "commit_ns": {
+          "max": 3.599715643339492,
+          "median": 3.3479854511169926,
+          "min": 2.700017759577113
+        },
+        "stage_ns": {
+          "max": 0.3784841986718798,
+          "median": 0.34674079994724494,
+          "min": 0.2510822014344847
+        },
+        "wall_ns": {
+          "max": 1.0669057421733121,
+          "median": 0.8253627395237912,
+          "min": 0.666181350741741
+        }
+      },
+      "sqlite": {
+        "median_begin_us_per_tx": 4.597,
+        "median_commit_us_per_tx": 437.7485,
+        "median_cpu_ns_per_row": 306.756591796875,
+        "median_per_arm_p99_tx_us": null,
+        "median_stage_ns_per_row": 289.4481201171875,
+        "median_transaction_us": 2838.1415,
+        "rounds": 6,
+        "rows_per_tx": 8192,
+        "txs_per_arm": 1
+      }
+    },
+    "medium": {
+      "base": {
+        "median_begin_us_per_tx": 408.731609375,
+        "median_commit_us_per_tx": 4998.355421875,
+        "median_cpu_ns_per_row": 70621.578125,
+        "median_per_arm_p99_tx_us": null,
+        "median_stage_ns_per_row": 3268.62548828125,
+        "median_transaction_us": 5525.5724375,
+        "rounds": 6,
+        "rows_per_tx": 32,
+        "txs_per_arm": 32
+      },
+      "base_over_candidate": {
+        "begin_ns": {
+          "max": 1.0892545257014923,
+          "median": 1.0086473126247366,
+          "min": 0.9838487290378197
+        },
+        "commit_ns": {
+          "max": 1.1577397311613997,
+          "median": 0.994903391944832,
+          "min": 0.9031624786840423
+        },
+        "stage_ns": {
+          "max": 12.190934134735787,
+          "median": 9.960855064364623,
+          "min": 8.188963659418192
+        },
+        "wall_ns": {
+          "max": 1.1743161613708089,
+          "median": 1.0141263000875496,
+          "min": 0.927738817470498
+        }
+      },
+      "candidate": {
+        "median_begin_us_per_tx": 395.629421875,
+        "median_commit_us_per_tx": 4956.2990625,
+        "median_cpu_ns_per_row": 67956.240234375,
+        "median_per_arm_p99_tx_us": null,
+        "median_stage_ns_per_row": 336.537109375,
+        "median_transaction_us": 5357.858984375,
+        "rounds": 6,
+        "rows_per_tx": 32,
+        "txs_per_arm": 32
+      },
+      "candidate_over_sqlite": {
+        "begin_ns": {
+          "max": 124.55735761044255,
+          "median": 100.68155628895512,
+          "min": 77.98002759779217
+        },
+        "commit_ns": {
+          "max": 23.7549943879933,
+          "median": 21.509307126285478,
+          "min": 18.349942798342482
+        },
+        "stage_ns": {
+          "max": 1.2141536161799418,
+          "median": 1.0446518079598246,
+          "min": 0.9901274623406721
+        },
+        "wall_ns": {
+          "max": 24.1455543650751,
+          "median": 21.95570757865073,
+          "min": 18.800822332274073
+        }
+      },
+      "sqlite": {
+        "median_begin_us_per_tx": 3.884953125,
+        "median_commit_us_per_tx": 237.941828125,
+        "median_cpu_ns_per_row": 1664.9658203125,
+        "median_per_arm_p99_tx_us": null,
+        "median_stage_ns_per_row": 315.09130859375,
+        "median_transaction_us": 252.310015625,
+        "rounds": 6,
+        "rows_per_tx": 32,
+        "txs_per_arm": 32
+      }
+    },
+    "small": {
+      "base": {
+        "median_begin_us_per_tx": 976.7537395833333,
+        "median_commit_us_per_tx": 5981.557265625,
+        "median_cpu_ns_per_row": 3284557.3229166665,
+        "median_per_arm_p99_tx_us": 11779.6585,
+        "median_stage_ns_per_row": 9359.4375,
+        "median_transaction_us": 6948.273729166666,
+        "rounds": 6,
+        "rows_per_tx": 1,
+        "txs_per_arm": 96
+      },
+      "base_over_candidate": {
+        "begin_ns": {
+          "max": 0.9809152272674745,
+          "median": 0.938035291895446,
+          "min": 0.8825834318898551
+        },
+        "commit_ns": {
+          "max": 1.0217621900504594,
+          "median": 0.9241352750948222,
+          "min": 0.7151397254981228
+        },
+        "stage_ns": {
+          "max": 1.5607537969584955,
+          "median": 1.1587177233749606,
+          "min": 1.0146579724831049
+        },
+        "wall_ns": {
+          "max": 1.0145324297465252,
+          "median": 0.9295333705409483,
+          "min": 0.7411119273770869
+        }
+      },
+      "candidate": {
+        "median_begin_us_per_tx": 1040.3181510416666,
+        "median_commit_us_per_tx": 6503.264536458333,
+        "median_cpu_ns_per_row": 3670681.4895833335,
+        "median_per_arm_p99_tx_us": 33340.4615,
+        "median_stage_ns_per_row": 7741.880208333333,
+        "median_transaction_us": 7569.550375,
+        "rounds": 6,
+        "rows_per_tx": 1,
+        "txs_per_arm": 96
+      },
+      "candidate_over_sqlite": {
+        "begin_ns": {
+          "max": 297.3733475232543,
+          "median": 258.2615657650368,
+          "min": 209.04487569094806
+        },
+        "commit_ns": {
+          "max": 28.58854239135876,
+          "median": 26.227985675937546,
+          "min": 18.361022266369666
+        },
+        "stage_ns": {
+          "max": 7.978615578404663,
+          "median": 4.742098414055108,
+          "min": 3.8873843988161516
+        },
+        "wall_ns": {
+          "max": 32.206003499798086,
+          "median": 29.887101761326566,
+          "min": 20.44534079475151
+        }
+      },
+      "sqlite": {
+        "median_begin_us_per_tx": 3.8960625,
+        "median_commit_us_per_tx": 240.79363541666666,
+        "median_cpu_ns_per_row": 47200.609375,
+        "median_per_arm_p99_tx_us": 847.859,
+        "median_stage_ns_per_row": 1482.6614583333333,
+        "median_transaction_us": 246.72727083333334,
+        "rounds": 6,
+        "rows_per_tx": 1,
+        "txs_per_arm": 96
+      }
+    }
+  },
+  "sqlite_version": "3.46.1"
+}
