@@ -1,0 +1,72 @@
+{
+  "actual_installed": {
+    "batch_receipts": [
+      [
+        3,
+        3,
+        2
+      ],
+      [
+        64,
+        67,
+        3
+      ],
+      [
+        1,
+        68,
+        4
+      ]
+    ],
+    "fresh_final_verified_rows": 68,
+    "hardware_power_loss": false,
+    "host": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "installed": "e415a90c5a79a8dd4c3c323d4eb20f626832eafd9a3e5b658e7d2c96e8bea706",
+    "no_side_effects": {
+      "duplicate_key": "error[SA-DB-CLI]: whole batch was not published: conflicting declared order key",
+      "missing_input_grant": "error[SA-DB-CLI]: DB path access denied",
+      "missing_output_grant": "error[SA-DB-CLI]: DB path access denied",
+      "over_batch_limit": "error[SA-DB-CLI]: managed CSV exceeds the atomic import limit",
+      "over_byte_limit": "error[SA-DB-CLI]: managed CSV exceeds the atomic import limit"
+    },
+    "oracle": "SQLite 3.53.1 WAL/FULL in a separate synthetic file; one transaction per accepted input",
+    "previous_installed": "7c66cbf8a2d70d9d4ce3557727fb1cc0dfc12421babc0337dd33ed76e023e95e",
+    "previous_not_supported": "error[SA-DB-CLI]: unexpected DB argument",
+    "source": "normal private CSV"
+  },
+  "open": [
+    "complete legacy ingest and Qmod authority closure",
+    "general CSV/text/JSONL and >64-row or >32-KiB imports",
+    "general multi-table ACID and SQLite replacement/default",
+    "hardware power failure, other operating systems"
+  ],
+  "parent_remote": "575efe766f41ee33b9ee8b7c2c298de2be41305c",
+  "parent_tree": "1495b125b7b2bb4a8be33ff67fa25af2c9a8b042",
+  "platform": "Linux x86_64, Zig 0.17.0, ReleaseSafe; ordinary self-owned resources, normal sync",
+  "release": {
+    "build_sha256": "e415a90c5a79a8dd4c3c323d4eb20f626832eafd9a3e5b658e7d2c96e8bea706",
+    "declared_exported_facade": [
+      321,
+      321,
+      321
+    ],
+    "steps": "14/14"
+  },
+  "sci_host_source": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "scope": "Explicit --managed-csv for regular project leaf, full signed integer CSV, expressly declared business key, one atomic append and reliable current reads. Existing bare ingest is not converted.",
+  "source_sha256": {
+    "src/managed_csv.zig": "319a612d1d0904f5874e3beb2b9b994e0df0ef85077997664b18d040eee0e744",
+    "src/plugin.zig": "037e54a9acfb1d0d30cf00be5eaece4318d31dc3ba6464d6352ae2ffa84e4a0b",
+    "src/plugin_api.zig": "73912acf154c5c599f424b341b516221a119c6c94ada7c203c7dd4c29932183e",
+    "verification/check_managed_csv.py": "7fcea3427baf12f31ca4541ee637a5a392aff2f16a970ec5ba970adaafa217c0"
+  },
+  "unchanged_original_schema_compatibility": {
+    "create_replace_cases": 6,
+    "disk_mode_outputs_on_disk": 1,
+    "grants": "missing, other file, exact file, declared read",
+    "iface_bytes": 124,
+    "read_only_cases": 4,
+    "sha256_db": "e415a90c5a79a8dd4c3c323d4eb20f626832eafd9a3e5b658e7d2c96e8bea706",
+    "sha256_sa": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "stdout_mode_outputs_on_disk": 0
+  }
+}

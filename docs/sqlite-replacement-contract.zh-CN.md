@@ -702,3 +702,15 @@ python3 verification/check_group_admission.py --zig "$ZIG" --sio ../sci/src/sa_i
 ```
 
 [源版本、库摘要、正常事务与已知局限](../verification/evidence/group-frontier-owner.json)。尚未证明所有托管命令、跨目录别名、停电恢复或 SQLite 整体替换。
+
+### 自有项目 CSV：整批读取、一次提交（显式选择）
+
+`sa db ingest Orders_2026 book-1.csv --managed-csv --require-unique-u64=ID ...` 是一个新增的、明确选择的操作。它不改变原来的 CSV/JSONL 入口，也不能证明旧的 ingest/register/exec 有逐文件授权。调用者须已有合法项目根、CSV 叶文件的读取许可，以及目标表已有受管追加路径所要求的**逐文件**读写许可；命令行出现许可字样本身不授予权限。业务重复投递不能用盲重试解决，应按业务 ID 读取当前结果。
+
+这个版本支持已建表、已有单个声明的 u64 唯一业务键、覆盖全部列的表头、1–8 个非空普通整型列，以及 1–64 行、最高 32 KiB 的输入。列可换序；整数可带负号。接受简单的引号及 CRLF；不是通用文本/多行字段、JSONL 或无表头的导入器。源文件名为单个字母数字/下划线/连字符的名字加 `.csv`。读源文件时由宿主绑定项目对象；校验整批完成后才使用现有的原子写入，成功一次至多推进一个 epoch，回执含本批行数和表的总行数。在本机运行的真实合同检查、精确权限清单和 [证据](../verification/evidence/managed-csv.json)：
+
+```sh
+python3 verification/check_managed_csv.py "$SA" "$CANDIDATE_HOME" "$PREVIOUS_HOME" "$OWNED_WORK"
+```
+
+测试独立对照使用私有 SQLite WAL/FULL，一个输入对应一个事务；产品不通过 SQLite 执行这个入口。旧版显式选项不可用、缺少输入/目标写权限、普通重复业务号，以及 65 行/超过字节上限时都不能部分导入；不将其等同于硬件掉电证据。通用导入、旧入口收口、多表 SQL 事务和 Node 默认切换仍不是本小节交付。

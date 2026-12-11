@@ -82,10 +82,18 @@ pub const BrokerFsReadResponse = extern struct { value_len: usize };
 pub const projectSchemaBytes = projectLeafBytes;
 
 pub fn projectLeafBytes(ctx: *const Context, a: std.mem.Allocator, leaf: []const u8) ![]u8 {
+    return projectLeafBytesLimited(ctx, a, leaf, 16 * 1024 * 1024) catch |err| switch (err) {
+        error.BrokerLeafTooLarge => error.InvalidFormat, // preserve existing callers
+        else => |other| other,
+    };
+}
+
+/// The operation-specific cap is enforced before retry allocation.
+pub fn projectLeafBytesLimited(ctx: *const Context, a: std.mem.Allocator, leaf: []const u8, cap: usize) ![]u8 {
+    if (cap == 0 or cap > 16 * 1024 * 1024) return error.InvalidFormat;
     if (ctx.broker_abi_version < broker_abi_version or ctx.broker_ctx == null) return error.AccessDenied;
     const call = ctx.broker_call orelse return error.AccessDenied;
-    const cap: usize = 16 * 1024 * 1024;
-    var capacity: usize = 4096;
+    var capacity: usize = @min(4096, cap);
     for (0..2) |_| {
         const bytes = try a.alloc(u8, capacity);
         var keep = false;
@@ -101,7 +109,8 @@ pub fn projectLeafBytes(ctx: *const Context, a: std.mem.Allocator, leaf: []const
         }
         if (status == @intFromEnum(BrokerStatus.not_found)) return error.FileNotFound;
         if (status == @intFromEnum(BrokerStatus.insufficient_buffer)) {
-            if (resp.value_len <= capacity or resp.value_len > cap) return error.InvalidFormat;
+            if (resp.value_len <= capacity) return error.InvalidFormat;
+            if (resp.value_len > cap) return error.BrokerLeafTooLarge;
             capacity = resp.value_len;
             continue;
         }

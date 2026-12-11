@@ -343,6 +343,7 @@ const skills = [_]plugin.SkillSection{
             "db register-aot <hash> --lib <lib.so> [--symbol <name>] [--replace]",
             "db exec <hash> [--params <file>] [--fuel <steps>]",
             "db ingest <table> <csv|jsonl>",
+            "db ingest <table> <leaf.csv> --managed-csv --require-unique-u64=COLUMN",
             "db index-u64 <table> <column-index> [unique]",
             "db inspect <table|hash>",
             "db status <table>",
@@ -364,7 +365,7 @@ const skills = [_]plugin.SkillSection{
 fn isDbCliError(err: anyerror) bool {
     return switch (err) {
         error.MissingSourcePath,
-        error.UnexpectedArgument,
+        error.UnexpectedArgument, error.ManagedCsvFields, error.ManagedCsvLimit,
         error.InvalidPath,
         error.FileNotFound,
         error.NotDir,
@@ -439,6 +440,8 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
             "usage: sa db recover <table>"
         else
             "usage: sa db <init|register|register-aot|exec|ingest|index-u64|inspect|status|snapshot|restore|recover|verify|compact|lock|unlock> ...",
+        error.ManagedCsvFields => "use a project-owned .csv leaf, a complete identifier header, signed decimal cells and --require-unique-u64=COLUMN",
+        error.ManagedCsvLimit => "import up to 64 rows and 32768 bytes as one transaction; no part was submitted",
         error.UnexpectedArgument => "remove the extra DB argument",
         error.InvalidPath => "check the DB schema or table path",
         error.FileNotFound, error.NotDir => "check that the DB schema file exists",
@@ -487,6 +490,8 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
 fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !void {
     const message = switch (err) {
         error.MissingSourcePath => "missing required DB operand",
+        error.ManagedCsvFields => "unsupported managed CSV fields or options",
+        error.ManagedCsvLimit => "managed CSV exceeds the atomic import limit",
         error.UnexpectedArgument => "unexpected DB argument",
         error.InvalidPath => "invalid DB path",
         error.FileNotFound => "DB path not found",
@@ -879,7 +884,11 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
     if (std.mem.eql(u8, sub, "register")) return try runDbRegister(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "register-aot")) return try runDbRegisterAot(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "exec")) return try runDbExec(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "ingest")) return try runDbIngest(allocator, argv, stdout);
+    if (std.mem.eql(u8, sub, "ingest")) {
+        if (argv.len >= 6 and std.mem.eql(u8, argv[5], "--managed-csv"))
+            return try @import("managed_csv.zig").ingest(ctx, allocator, argv, stdout);
+        return try runDbIngest(allocator, argv, stdout);
+    }
     if (std.mem.eql(u8, sub, "index-u64")) return try runDbIndexU64(allocator, argv, stdout);
     const is_batch=std.mem.eql(u8,sub,"insert-batch");
     if (is_batch or std.mem.eql(u8, sub, "insert")) {
