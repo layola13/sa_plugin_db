@@ -516,3 +516,20 @@ python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLU
 ```sh
 zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci/src/sa_io.zig -lc --test-filter 'bounded order batch emits'
 ```
+
+### 单表整批订单：同一笔里 2–64 行，一次确认
+
+```sh
+# 在前节已声明 UNIQUE u64 的全新订单表上；GRANTS 为相同的逐对象权限数组。
+sa db insert-batch Orders_2026 'INSERT INTO Orders_2026(CENTS,ID) VALUES (?1,?2)' --rows=2 \
+  --bind-i64=-71 --bind-i64=8001 --bind-i64=42 --bind-i64=8002 --require-unique-u64=ID "${GRANTS[@]}"
+```
+
+每行绑定数与列数相同，强制要求既有唯一声明；不在旧宿主上拆成单笔。宿主持同一写锁核对生成的真实 WAL 帧（单事务、确切行数、连续行号和校验码）及整个唯一键集合。批内重复、撞已确认 WAL、撞已落地键，或最后一行绑定越界，都不允许先前几行“漏写成功”。成功回执同时包含本批新增数、总行数、epoch；若实际发布后确认链不完整仍为 uncertain，不意味回滚。
+
+Linux 实际宿主 `2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd`，安装插件 `81611bde907a8e0a1902c1433533dd416fc765a2777f097b93b2d4e56c93d0f5`。已确认批次 2、2、64 行依次得到 epoch 2、3、4；两个有共同键而另一行不同的并发批次只确认一整个批次，落败者的独有行也不存在。上述四种普通拒绝与缺授权都保持文件摘要和修改时间；旧读柄仍为 0 行/epoch 1，最新读能看到刚确认的批次。两行与六十四行完整 WAL 分别测为 134、2490 字节。最后由独立读者重开，68 个完整 ID/金额逐项等于独立 SQLite 3.53.1 WAL/FULL（每次提交均显式一个事务），原受管新建与单订单对账继续通过。
+
+```sh
+python3 verification/check_managed_unique_order_cli.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$INSTALLED_DB_LIBRARY" "$PRIVATE_WORK" --atomic-batch --previous-batch-host "$PRE_BATCH_HOST"
+```
+这里只是同一张表上的批次，不提供任意 SQL BEGIN/ROLLBACK、库存和订单跨表原子性、设备掉电证明或耗时优势，也没有更改产品默认后端。

@@ -18,6 +18,7 @@ p=argparse.ArgumentParser()
 for n in ("host","plugins","library","work"):p.add_argument(n,type=Path)
 p.add_argument("--previous-host",type=Path)
 p.add_argument("--managed-create",action="store_true");p.add_argument("--previous-create-host",type=Path)
+p.add_argument("--atomic-batch",action="store_true");p.add_argument("--previous-batch-host",type=Path)
 args=p.parse_args()
 if not __debug__ or sys.platform!="linux" or "SA_DB_UNSAFE_NO_SYNC" in os.environ:
     raise SystemExit("requires ordinary Linux durability and enabled checks")
@@ -72,12 +73,21 @@ def observed(root,k,g,expected_epoch,current=True):
 def native(root,role):
     cmd=[sys.executable,str(Path(__file__).with_name("check_managed_insert_cli.py")),str(host),str(home),str(library),str(root),"--role",role]
     return json.loads(subprocess.check_output(cmd,text=True,timeout=25))
+def fresh_permits(col=0):
+    controls=[t+v for v in (".sadb-schema",".meta",".wal",".epoch",".meta.2",".tx.1.pending",".tx.1.commit",".tx.2.pending",".tx.2.commit")]
+    outputs=[t+v for v in (".write.lock",".sai",".meta.0",f".idx.u64.{col}.1.dat",".meta.1",".manifest")]
+    return controls,outputs
+if args.atomic_batch:
+    from check_managed_order_batch import verify_batch
+    out=verify_batch(t=t,host=host,work=work,library=library,previous=args.previous_batch_host.resolve(strict=True) if args.previous_batch_host else None,
+        catalog=fresh_permits,flags=flags,run=run,grants=grants,refused=refused,observed=observed,native=native,ctl=ctl)
+    print(json.dumps({"host_sha256":sha(host),"installed_sha256":sha(library),**out},sort_keys=True))
+    sys.exit(0)
 with tempfile.TemporaryDirectory(dir=work,prefix="owned-managed-unique-") as wd,contextlib.ExitStack() as stack:
     root=Path(wd);(root/(t+".sadb-schema")).write_text("#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n")
     missing_ddl=0;creators=0
     if args.managed_create:
-        controls=[t+v for v in (".sadb-schema",".meta",".wal",".epoch",".meta.2",".tx.1.pending",".tx.1.commit",".tx.2.pending",".tx.2.commit")]
-        outputs=[t+v for v in (".write.lock",".sai",".meta.0",".idx.u64.0.1.dat",".meta.1",".manifest")]
+        controls,outputs=fresh_permits()
         permits=flags(controls)+flags(outputs,"write")
         def create(perm,key="ID",binary=host):
             return run(root,["create",t+".sadb-schema","--unique-u64="+key,*perm],binary)

@@ -315,7 +315,7 @@ fn selectView(ctx:*const plugin.Context,a:std.mem.Allocator,m:Metadata,plan:sql.
 }
 
 /// Fetch only canonical source objects to prepare a single managed append.
-pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u8,plan:sql.Insert,values:[]const i64,key:?[]const u8)!plugin.BoundAppendResponse {
+pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u8,plan:sql.Insert,values:[]const i64,key:?[]const u8,count:u32)!plugin.BoundAppendResponse {
     if(!schema.isTableIdentifier(table_name) or !std.ascii.eqlIgnoreCase(table_name,plan.into))return error.BoundAppendUnsupported;
     const manifest_leaf=try std.fmt.allocPrint(a,"{s}.manifest",.{table_name});defer a.free(manifest_leaf);
     const manifest=try plugin.projectLeafBytes(ctx,a,manifest_leaf);defer a.free(manifest);
@@ -329,10 +329,12 @@ pub fn insert(ctx:*const plugin.Context,a:std.mem.Allocator,table_name:[]const u
     const wal_leaf=try std.fmt.allocPrint(a,"{s}.wal",.{table_name});defer a.free(wal_leaf);
     const wal:?[]u8=plugin.projectLeafBytes(ctx,a,wal_leaf) catch |err|switch(err){error.FileNotFound=>null,else=>return err};
     defer if(wal)|raw|a.free(raw);
-    const p=try @import("table.zig").prepareNamedBoundAppend(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values,key);
+    const engine=@import("table.zig");
+    const p=if(count==1)try engine.prepareNamedBoundAppend(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values,key)
+    else try engine.prepareNamedBoundBatch(a,table_name,manifest,meta,wal orelse "",plan.columns[0..plan.len],values,key orelse return error.InvalidParams,count);
     defer a.free(p.frame);
     const req=plugin.BoundAppendRequest{.table_ptr=table_name.ptr,.table_len=table_name.len,.disk_epoch=p.disk_epoch,
         .before_rows=p.before_rows,.before_epoch=p.before_epoch,.wal_len=p.wal_len,.wal_present=@intFromBool(wal!=null),
         .manifest_sha=p.manifest_sha,.meta_sha=p.meta_sha,.wal_sha=p.wal_sha,.frame_ptr=p.frame.ptr,.frame_len=p.frame.len};
-    return plugin.postBoundAppend(ctx,&req,key);
+    return plugin.postBoundAppend(ctx,&req,key,count);
 }

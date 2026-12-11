@@ -354,6 +354,7 @@ const skills = [_]plugin.SkillSection{
             "db create <schema.sadb-schema> [--unique-u64=COLUMN]",
             "db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>",
             "db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]",
+            "db insert-batch <table> <SQL> --rows=N <--bind-i64=V...> --require-unique-u64=COLUMN",
         },
     },
 };
@@ -389,6 +390,7 @@ fn isDbCliError(err: anyerror) bool {
         error.UnsupportedPublishedRow,
         error.UnsupportedSelect,
         error.OrderKeyConflict, error.UniqueAppendHostUnsupported, error.UniqueTableHostUnsupported,
+        error.BatchHostUnsupported, error.BatchKeyConflict,
         error.BoundAppendUnsupported, error.BoundAppendStale, error.BoundAppendBusy, error.BoundAppendHostUnsupported, error.CurrentSnapshotUnavailable,
         error.SelectLimit,
         error.UnsupportedOperation,
@@ -461,6 +463,8 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
         error.StaleMetadata => "retry the DB operation after refreshing table metadata",
         error.ConstraintViolation => "use unique values for columns with unique DB indexes",
         error.OrderKeyConflict => "do not resubmit; read the current row by its business key and compare the bound values",
+        error.BatchKeyConflict => "check the proposed keys and reconcile current rows; do not re-submit automatically",
+        error.BatchHostUnsupported => "use a host with atomic batch support; do not split into individually committed rows",
         error.UniqueAppendHostUnsupported => "use a host supporting object-bound declared-key writes; do not drop the constraint",
         error.CommitUncertain => "reconcile using a fresh reader and a stable business ID; do not blindly retry",
         error.TableAlreadyExists => "open the existing table; schema creation does not reset it",
@@ -509,6 +513,8 @@ fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !vo
         error.StaleMetadata => "DB table metadata changed during exec",
         error.ConstraintViolation => "DB constraint violation",
         error.OrderKeyConflict => "managed INSERT was not published: declared unique order key already exists; reconcile the current row",
+        error.BatchKeyConflict => "whole batch was not published: conflicting declared order key",
+        error.BatchHostUnsupported => "DB host does not support an object-bound atomic order batch",
         error.UniqueAppendHostUnsupported => "DB host does not support object-bound unique INSERT",
         error.CommitUncertain => "DB commit result is uncertain",
         error.TableAlreadyExists => "DB table already exists or has retained storage state",
@@ -873,21 +879,33 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
     if (std.mem.eql(u8, sub, "exec")) return try runDbExec(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "ingest")) return try runDbIngest(allocator, argv, stdout);
     if (std.mem.eql(u8, sub, "index-u64")) return try runDbIndexU64(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "insert")) {
+    const is_batch=std.mem.eql(u8,sub,"insert-batch");
+    if (is_batch or std.mem.eql(u8, sub, "insert")) {
         if (argv.len < 6) return error.UnexpectedArgument;
         const q=@import("read_select.zig");
         const name=try cliTableIdentifier(argv[3]);
         const plan=q.prepareInsert(argv[4]) catch return error.BoundAppendUnsupported;
-        if (argv.len < 5+plan.len) return error.InvalidParams;
-        var bound:[q.max_columns]i64=undefined;
+        var count:u32=1;var start:usize=5;
+        if(is_batch){
+            const n="--rows=";
+            if(!std.mem.startsWith(u8,argv[5],n))return error.InvalidParams;
+            count=std.fmt.parseUnsigned(u32,argv[5][n.len..],10) catch return error.InvalidParams;
+            if(count<2 or count>table.max_managed_batch_rows)return error.InvalidParams;
+            start=6;
+        }
+        const len=plan.len*count;
+        if (argv.len < start+len) return error.InvalidParams;
+        var single:[q.max_columns]i64=undefined;
+        const bound=if(is_batch)try allocator.alloc(i64,len) else single[0..len];
+        defer if(is_batch)allocator.free(bound);
         const prefix="--bind-i64=";
-        for(argv[5..][0..plan.len],0..) |flag,i| {
+        for(argv[start..][0..len],0..) |flag,i| {
             if(!std.mem.startsWith(u8,flag,prefix))return error.InvalidParams;
             bound[i]=std.fmt.parseInt(i64,flag[prefix.len..],10) catch return error.InvalidParams;
         }
         var required:?[]const u8=null;
         const key_option="--require-unique-u64=";
-        for(argv[5+plan.len..])|flag|{
+        for(argv[start+len..])|flag|{
             if(std.mem.startsWith(u8,flag,key_option)){
                 if(required!=null)return error.InvalidParams;
                 required=try cliTableIdentifier(flag[key_option.len..]);
@@ -896,8 +914,10 @@ fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, ar
             if(!std.mem.eql(u8,flag,"--allow-read") and !std.mem.startsWith(u8,flag,"--allow-read=") and
                 !std.mem.eql(u8,flag,"--allow-write") and !std.mem.startsWith(u8,flag,"--allow-write=")) return error.UnexpectedArgument;
         }
-        const receipt=try @import("published_status.zig").insert(ctx,allocator,name,plan,bound[0..plan.len],required);
-        try stdout.print("publication: confirmed\nrows: {d}\nepoch: {d}\n",.{receipt.rows,receipt.epoch});
+        if(is_batch and required==null)return error.InvalidParams;
+        const receipt=try @import("published_status.zig").insert(ctx,allocator,name,plan,bound[0..len],required,count);
+        if(is_batch)try stdout.print("publication: confirmed\ninserted: {d}\nrows: {d}\nepoch: {d}\n",.{count,receipt.rows,receipt.epoch})
+        else try stdout.print("publication: confirmed\nrows: {d}\nepoch: {d}\n",.{receipt.rows,receipt.epoch});
         return 0;
     }
     if (std.mem.eql(u8, sub, "select")) {
@@ -1068,7 +1088,8 @@ test "db plugin wrapper exports runtime descriptor" {
     try std.testing.expectEqualStrings("db", std.mem.span(exported.name));
     try std.testing.expectEqual(@as(usize, 1), exported.skills_len);
     const items = exported.skills_ptr[0].items;
-    try std.testing.expectEqual(@as(usize, 18), items.len);
+    try std.testing.expectEqual(@as(usize, 19), items.len);
+    try std.testing.expectEqualStrings("db insert-batch <table> <SQL> --rows=N <--bind-i64=V...> --require-unique-u64=COLUMN", items[18]);
     try std.testing.expectEqualStrings("db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]", items[17]);
     try std.testing.expectEqualStrings("db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>", items[16]);
     try std.testing.expectEqualStrings("db create <schema.sadb-schema> [--unique-u64=COLUMN]", items[15]);

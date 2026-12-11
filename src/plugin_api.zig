@@ -55,6 +55,7 @@ pub const BrokerOp = enum(u32) {
     project_table_snapshot = 11,
     project_unique_row = 12,
     project_create_unique_table = 13,
+    project_unique_batch = 14,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -184,14 +185,22 @@ pub const BoundAppendRequest = extern struct {
 pub const BoundAppendResponse = extern struct { state:u32,rows:u64,epoch:u64 };
 
 const UniqueBoundRequest=extern struct {base:BoundAppendRequest,name_ptr:[*]const u8,name_len:usize};
-pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest,key:?[]const u8)!BoundAppendResponse {
+const UniqueBatchRequest=extern struct {key:UniqueBoundRequest,count:u32};
+pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest,key:?[]const u8,count:u32)!BoundAppendResponse {
+    if(count==0 or count>64 or (count>1 and key==null))return error.InvalidParams;
     if(ctx.broker_abi_version<broker_abi_version or ctx.broker_ctx==null)return error.AccessDenied;
     const call=ctx.broker_call orelse return error.AccessDenied;
     var out=BoundAppendResponse{.state=0,.rows=0,.epoch=0};
     const status=if(key)|name| blk:{
         const uq=UniqueBoundRequest{.base=req.*,.name_ptr=name.ptr,.name_len=name.len};
+        if(count>1){
+            const whole=UniqueBatchRequest{.key=uq,.count=count};
+            break :blk call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_unique_batch),&whole,&out);
+        }
         break :blk call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_unique_row),&uq,&out);
     }else call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_append_row),req,&out);
+    if(count>1 and status==@intFromEnum(BrokerStatus.unsupported))return error.BatchHostUnsupported;
+    if(count>1 and out.state==6 and status==@intFromEnum(BrokerStatus.failed) and out.epoch==0 and out.rows==0)return error.BatchKeyConflict;
     if(key!=null and out.state==6 and status==@intFromEnum(BrokerStatus.failed) and out.rows==0 and out.epoch==0)return error.OrderKeyConflict;
     if(key!=null and status==@intFromEnum(BrokerStatus.unsupported))return error.UniqueAppendHostUnsupported;
     if(out.state==2)return error.CommitUncertain;
@@ -199,7 +208,7 @@ pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest,key:?[]c
     if(out.state==4)return error.BoundAppendUnsupported;
     if(out.state==5)return error.BoundAppendBusy;
     if(status==@intFromEnum(BrokerStatus.ok)){
-        const rows=std.math.add(u64,req.before_rows,1) catch return error.CommitUncertain;
+        const rows=std.math.add(u64,req.before_rows,count) catch return error.CommitUncertain;
         const epoch=std.math.add(u64,req.before_epoch,1) catch return error.CommitUncertain;
         if(out.state!=1 or out.rows!=rows or out.epoch!=epoch)return error.CommitUncertain;
         return out;
