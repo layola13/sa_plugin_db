@@ -10,6 +10,7 @@ const _db_api = @import("db_saasm_api.zig");
 // ABI verification).
 comptime {
     _ = _db_api;
+    _ = @import("retained_statement_abi.zig");
 }
 // NOTE(Zig 0.17): usingnamespace removed; explicit re-exports preserve plugin.* ABI.
 pub const SaDbTableInfo = _db_api.SaDbTableInfo;

@@ -12,6 +12,7 @@
 #def SA_DB_ERR_IO = 8
 #def SA_DB_ERR_CONSTRAINT = 9
 #def SA_DB_ERR_COMMIT_UNCERTAIN = 10
+#def SA_DB_ERR_TABLE_EXISTS = 11
 
 #def SA_DB_CMP_EQ = 0
 #def SA_DB_CMP_NE = 1
@@ -2132,4 +2133,48 @@
 
 [MACRO] DB_SET_UNSAFE_NO_SYNC %out_status, %enabled
     %out_status = call @sa_db_set_unsafe_no_sync(%enabled)
+[END_MACRO]
+
+// Trusted native snapshot statements; not a fresh/live or managed path grant.
+#def SaDbHeldStmtRow_size = 80
+#def SaDbHeldStmtRow_ready = 0
+#def SaDbHeldStmtRow_columns = 4
+#def SaDbHeldStmtRow_epoch = 8
+#def SaDbHeldStmtRow_values = 16
+#def SaDbHeldStmtName_size = 136
+#def SaDbHeldStmtName_len = 0
+#def SaDbHeldStmtName_bytes = 8
+
+[MACRO] DB_READ_STMT_PREPARE %out_status, %out_id, %owner, %query, %query_len
+    __db_read_stmt_slot_%out_id = stack_alloc 8
+    %out_status = call @sa_db_read_stmt_prepare(%owner, &%query, %query_len, &__db_read_stmt_slot_%out_id)
+    %out_id = load __db_read_stmt_slot_%out_id+0 as u64
+[END_MACRO]
+
+[MACRO] DB_READ_STMT_BIND_I64 %out_status, %owner, %id, %pos, %value
+    %out_status = call @sa_db_read_stmt_bind_i64(%owner, %id, %pos, %value)
+[END_MACRO]
+
+[MACRO] DB_READ_STMT_BIND_NULL %out_status, %owner, %id, %pos
+    %out_status = call @sa_db_read_stmt_bind_null(%owner, %id, %pos)
+[END_MACRO]
+
+[MACRO] DB_READ_STMT_RESET %out_status, %owner, %id
+    %out_status = call @sa_db_read_stmt_reset(%owner, %id)
+[END_MACRO]
+
+[MACRO] DB_READ_STMT_CLEAR_BINDINGS %out_status, %owner, %id
+    %out_status = call @sa_db_read_stmt_clear_bindings(%owner, %id)
+[END_MACRO]
+
+[MACRO] DB_READ_STMT_STEP_I64 %out_status, %owner, %id, %out_row
+    %out_status = call @sa_db_read_stmt_step_i64(%owner, %id, &%out_row)
+[END_MACRO]
+
+[MACRO] DB_READ_STMT_COLUMN_NAME %out_status, %owner, %id, %index, %out_name
+    %out_status = call @sa_db_read_stmt_column_name(%owner, %id, %index, &%out_name)
+[END_MACRO]
+
+[MACRO] DB_READ_STMT_FINALIZE %out_status, %owner, %id
+    %out_status = call @sa_db_read_stmt_finalize(%owner, %id)
 [END_MACRO]

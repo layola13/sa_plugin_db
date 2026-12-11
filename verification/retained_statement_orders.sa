@@ -1,0 +1,167 @@
+// Owned in-memory orders; actual SA facade, not a C-only declaration test.
+@import "../db.sal"
+
+@const ROOT = utf8:":memory:held_stmt_orders"
+#def ROOT_LEN = 24
+@const TABLE = utf8:"Orders_2026"
+#def TABLE_LEN = 11
+@const SCHEMA_PATH = utf8:"Orders_2026.sadb-schema"
+#def SCHEMA_PATH_LEN = 23
+@const SCHEMA = utf8:"#def MAX_ROWS = 8\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n"
+#def SCHEMA_LEN = 81
+@const QUERY = utf8:"SELECT ID,CENTS FROM Orders_2026 WHERE CENTS=?1"
+#def QUERY_LEN = 47
+
+@main() -> i32:
+L_ENTRY:
+    info = stack_alloc SaDbTableInfo_SIZE
+    row = stack_alloc 16
+    answer = stack_alloc SaDbHeldStmtRow_size
+    meta = stack_alloc SaDbHeldStmtName_size
+    EXPAND DB_INIT_SCHEMA init_rc, ROOT, ROOT_LEN, SCHEMA_PATH, SCHEMA_PATH_LEN, SCHEMA, SCHEMA_LEN, info
+    EXPAND DB_TX_BEGIN begin_rc, writer, ROOT, ROOT_LEN, TABLE, TABLE_LEN
+    store row+0, 62401 as u64
+    store row+8, 495 as i64
+    EXPAND DB_TX_INSERT_ROW insert_rc, writer, row, 16, info
+    EXPAND DB_TX_COMMIT commit_rc, writer, info
+    EXPAND DB_OPEN_READ_TABLE open_rc, owner, ROOT, ROOT_LEN, TABLE, TABLE_LEN
+    EXPAND DB_READ_STMT_PREPARE prepare_rc, statement, owner, QUERY, QUERY_LEN
+    EXPAND DB_READ_STMT_COLUMN_NAME name_rc, owner, statement, 0, meta
+    name_len = load meta+0 as u64
+    EXPAND DB_READ_STMT_BIND_I64 bind_rc, owner, statement, 1, 495
+    EXPAND DB_READ_STMT_STEP_I64 step_rc, owner, statement, answer
+    ready = load answer+0 as u32
+    columns = load answer+4 as u32
+    observed_id = load answer+16 as i64
+    observed_amount = load answer+24 as i64
+    EXPAND DB_READ_STMT_STEP_I64 done_rc, owner, statement, answer
+    done_ready = load answer+0 as u32
+    EXPAND DB_READ_STMT_RESET reset_rc, owner, statement
+    EXPAND DB_READ_STMT_CLEAR_BINDINGS clear_rc, owner, statement
+    EXPAND DB_READ_STMT_BIND_NULL null_rc, owner, statement, 1
+    EXPAND DB_READ_STMT_STEP_I64 empty_rc, owner, statement, answer
+    empty_ready = load answer+0 as u32
+    EXPAND DB_READ_STMT_FINALIZE finish_rc, owner, statement
+    EXPAND DB_CLOSE_READ_TABLE close_rc, owner
+    w0 = eq init_rc, 0
+    w1 = eq begin_rc, 0
+    w2 = eq insert_rc, 0
+    w3 = eq commit_rc, 0
+    w4 = eq open_rc, 0
+    w5 = eq prepare_rc, 0
+    w6 = eq name_rc, 0
+    w7 = eq bind_rc, 0
+    w8 = eq step_rc, 0
+    w9 = eq done_rc, 0
+    w10 = eq reset_rc, 0
+    w11 = eq clear_rc, 0
+    w12 = eq null_rc, 0
+    w13 = eq empty_rc, 0
+    w14 = eq finish_rc, 0
+    w15 = eq close_rc, 0
+    w16 = eq name_len, 2
+    w17 = eq ready, 1
+    w18 = eq columns, 2
+    w19 = eq observed_id, 62401
+    w20 = eq observed_amount, 495
+    w21 = eq done_ready, 0
+    w22 = eq empty_ready, 0
+    join1 = and w0, w1
+    join2 = and join1, w2
+    join3 = and join2, w3
+    join4 = and join3, w4
+    join5 = and join4, w5
+    join6 = and join5, w6
+    join7 = and join6, w7
+    join8 = and join7, w8
+    join9 = and join8, w9
+    join10 = and join9, w10
+    join11 = and join10, w11
+    join12 = and join11, w12
+    join13 = and join12, w13
+    join14 = and join13, w14
+    join15 = and join14, w15
+    join16 = and join15, w16
+    join17 = and join16, w17
+    join18 = and join17, w18
+    join19 = and join18, w19
+    join20 = and join19, w20
+    join21 = and join20, w21
+    join22 = and join21, w22
+    !init_rc
+    !w0
+    !begin_rc
+    !w1
+    !insert_rc
+    !w2
+    !commit_rc
+    !w3
+    !open_rc
+    !w4
+    !prepare_rc
+    !w5
+    !name_rc
+    !w6
+    !bind_rc
+    !w7
+    !step_rc
+    !w8
+    !done_rc
+    !w9
+    !reset_rc
+    !w10
+    !clear_rc
+    !w11
+    !null_rc
+    !w12
+    !empty_rc
+    !w13
+    !finish_rc
+    !w14
+    !close_rc
+    !w15
+    !name_len
+    !w16
+    !ready
+    !w17
+    !columns
+    !w18
+    !observed_id
+    !w19
+    !observed_amount
+    !w20
+    !done_ready
+    !w21
+    !empty_ready
+    !w22
+    !join1
+    !join2
+    !join3
+    !join4
+    !join5
+    !join6
+    !join7
+    !join8
+    !join9
+    !join10
+    !join11
+    !join12
+    !join13
+    !join14
+    !join15
+    !join16
+    !join17
+    !join18
+    !join19
+    !join20
+    !join21
+    !writer
+    !owner
+    !statement
+    br join22 -> L_OK, L_MISMATCH
+L_OK:
+    !join22
+    return 0
+L_MISMATCH:
+    !join22
+    return 1

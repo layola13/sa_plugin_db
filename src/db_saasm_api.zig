@@ -501,6 +501,10 @@ fn releaseReadSnapshot(snapshot: *table.ReadSnapshot) void {
     }
 }
 
+// Same native read-lease accounting as the other read ABI calls. No separate root authority.
+pub const retainForNativeStatement = acquireReadSnapshot;
+pub const releaseNativeStatementRead = releaseReadSnapshot;
+
 fn unregisterReadSnapshot(handle: ?*anyopaque, out_snapshot: *?*table.ReadSnapshot) u32 {
     ensureReadShards();
     out_snapshot.* = null;

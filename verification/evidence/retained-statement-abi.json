@@ -1,0 +1,86 @@
+{
+  "db_sha256": "2c053fc3366f950c899eacd658df7a7d8ef462ed2b6fe189fb03bf38b6b6d190",
+  "final_sa_caller": {
+    "check": "passed",
+    "exit": 0,
+    "installed_db_sha256": "2c053fc3366f950c899eacd658df7a7d8ef462ed2b6fe189fb03bf38b6b6d190",
+    "llvm_driver_sha256": "246d3d34277b44c35f18bb6d9d04c8fd146fbc9f9030eb58c2b194ae6977c8d2",
+    "object_sha256": "8806a40420b00c69be4b103b44c7522e576afde34b7460d7aa8313b562bc67e7",
+    "sa_sha256": "11b7beb2e945ca05b8b9fe5f82904a6e676b7bd1d387482d463826c94f055a37",
+    "sa_std_archive_sha256": "6cfad30b8f5588490d7ef95c04632221d92431f6968b39f469c663be9fb1a2fd",
+    "source": "verification/retained_statement_orders.sa"
+  },
+  "host_sha256": "2a08156c3eddfd37d2052875326101f5f5e0b89ac40d0c775e7e3496e2b10acd",
+  "native": {
+    "canonical_names": [
+      "ID",
+      "CENTS"
+    ],
+    "different_statements_concurrent": true,
+    "fresh": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62405,
+        -495
+      ]
+    ],
+    "fresh_epoch": 4,
+    "held_epoch": 3,
+    "held_reads_left_owned_files_unchanged": true,
+    "initial": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ]
+    ],
+    "ordinary_unsupported_refused": true,
+    "other_snapshot_did_not_receive_rows": true,
+    "reader_close_busy_until_finalize": true,
+    "sqlite_mapped_in_native_process": false,
+    "typed_exports_executed": 8
+  },
+  "node": {
+    "fresh": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ],
+      [
+        62405,
+        -495
+      ]
+    ],
+    "initial": [
+      [
+        62401,
+        -495
+      ],
+      [
+        62402,
+        -495
+      ]
+    ],
+    "sqlite_dso_present": true,
+    "version": "3.46.1"
+  },
+  "platform": "Linux x86_64",
+  "reference_node_sha256": "f402822a9edaf85a003f9890159ac190dbea81e6d47727cedbd5129e0f45c527",
+  "release_build": "14/14; 317 declared/317 exported/317 SA facade names; 4 readers independently verified 1024 rows",
+  "scope": "held native capability only; not a cross-tenant sandbox, a live/current lease, or the Node default",
+  "shipped_node_default_unchanged": true
+}

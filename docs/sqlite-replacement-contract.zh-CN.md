@@ -557,3 +557,22 @@ zig test src/prepared_select.zig -OReleaseSafe --test-filter 'owned SELECT reaut
 zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-table-identifiers check-order-reconciliation --summary all
 ```
 [本阶段实装证据](../verification/evidence/owned-select-statement.json)。
+
+### 自有库对程序提供只读 statement：绑定到已有原生快照
+
+`db.sai` 和 SA 宏现在实装 8 个 `sa_db_read_stmt_*` 接口：prepare、bind_i64 / bind_null、reset、clear_bindings、step_i64、column_name、finalize。只接受已有原生读柄，与语句 ID 联用；不接受路径，不重开表，不把当前一次插件调用的宿主 Context 存进句柄。不同快照不能取用彼此的语句。持有语句期间，正常请求关闭其所属快照会得到 LOCKED，先 finalize，再关闭。不同语句可分别执行；同一语句需要调用者串行化。此为**受信原生调用方已有的读能力**，不是给不受信程序颁发目录权限，也不是跨租户隔离。原生的 open 本身可做 checkpoint；**此语句返回的是打开时固定版本，不是当前业务对账读**。
+
+目前支持单个整型/NULL 等值参数、1–8 个普通非空整型字段，65,536 源行、4,096 个结果、每进程 256 个同时打开的语句。row 输出由调用者持有，含 ready、列数、epoch 和最多 8 个有符号整数；不适合的 SQL/类型和不可表示的整数明确拒绝，不走 SQLite。reset 保留绑定；clear 不破坏已经开始的结果；只读 DONE 后再取行可按同一持有视图重新执行。请勿从该结果没有 ID 推断“现在可再次写订单”。
+
+Linux ReleaseSafe 构建/门面/ABI/并发读回归 14/14，317 个声明、导出与门面对应。真正安装的 libdb.so SHA-256 `2c053fc3366f950c899eacd658df7a7d8ef462ed2b6fe189fb03bf38b6b6d190`。两进程分别跑自有库与真实 Node 3.46.1 对照：原始两行、第三笔同金额订单被新提交后，新读柄三行全数匹配。原始 epoch 3 仍只有两行，新读柄与托管当前读核对为 epoch 4。旧句柄正常迭代时，文件 SHA 和 mtime 不变。自有进程前后均未映射 libsqlite3，**不等于 Node 发布默认不再加载它**。实际 SA 源使用八个宏准备、绑定、读回 62401/495、清理，生成真实对象、链接该 DSO，程序返回 0；非“只看宏名”的测试。
+
+```sh
+zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-sal-facade check-interfaces check-threaded-reader-start --summary all
+python3 verification/check_retained_statement_abi.py "$SCI_HOST" "$PRIVATE_PLUGINS_HOME" "$REAL_NODE_SO" "$PRIVATE_WORK"
+# SA_LLVM 为支持 build-obj 的编译器；安装官方 db 插件，工作盘 SDK 的绝对路径。
+"$SCI_HOST" check verification/retained_statement_orders.sa --no-incremental
+"$SA_LLVM" build-obj verification/retained_statement_orders.sa -o "$PRIVATE_WORK/caller.o" --no-incremental
+cc "$PRIVATE_WORK/caller.o" "$SA_STD_A" "$INSTALLED_DB_LIBRARY" "$ICUUC_SO" "$ICUDATA_SO" -Wl,-rpath,"$DB_LIB_DIR" -Wl,-rpath,"$ICU_LIB_DIR" -lpthread -lm -ldl -o "$PRIVATE_WORK/caller"
+"$PRIVATE_WORK/caller"
+```
+[实际产物和运行证据](../verification/evidence/retained-statement-abi.json)。仍未接管 Node 对旧 .db 路径的默认路由，没有通用 SQL、文本行存储、变更集/备份或跨表提交的结论。
