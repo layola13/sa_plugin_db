@@ -1,24 +1,30 @@
 # Managed DB boundary and native SDK (Linux x86-64)
 
-This is a dispatch and authority inventory, not a claim that native machine code is sandboxed. It applies to this DB branch with the [SCI scoped broker b0c1c79f](https://github.com/layola13/sci/commit/b0c1c79f6d04e04f3fef78472c251ef17da8cfe5). No database was migrated or reset.
+This is a dispatch and authority inventory, not a claim that native machine code is sandboxed. It applies to this DB branch with the [SCI scoped broker](https://github.com/layola13/sci/tree/dot-db-scoped-root) supporting operation 15 or later. No database was migrated or reset.
 
 ## The entry that actually runs
 
 SCI’s `src/plugins/runtime_dispatch.zig` installs the loaded package policy and per-invocation host authorization in the plugin broker; it invokes the published `PluginDescriptor.handle_command`. In DB that descriptor calls `runDbCommandAbi`. Every DB request through that descriptor, including one made by an older host or without callbacks, is **managed**. The classifier in [managed_dispatch.zig](../src/managed_dispatch.zig) and the exhaustive switch in [plugin.zig](../src/plugin.zig) are the single routing point. There is no `--trusted` switch; supplying grant-shaped arguments does not make a handler trusted. Without a usable broker the valid managed shapes refuse to access storage. Missing/mistyped arguments may instead return a syntax error, still without storage access.
 
-The broker's pinned project-directory object and generated/validated leaf names select actual storage. Host and manifest policies must both agree; a manifest describes a ceiling rather than an OS-wide sandbox. Linux scoped broker operations are numbered 7–14 in the current ABI.
+The broker's pinned project-directory object and generated/validated leaf names select actual storage. Host and manifest policies must both agree; a manifest describes a ceiling rather than an OS-wide sandbox. Linux scoped broker operations are numbered 7–15 in the current ABI.
 
 | Available hosted shape | Bound storage operation | Not implied |
 |---|---|---|
 | `init SCHEMA --stdout` | Read that schema leaf (7), emit only to caller stream | No table or output file is created |
-| `init SCHEMA` | Same read; publish the generated interface (8) | No implicit overwrite: SCI checks write/create, and additionally manifest delete before replacing an existing interface |
+| `init SCHEMA` | Same read; publish the generated interface (15) | No implicit overwrite: SCI checks host and manifest write/create, plus delete on both before replacing an existing interface |
 | `create SCHEMA [--unique-u64=KEY]` | Read exact schema/required catalog leaves, exclusively create catalog (9/13); unique form also creates its empty declared index | Not a reset, delete, recovery or grant to unrelated tables |
 | `insert`, `insert-batch` | Existing parameterized planner + host-verified append/unique/unique-batch (10/12/14); receipts only on confirmation | Not general UPDATE/DELETE, cross-table SQL, or a guarantee an uncertain commit rolled back |
 | `ingest T leaf.csv --managed-csv --require-unique-u64=KEY` | Read that exact project CSV and submit one verified native batch | Not the old CSV/JSONL importer; names, 32 KiB and 64-row limits remain |
 | `select T --current …` | Verify current catalog/WAL via held root, cooperating table lock and snapshot operation (11) | No checkpoint substituted for a current miss |
 | `select T --checkpointed …`, `row T N --checkpointed`, `status T --checkpointed` | Read the authorized manifest, generation metadata and requested column objects as required | Checkpointed status is not full verification or a current view |
 
-**Read/write/create/delete are not synonyms.** Existing SCI checks the manifest's per-leaf read/write/create operations. Interface replacement additionally checks delete for the already-existing destination; there is no managed arbitrary-delete entry. At this pair of revisions the command-line host still exposes read and write lists, not four independent user-level lists. A matching host write is not sufficient if the manifest lacks the corresponding grant. That distinction, other runtimes/platforms, and coverage of every SDK caller remain open; this stage does not claim four independent CLI switches.
+**Read/write/create/delete are not synonyms.** For a new interface use
+`sa db init Orders.sadb-schema '--allow-read=$PROJECT/Orders.sadb-schema' '--allow-write=$PROJECT/Orders.sai' '--allow-create=$PROJECT/Orders.sai'`.
+Replacing it additionally requires `'--allow-delete=$PROJECT/Orders.sai'`.
+The caller grants are for that exact entry of the bound project; the plugin manifest must also grant the operation.
+There is no managed arbitrary-delete entry, no fallback to operation 8, and no implicit creation even with broad write.
+For read-only generation use `--stdout` plus the read grant alone.
+This revision covers the generated interface only; the host's independent entry grants for the table and WAL remain separate work.
 
 ## Explicitly unavailable in managed mode
 
@@ -48,9 +54,11 @@ zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-sal-facade 
 SA_PLUGINS_HOME="$HOME_DB" "$HOST" plugin install --dev "$PWD"
 python3 verification/check_managed_dispatch.py "$HOST" "$HOME_DB" "$WORK"
 python3 verification/check_published_row_cli.py "$HOST" "$HOME_DB" "$HOME_DB/installed/db/current/libdb.so" "$WORK"
-python3 verification/check_project_schema_cli.py "$HOST" "$HOME_DB" "$WORK"
+python3 verification/check_project_schema_cli.py "$HOST" "$HOME_DB" "$WORK" --previous-host "$OLD_HOST"  # b0c1c79f
 ```
 
 The dispatcher check requires the candidate's specific installed skill marker before it attempts any maintenance-shaped command. Ordinary, owned operations must report the correct view/receipts. Disabled operations must produce an error and no output, with no changes to file names, identity, contents or modification/change times. Named checks are reported separately from ABI counts and from durability at power loss.
 
 [Recorded Linux result and artifact fingerprints](../verification/evidence/managed-dispatch.json).
+
+[Installed entry-grant checks and artifact fingerprints](../verification/evidence/project-schema-grants.json).

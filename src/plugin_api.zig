@@ -56,6 +56,7 @@ pub const BrokerOp = enum(u32) {
     project_unique_row = 12,
     project_create_unique_table = 13,
     project_unique_batch = 14,
+    project_publish_interface_scoped = 15,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -134,7 +135,9 @@ pub fn publishInterface(ctx: *const Context, name: []const u8, data: []const u8)
     const call = ctx.broker_call orelse return error.AccessDenied;
     const req = BrokerProjectPublishRequest{ .name_ptr = name.ptr, .name_len = name.len, .data_ptr = data.ptr, .data_len = data.len };
     var resp = BrokerProjectPublishResponse{ .publication = 0 };
-    const status = call(ctx.broker_ctx, @intFromEnum(BrokerOp.project_publish_interface), &req, &resp);
+    // Operation 15 requires independent caller create/delete grants. Never retry 8.
+    const status = call(ctx.broker_ctx, @intFromEnum(BrokerOp.project_publish_interface_scoped), &req, &resp);
+    if (status == @intFromEnum(BrokerStatus.unsupported)) return error.InterfaceScopedHostUnavailable;
     if (resp.publication == 2) return error.InterfacePublicationUnconfirmed;
     if (status == @intFromEnum(BrokerStatus.ok) and resp.publication == 1) return;
     if (status == @intFromEnum(BrokerStatus.invalid_request)) return error.InvalidPath;

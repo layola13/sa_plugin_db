@@ -1,0 +1,18 @@
+{
+  "create_replace_cases": 18,
+  "disk_mode_outputs_on_disk": 1,
+  "fallback_to_op8": false,
+  "grants": "separate read/write/create/delete",
+  "iface_bytes": 124,
+  "new_and_replace_successes": 2,
+  "old_host_commit": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "old_object_unchanged": true,
+  "previous_host_sha256": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+  "read_only_cases": 4,
+  "scope": "Linux x86-64; installed DB init only; normal owned fixtures",
+  "scoped_op": 15,
+  "sha256_db": "f7a251f9d51c3cf51e2f640a54a9f56ed0598d481485fdd335be74b29acf3dfc",
+  "sha256_sa": "3509d1c1e7618ad93b27e99ea68f66d7ed57e67a8890c0df7b44e0db00f70312",
+  "stdout_mode_outputs_on_disk": 0,
+  "unchanged_denials": 16
+}

@@ -16,7 +16,10 @@ def main():
     p.add_argument("sa", type=Path)
     p.add_argument("plugin_home", type=Path)
     p.add_argument("work_disk", type=Path)
+    p.add_argument("--previous-host", type=Path, help="pre-op-15 host that already supports op 7 and 8")
     a = p.parse_args()
+    if not __debug__:
+        raise SystemExit("run without -O: checks must be enabled")
     sa, plugins, work = (x.resolve(strict=True) for x in (a.sa, a.plugin_home, a.work_disk))
     env = os.environ.copy()
     env["SA_PLUGINS_HOME"] = str(plugins)
@@ -48,27 +51,52 @@ def main():
         dest = root / "Orders_2026.sai"
         rd = "--allow-read=$PROJECT/" + src.name
         wr = "--allow-write=$PROJECT/" + dest.name
-        def disk(flags, rc, before):
-            out = subprocess.run([str(sa), "db", "init", src.name, *flags], cwd=root, env=env,
+        cr = "--allow-create=$PROJECT/" + dest.name
+        dl = "--allow-delete=$PROJECT/" + dest.name
+        def state():
+            def stamp(path):
+                st = path.stat()
+                return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_mtime_ns, st.st_ctime_ns,
+                        path.read_bytes() if path.is_file() else None)
+            return {q.name: stamp(q) for q in [root, *root.iterdir()]}
+        disk_cases = 0
+        refusals = 0
+        def disk(flags, expected=None, host=sa, why=b"access denied"):
+            nonlocal disk_cases, refusals
+            before = state()
+            out = subprocess.run([str(host), "db", "init", src.name, *flags], cwd=root, env=env,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
-            assert out.returncode == rc, (out.returncode, out.stdout, out.stderr)
-            if rc:
-                assert b"access denied" in out.stderr.lower() and out.stdout == b"", out
-                assert (dest.read_bytes() if dest.exists() else None) == before
+            if expected is None:
+                assert out.returncode == 1 and why in out.stderr.lower() and not out.stdout, (flags, out)
+                assert state() == before, (flags, "unexpected side effect")
+                refusals += 1
             else:
-                assert out.stdout == (dest.name + "\n").encode()
-            assert sorted(x.name for x in root.iterdir()) == sorted([src.name]+([dest.name] if dest.exists() else []))
-        disk([], 1, None)
-        disk([rd], 1, None)
-        disk([rd, "--allow-write=$PROJECT/Receipts.sai"], 1, None)
-        disk([rd, wr], 0, None)
-        assert dest.read_bytes() == IFACE and (dest.stat().st_mode & 0o777) == 0o600
+                assert out.returncode == 0 and not out.stderr and out.stdout == (dest.name + "\n").encode(), out
+                assert dest.read_bytes() == expected and (dest.stat().st_mode & 0o777) == 0o600
+                assert state()[src.name] == before[src.name]
+                assert sorted(q.name for q in root.iterdir()) == sorted([src.name, dest.name])
+            disk_cases += 1
+
+        for opts in ([], [rd], [rd, wr], [rd, "--allow-write"], [rd, cr], [wr, cr],
+                     [rd, wr, dl], [rd, wr, "--allow-create=$PROJECT/Receipts.sai"],
+                     [rd, cr, "--allow-write=$PROJECT/Receipts.sai"]):
+            disk(opts)
+        if a.previous_host:
+            disk([rd, wr, cr, dl], host=a.previous_host.resolve(strict=True),
+                 why=b"host does not support separate project-entry")
+        disk([rd, wr, cr], IFACE)
         src.write_bytes(SCHEMA.replace(b"MAX_ROWS = 8", b"MAX_ROWS = 16"))
-        disk([rd], 1, IFACE)
-        disk([rd, wr], 0, IFACE)
-        assert dest.read_bytes() == IFACE.replace(b"MAX_ROWS = 8", b"MAX_ROWS = 16")
+        for opts in ([rd], [rd, wr], [rd, wr, cr], [rd, wr, dl], [rd, cr, dl],
+                     [rd, wr, cr, "--allow-delete=$PROJECT/Receipts.sai"]):
+            disk(opts)
+        # A live reader retains the previous object. A replacement is a new inode.
+        with dest.open("rb") as original:
+            disk([rd, wr, cr, dl], IFACE.replace(b"MAX_ROWS = 8", b"MAX_ROWS = 16"))
+            assert original.read() == IFACE and os.fstat(original.fileno()).st_ino != dest.stat().st_ino
     def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
-    print(json.dumps({"read_only_cases":4, "create_replace_cases":6, "grants":"missing, other file, exact file, declared read",
+    print(json.dumps({"read_only_cases":4, "create_replace_cases":disk_cases, "unchanged_denials":refusals,
+                      "grants":"separate read/write/create/delete", "old_object_unchanged":True,
+                      "previous_host_sha256":digest(a.previous_host) if a.previous_host else None,
                       "iface_bytes":len(IFACE), "stdout_mode_outputs_on_disk":0, "disk_mode_outputs_on_disk":1,
                       "sha256_sa":digest(sa), "sha256_db":digest(plugins / "installed/db/current/libdb.so")}, sort_keys=True))
 

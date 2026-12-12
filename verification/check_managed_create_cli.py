@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(dir=a.work.resolve(),prefix='managed-first-crea
         return json.loads(subprocess.check_output(arg,text=True,timeout=20))
     assert data('seed')['receipt'][0]==256; unchanged_denial(root,grants,'already exists')
     assert data('read')=={'rows':256,'epoch':2}
-    has_iface=fixture(base,'interface-only'); iface=call(has_iface,[grants[0],grants[4]],sub='init')
+    has_iface=fixture(base,'interface-only'); iface=call(has_iface,[grants[0],grants[4],'--allow-create=$PROJECT/'+T+'.sai'],sub='init')
     assert iface.returncode==0 and (has_iface/(T+'.sai')).is_file(),iface.stderr
     unchanged_denial(has_iface,grants,'already exists')
     racing=fixture(base,'parallel-clean')

@@ -86,15 +86,17 @@ ptrace 不可用，未声称得到 strace 数据。其他写 API 及较早的 I/
 本阶段**取代上面“默认 init 未覆盖”**的状态，不改变 ingest/verify/WAL/FFI 等未覆盖项。例：
 
 ```sh
-sa db init Orders_2026.sadb-schema '--allow-read=$PROJECT/Orders_2026.sadb-schema' '--allow-write=$PROJECT/Orders_2026.sai'
+sa db init Orders_2026.sadb-schema '--allow-read=$PROJECT/Orders_2026.sadb-schema' '--allow-write=$PROJECT/Orders_2026.sai' '--allow-create=$PROJECT/Orders_2026.sai'
 ```
 
 普通 init 和 --stdout 共用同一条受限读路径，普通 init 不再从 cwd 打开/截断目标。
-宿主核准精确目标之后，在已绑定目录里私有生成完整 .sai，再原子发布；清单无 delete 许可则不替换已有文件。
+普通写权限不再包含创建。宿主调用者和插件清单都要授权 write + create；替换已有接口时两方还必须授权 delete
+（调用者再加 `'--allow-delete=$PROJECT/Orders_2026.sai'`）。新插件只请求操作 15，不向老宿主重试 8。
+宿主核准精确目标之后，在已绑定目录里私有生成完整 .sai，再原子发布。
 生成文件按私有模式 0600 创建；这不是保留原对象 ACL/属主的通用文件编辑器。
 在老宿主、缺少权限/受限目录或不支持所需 Linux 文件系统特性时明确失败，不降级成旧写法。
 发布已经可见但目录未能确认同步时返回明确“不确定”，应先检查结果。此版本支持项目根目录里的直接文件名；
-受管理的子目录路线仍开放。安装回归：四个只读用例，加六个普通创建/替换/拒绝用例，检查完整内容和磁盘文件集。
+受管理的子目录路线仍开放。安装回归：四个只读用例和独立的创建/替换/拒绝用例，核对文件内容、标识、变更时间以及旧读者仍持有的对象。
 
 ### P0-B：订单已提交，但业务端没有拿到回执
 
