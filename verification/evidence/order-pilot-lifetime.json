@@ -1,0 +1,170 @@
+{
+  "additional_product_diff": false,
+  "business_counts_across_modes": {
+    "held_verified": 16,
+    "hold_refused": 32,
+    "independent_current": 16
+  },
+  "checked_source_blobs_only": {
+    "79780b44851da24e4645309305debe830a0df9f7": {
+      "build.zig": "87e1f68694f6231d64a01305ba659581dd789b80",
+      "docs/design_cn.md": "715ffaacc517c6bef22a73ab847c0639c7c37952",
+      "docs/pluginssytem_cn.md": "a05e26c9cec45368ee347a3dc7b5ae23391fa229",
+      "src/plugins/install.zig": "8dbafd3a62201e49dcc1dfa0723add0ad8cf0b07",
+      "src/plugins/permissions.zig": "7867c04336513b91b0965dc45a199da9717da286",
+      "src/plugins/remote.zig": "b6e737d763a442157b905537c2c72c69df7e4417",
+      "src/plugins/runtime_frontends.zig": "506d5815da0b4a1d534121f848390268e4ea5ade",
+      "src/plugins/runtime_load.zig": "d5695656b18ad330fac319cdac2499907dbd62df"
+    },
+    "ca28dc0f160e1bc2211a0badae6b26ecb5deff2c": {
+      "build.zig": "87e1f68694f6231d64a01305ba659581dd789b80",
+      "docs/design_cn.md": "715ffaacc517c6bef22a73ab847c0639c7c37952",
+      "docs/pluginssytem_cn.md": "a05e26c9cec45368ee347a3dc7b5ae23391fa229",
+      "src/plugins/install.zig": "8dbafd3a62201e49dcc1dfa0723add0ad8cf0b07",
+      "src/plugins/permissions.zig": "7867c04336513b91b0965dc45a199da9717da286",
+      "src/plugins/remote.zig": "b6e737d763a442157b905537c2c72c69df7e4417",
+      "src/plugins/runtime_frontends.zig": "506d5815da0b4a1d534121f848390268e4ea5ade",
+      "src/plugins/runtime_load.zig": "d5695656b18ad330fac319cdac2499907dbd62df"
+    }
+  },
+  "driver_sha256": "9872114652763c97293d1e41ea786b1d34a33cd63a34640ae9e8ccbe0c9a6bd6",
+  "formal_status": {
+    "changed_policy": false,
+    "declared_rights": "exact reads only",
+    "edited_generated_lock": false,
+    "ordinary_loaded": 0,
+    "ordinary_loader_attempts": 8,
+    "ordinary_loader_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
+    "sandbox_positive_read": "not run: no supported enforcing backend on this SCI pin",
+    "workspace_read_counts_as_formal": false
+  },
+  "host_modes": {
+    "Debug": {
+      "memory_sha256": "086250f3a5a62b89f1058a4a8176efdb0d5eabecae07112cc7536a021b61aa2d",
+      "report_sha256": "dec9f305f662ec26215f10d1b768f49ee2de43e4b1c244011fb97d6285e269f9",
+      "test_programs_sha256": {
+        "authority": "fecf6bbb563a8d7f84f0a92ca2ad722986c38d795d0eab9d61da8d4ccff1c633",
+        "selection": "9e8a1843b38b6de12b67bedbffbf7286682d332bd0d657167b7c3de8eac05e58"
+      },
+      "workspace_plugin_sha256": [
+        "015b6c94facb48724007c5bea5570f21eb5d77ce68dd3fd319a5d9c0bf3f74c4",
+        "f90a4ca1b66a5a13b99b7ae6ab6716ed7c25ee1986f67af6d824cd681be3b1d4",
+        "cefeff3888b7071cc628e45ebd2c154a450cd7cf45dba6e6374d2166783d3dc1",
+        "02f36712a77496d4466b4bcff183b3f5c0eeaa7d21ee24e538d9b46afaa5aa7f"
+      ]
+    },
+    "ReleaseSafe": {
+      "memory_sha256": "eae1a33b749ee5f6cd1d25d3e8bdfe57e911812fe4832dd2834b272bd20bf213",
+      "report_sha256": "1123869a8c1a367c1a0a173d909369e08b1053adcfd4bc0735b905fe5299d87d",
+      "test_programs_sha256": {
+        "authority": "23149b4fae44c9a45fa711b8c924f8dd173d01541dcb586ed63ec3129c27d1e0",
+        "selection": "ce868ab3c00cab976e844cf84b1843819f264a9b41da43657d7c3ea0ee8960e1"
+      },
+      "workspace_plugin_sha256": [
+        "3db85c89f2b52471b71c444e316728703503f8bfd1f83074552d5fcd92c135a3",
+        "1c1275d0d2011b80e2354d44069e42420826d3b068afa90d55e51b8269449a70",
+        "42ea4f2d78e8f75831520a8698023a04495c341a1a7f9530a59913c2dc0df77d",
+        "1e946f728a8a87d3f0057441f2e49587caab4a2c8ed644ba464f0e4444702b66"
+      ]
+    }
+  },
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "582733d83dad6125e850f60ea2a739bd37eca766",
+  "not_proven": [
+    "formal sandbox positive",
+    "public db operation",
+    "durable retention",
+    "cross-process shared handles",
+    "reclamation or revocation",
+    "power loss"
+  ],
+  "omissions": [
+    "previous seven reads only",
+    "selector",
+    "first receipt",
+    "second detail index"
+  ],
+  "other_sci_snapshot_executed": false,
+  "previous": "3d3104b620e7dfbf367a10120dce90114565dc95",
+  "release_rebuilt_here": false,
+  "reused_authority_evidence_sha256": "e596851d2f67457726fafc1f4fcde370addea3999782d9138c2dcffa0d4ec6cf",
+  "reused_programs_from": "d9bcda3b36b2e3b0e0ee6565f5734596f31ce812",
+  "schedules": {
+    "close_orders": [
+      "old first",
+      "new first"
+    ],
+    "data_variants": 2,
+    "modes": [
+      "Debug",
+      "ReleaseSafe"
+    ],
+    "total": 8
+  },
+  "scope": "Linux x86-64 isolated read-only workspace observer. Two different processes retain separate checked copies across a normal 1 -> 2 selection. No transfer or registration.",
+  "shared_reports_per_mode": [
+    {
+      "closed_first": "old",
+      "formal_unavailable": 1,
+      "held_verified": 2,
+      "hold_refused": 4,
+      "independent_current": 2,
+      "new_receipt": "3e5511775fed5c16954c194ed7d52fc280c74cfd540d2e0ebe05f350ea50e1c7",
+      "new_seal": "6ee75960cfba57a56c34ec0966bc7480105370c584471f53c28c6b91a86c6747",
+      "old_seal": "4b56f70fa6697f20da8badc1ec647ef1913472066eeabbb64d9969341e435333",
+      "origin_receipt": "9715d778f20df0eccda5bd24fb3c7bd444044beac4f933ed45b05a08a88d69e2",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e",
+      "simultaneous": 2,
+      "variant": 0
+    },
+    {
+      "closed_first": "new",
+      "formal_unavailable": 1,
+      "held_verified": 2,
+      "hold_refused": 4,
+      "independent_current": 2,
+      "new_receipt": "3e5511775fed5c16954c194ed7d52fc280c74cfd540d2e0ebe05f350ea50e1c7",
+      "new_seal": "6ee75960cfba57a56c34ec0966bc7480105370c584471f53c28c6b91a86c6747",
+      "old_seal": "4b56f70fa6697f20da8badc1ec647ef1913472066eeabbb64d9969341e435333",
+      "origin_receipt": "9715d778f20df0eccda5bd24fb3c7bd444044beac4f933ed45b05a08a88d69e2",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e",
+      "simultaneous": 2,
+      "variant": 0
+    },
+    {
+      "closed_first": "old",
+      "formal_unavailable": 1,
+      "held_verified": 2,
+      "hold_refused": 4,
+      "independent_current": 2,
+      "new_receipt": "f140f7d6e08278a55421040be4d3f91439b4905b99853ba59ad02513d14032ba",
+      "new_seal": "fee477d5859083658770c6b2c73d223b599cb5516242576314ff20afa28a18ca",
+      "old_seal": "4b56f70fa6697f20da8badc1ec647ef1913472066eeabbb64d9969341e435333",
+      "origin_receipt": "9715d778f20df0eccda5bd24fb3c7bd444044beac4f933ed45b05a08a88d69e2",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e",
+      "simultaneous": 2,
+      "variant": 1
+    },
+    {
+      "closed_first": "new",
+      "formal_unavailable": 1,
+      "held_verified": 2,
+      "hold_refused": 4,
+      "independent_current": 2,
+      "new_receipt": "f140f7d6e08278a55421040be4d3f91439b4905b99853ba59ad02513d14032ba",
+      "new_seal": "fee477d5859083658770c6b2c73d223b599cb5516242576314ff20afa28a18ca",
+      "old_seal": "4b56f70fa6697f20da8badc1ec647ef1913472066eeabbb64d9969341e435333",
+      "origin_receipt": "9715d778f20df0eccda5bd24fb3c7bd444044beac4f933ed45b05a08a88d69e2",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e",
+      "simultaneous": 2,
+      "variant": 1
+    }
+  ],
+  "snapshot_scope": "Compare stable windows around authorized setup and normal owner publication separately. Exclude atime."
+}

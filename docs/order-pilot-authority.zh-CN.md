@@ -5,6 +5,8 @@
 读者从实际绑定的根认定当前选择，在同一进程内持有确认后的结果。正式加载仍不可用，
 不是产品接口或任意历史代的查询能力。详见[机器记录](../verification/evidence/order-pilot-authority.json)。
 
+另见[两个读者按不同次序关闭的验证及正式隔离停止条件](order-pilot-formal.zh-CN.md)。
+
 ## 决定来自哪里
 
 1. [驱动](../verification/check_order_pilot_authority.py#L25-L43)只交给测试宿主目录描述符和标签、
