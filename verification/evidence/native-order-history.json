@@ -1,0 +1,231 @@
+{
+  "baseline": "native-order-plan.json",
+  "cases_per_mode": [
+    {
+      "book": "north",
+      "candidate_sha256": "79005daa4b8f79f06199201e8704072f7a7c30242382cd4dcd3edf0bc49cb44d",
+      "checked_absent": 8305,
+      "complete_reads": 2,
+      "current_only_reads": 0,
+      "exact_input_state_unchanged": true,
+      "history_sha256": "622c9074be0e588a36dd4b5a18dc6e22de97a387e42670dfeb4cd7a7dcaa5f93",
+      "input_generation": 0,
+      "input_sha256": "7b4e599f2001fbcd3c127d27f43005a7831c4ad0b72a2d68de2d789e06204ff6",
+      "next_rows": [
+        5,
+        9
+      ],
+      "next_total_cents": 2205,
+      "receipts": []
+    },
+    {
+      "book": "north",
+      "candidate_sha256": "12a92cc8a04b4c7e6c00bfe1373c7491b45ada33c7057282c35f1d050cd520d3",
+      "checked_absent": 8306,
+      "complete_reads": 2,
+      "current_only_reads": 0,
+      "exact_input_state_unchanged": true,
+      "history_sha256": "15ea90913ce0ad5e7aa1a31290d456d94f0132193e8db777879505313759ce14",
+      "input_generation": 1,
+      "input_sha256": "5ce9900f1cd0750fa4870fe0712969112e760d983c31554a6e864d369a37d1b3",
+      "next_rows": [
+        6,
+        10
+      ],
+      "next_total_cents": 2205,
+      "receipts": [
+        {
+          "decision_sha256": "79005daa4b8f79f06199201e8704072f7a7c30242382cd4dcd3edf0bc49cb44d",
+          "generation": 1,
+          "headers": 1,
+          "lines": 2,
+          "number": 8305,
+          "order_id": 305
+        }
+      ]
+    },
+    {
+      "book": "north",
+      "candidate_sha256": "3f127fa99e04e38b2adc144ce9b2522478213473b1c283d47e76a7c33c21ad4b",
+      "checked_absent": 8307,
+      "complete_reads": 2,
+      "current_only_reads": 2,
+      "exact_input_state_unchanged": true,
+      "history_sha256": "b1d9a095e72d334472d81ef1008ee51e7a24a4efe4033dfd71119752f2e20e70",
+      "input_generation": 2,
+      "input_sha256": "97d0875d42ecbd96397c401cf9ff56f51b16d1c5ed9bd78b8fbc333eb6d7eb8f",
+      "next_rows": [
+        7,
+        12
+      ],
+      "next_total_cents": 2068,
+      "receipts": [
+        {
+          "decision_sha256": "79005daa4b8f79f06199201e8704072f7a7c30242382cd4dcd3edf0bc49cb44d",
+          "generation": 1,
+          "headers": 1,
+          "lines": 2,
+          "number": 8305,
+          "order_id": 305
+        },
+        {
+          "decision_sha256": "12a92cc8a04b4c7e6c00bfe1373c7491b45ada33c7057282c35f1d050cd520d3",
+          "generation": 2,
+          "headers": 1,
+          "lines": 1,
+          "number": 8306,
+          "order_id": 306
+        }
+      ]
+    },
+    {
+      "book": "south",
+      "candidate_sha256": "5ea014dd24a26f58f3f5fb29d53b1d1caf276ed9bffe4e4441e1022abf7baa30",
+      "checked_absent": 8305,
+      "complete_reads": 2,
+      "current_only_reads": 0,
+      "exact_input_state_unchanged": true,
+      "history_sha256": "d3cfa3738224fe4610f8e4e0973c34c833743a1def9714fcdace1e579578bd3a",
+      "input_generation": 0,
+      "input_sha256": "24e62bfcf1f6dd220ce94c36fbefd98724e44d12371f2af6cef9fbceba629ecd",
+      "next_rows": [
+        5,
+        9
+      ],
+      "next_total_cents": 2205,
+      "receipts": []
+    },
+    {
+      "book": "south",
+      "candidate_sha256": "1f3b740e25afbed8b24a2471418ef9aed8379f32df3f641dd5853f97da8aae81",
+      "checked_absent": 8306,
+      "complete_reads": 2,
+      "current_only_reads": 0,
+      "exact_input_state_unchanged": true,
+      "history_sha256": "304fbb5e08bf61ecdbcec7f9c131e65516d0ebb6c23ef0f00cc0a43983caff72",
+      "input_generation": 1,
+      "input_sha256": "e6a29fd2416543587720ae50b107c2a97747769208958e39fa3ce9a96dba66d1",
+      "next_rows": [
+        6,
+        10
+      ],
+      "next_total_cents": 2205,
+      "receipts": [
+        {
+          "decision_sha256": "5ea014dd24a26f58f3f5fb29d53b1d1caf276ed9bffe4e4441e1022abf7baa30",
+          "generation": 1,
+          "headers": 1,
+          "lines": 2,
+          "number": 8305,
+          "order_id": 305
+        }
+      ]
+    },
+    {
+      "book": "south",
+      "candidate_sha256": "273353200c67ea85c18947e8213b6d1c1ed0434c0891ab84431ff9f87c704dbd",
+      "checked_absent": 8307,
+      "complete_reads": 2,
+      "current_only_reads": 2,
+      "exact_input_state_unchanged": true,
+      "history_sha256": "41d1c032c113055b1aa627b152711c341d920dbe4cf22d40952417796f07e5bd",
+      "input_generation": 2,
+      "input_sha256": "75ec018b2f58e9814f8b83e47c5bbb6f8db10dd10bc12f61bf049a7395d45543",
+      "next_rows": [
+        7,
+        12
+      ],
+      "next_total_cents": 2068,
+      "receipts": [
+        {
+          "decision_sha256": "5ea014dd24a26f58f3f5fb29d53b1d1caf276ed9bffe4e4441e1022abf7baa30",
+          "generation": 1,
+          "headers": 1,
+          "lines": 2,
+          "number": 8305,
+          "order_id": 305
+        },
+        {
+          "decision_sha256": "1f3b740e25afbed8b24a2471418ef9aed8379f32df3f641dd5853f97da8aae81",
+          "generation": 2,
+          "headers": 1,
+          "lines": 1,
+          "number": 8306,
+          "order_id": 306
+        }
+      ]
+    }
+  ],
+  "fixture": "private-native-order-input.v1",
+  "history_members_recomputed_from_signed_rows": true,
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "098bcfd0f754331fb41f82456c3c583616d8ded9",
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "mode_reports": {
+    "Debug": {
+      "input_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "reader_sha256": "e6d28a5b93f001ef3a14fcc6cb5df58b3406df66609a557b350282d186389219"
+    },
+    "ReleaseSafe": {
+      "input_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "reader_sha256": "e51967ed59772528e0bdfde752211ac4478639ff91346eb12fefa12475fc3944"
+    }
+  },
+  "pending_8307": {
+    "amount_cents": -137,
+    "lines_cents": [
+      17,
+      -154
+    ],
+    "next_total_cents": 2068,
+    "order": 307
+  },
+  "per_mode_derived_from_asserted_cases": {
+    "checked_absent_new_pending_decisions": 12,
+    "complete_reopens": 12,
+    "current_only_reopens": 4,
+    "exact_receipt_matches": 12,
+    "matching_request_not_reprepared": 12,
+    "same_id_different_split_conflicts": 8,
+    "unavailable_new_candidate_refusals": 4
+  },
+  "previous": "225903ab8c4d67900551bf3aafbc8dad9f106428",
+  "production_claim": false,
+  "reads_leave_source_tree_unchanged_excluding_atime": true,
+  "scope": "Private retained synthetic history supplied by the driver. A verification reader, not a production receipt store, authorization, database commit or durability check.",
+  "source_sha256": {
+    "src/order_prepare_test.zig": "aa75075f9bc2f5ca961b972e29ee155f07dd219211746673e1c3189f0e3a5f22",
+    "src/order_read_test.zig": "bd49d5b5534f9f45402a9672db69f3b6fc6cf27034ccbe4eab6379a791a852c1",
+    "verification/check_native_order_input.py": "6bbf50d0ca40df8f9deec1aabccaa2f76f03f5e05c36b7356894af676d8dd480"
+  },
+  "when_only_current_pair_is_pinned": "ReceiptUnavailable, not checked absence",
+  "x86_32_rebuilt": false
+}
