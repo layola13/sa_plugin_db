@@ -4588,14 +4588,6 @@ fn restoreSnapshotArtifacts(allocator: std.mem.Allocator, root_dir: []const u8, 
         }
     }
 
-    for (parsed.value.indexes) |index| {
-        const src_path = try joinPath(allocator, &.{ snapshot_dir_path, index.path });
-        defer allocator.free(src_path);
-        const dst_path = try activePath(allocator, root_dir, index.path);
-        defer allocator.free(dst_path);
-        try copyFile(allocator, src_path, dst_path);
-    }
-
     for (parsed.value.dicts) |dict| {
         const src_path = try joinPath(allocator, &.{ snapshot_dir_path, dict.path });
         defer allocator.free(src_path);
@@ -4626,6 +4618,27 @@ fn restoreSnapshotArtifacts(allocator: std.mem.Allocator, root_dir: []const u8, 
     var owned = try duplicateTableMeta(allocator, destination);
     defer owned.deinit(allocator);
     owned.epoch = std.math.add(u64, @max(current_epoch, owned.epoch), 1) catch return TableError.CursorOverflow;
+
+    for (owned.indexes) |*index| {
+        const src_path = try joinPath(allocator, &.{ snapshot_dir_path, index.path });
+        defer allocator.free(src_path);
+        // A managed unique-key append requires the index belonging to the
+        // newly published generation. Keep snapshot bytes and hashes intact;
+        // change the destination name only, never the host's admission rules.
+        const rebind = !isMemoryRoot(root_dir) and !skipDurabilitySync() and
+            owned.indexes.len == 1 and index.unique and std.mem.eql(u8, index.kind, "u64") and
+            index.column_index2 == null and index.store_name == null;
+        if (rebind) {
+            if (index.column_index >= owned.columns.len) return error.VerifyFailed;
+            const leaf = try indexFileName(allocator, table_name, "u64", @intCast(index.column_index), owned.epoch);
+            allocator.free(index.path);
+            index.path = leaf;
+        }
+        const dst_path = try activePath(allocator, root_dir, index.path);
+        defer allocator.free(dst_path);
+        try copyFile(allocator, src_path, dst_path);
+        if (rebind) try validateIndexFiles(allocator, root_dir, owned);
+    }
     try writeMeta(allocator, root_dir, table_name, owned);
     return tableInfo(owned);
 }

@@ -1,0 +1,195 @@
+{
+  "base_db": "025a65114f588c8370b2829e144bf99ab61a010f",
+  "index_hits_and_misses_per_native_scan": 1004,
+  "native_comparison": "Two independent scans plus direct row bytes for each receipt order; no managed maintenance or permissions added.",
+  "paired_runs_with_identical_results": 2,
+  "per_run": {
+    "cases": [
+      {
+        "confirmed": {
+          "epoch": 12,
+          "rows": 546,
+          "sha256": "cf8902380cec3ba379081fa29f96f91287adab42fa4c8f72a630e2661b7c1305",
+          "shared_cents": 95502
+        },
+        "first_managed_writer": "insert",
+        "index_bytes_and_hashes_match_snapshot": true,
+        "managed_reads_unchanged": 25,
+        "missing_grant_refusals_unchanged": {
+          "ingest": 4,
+          "init": 1,
+          "insert": 5,
+          "insert-batch": 3,
+          "row": 4,
+          "status": 2
+        },
+        "native_reopens": 2,
+        "published_index_epoch": 9,
+        "receipts": [
+          {
+            "action": "insert",
+            "epoch": 10,
+            "inserted": 1,
+            "new_file_grants": 2,
+            "rows": 541
+          },
+          {
+            "action": "insert-batch",
+            "epoch": 11,
+            "inserted": 2,
+            "new_file_grants": 0,
+            "rows": 543
+          },
+          {
+            "action": "ingest",
+            "epoch": 12,
+            "inserted": 3,
+            "new_file_grants": 0,
+            "rows": 546
+          }
+        ],
+        "restored_epoch": 9,
+        "snapshot_package_unchanged": true
+      },
+      {
+        "confirmed": {
+          "epoch": 12,
+          "rows": 546,
+          "sha256": "ac9ba5c1946a7f8fa431a72b893dce2aa4003a32231fc7d9c9438a4c98e0f73b",
+          "shared_cents": 95502
+        },
+        "first_managed_writer": "insert-batch",
+        "index_bytes_and_hashes_match_snapshot": true,
+        "managed_reads_unchanged": 25,
+        "missing_grant_refusals_unchanged": {
+          "ingest": 4,
+          "init": 1,
+          "insert": 3,
+          "insert-batch": 5,
+          "row": 4,
+          "status": 2
+        },
+        "native_reopens": 2,
+        "published_index_epoch": 9,
+        "receipts": [
+          {
+            "action": "insert-batch",
+            "epoch": 10,
+            "inserted": 2,
+            "new_file_grants": 2,
+            "rows": 542
+          },
+          {
+            "action": "ingest",
+            "epoch": 11,
+            "inserted": 3,
+            "new_file_grants": 0,
+            "rows": 545
+          },
+          {
+            "action": "insert",
+            "epoch": 12,
+            "inserted": 1,
+            "new_file_grants": 0,
+            "rows": 546
+          }
+        ],
+        "restored_epoch": 9,
+        "snapshot_package_unchanged": true
+      },
+      {
+        "confirmed": {
+          "epoch": 12,
+          "rows": 546,
+          "sha256": "76e8d68a1dde81ff2e2352e618c3f42b2caa7d69a22c6eab0375eb2faac14e7f",
+          "shared_cents": 95502
+        },
+        "first_managed_writer": "ingest",
+        "index_bytes_and_hashes_match_snapshot": true,
+        "managed_reads_unchanged": 25,
+        "missing_grant_refusals_unchanged": {
+          "ingest": 6,
+          "init": 1,
+          "insert": 3,
+          "insert-batch": 3,
+          "row": 4,
+          "status": 2
+        },
+        "native_reopens": 2,
+        "published_index_epoch": 9,
+        "receipts": [
+          {
+            "action": "ingest",
+            "epoch": 10,
+            "inserted": 3,
+            "new_file_grants": 2,
+            "rows": 543
+          },
+          {
+            "action": "insert",
+            "epoch": 11,
+            "inserted": 1,
+            "new_file_grants": 0,
+            "rows": 544
+          },
+          {
+            "action": "insert-batch",
+            "epoch": 12,
+            "inserted": 2,
+            "new_file_grants": 0,
+            "rows": 546
+          }
+        ],
+        "restored_epoch": 9,
+        "snapshot_package_unchanged": true
+      }
+    ],
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_db_sha256": "005d1d2af1f91f9e08ff9f922d645b08ad37c83d0f86b90ab1179e987105b917",
+    "managed_restore": false,
+    "physical_failure_or_power_loss": false,
+    "previous": [
+      {
+        "action": "insert",
+        "epoch": 9,
+        "full_grants_refused_without_change": true,
+        "index_epoch": 8
+      },
+      {
+        "action": "insert-batch",
+        "epoch": 9,
+        "full_grants_refused_without_change": true,
+        "index_epoch": 8
+      },
+      {
+        "action": "ingest",
+        "epoch": 9,
+        "full_grants_refused_without_change": true,
+        "index_epoch": 8
+      }
+    ],
+    "previous_db_sha256": "85d8859f87a7203dc311a043d7a94512969b0349b928fd419586571494f9fa6a",
+    "single_table": true,
+    "source_unchanged": true
+  },
+  "sci": "79780b44851da24e4645309305debe830a0df9f7",
+  "scope": "Normal Linux x86-64 single-table snapshots closed at 540 orders, fresh destination, one unique u64 ID, separate managed publications, no migration",
+  "separate_regressions": {
+    "abi": "db ABI symbols match: declared=321 exported_sa_db=321",
+    "closed_540_to_648": 3,
+    "facade": "db.sal facade covers db.sai: declared=321 facade_calls=321",
+    "installed_commands": [
+      "check_project_schema_cli.py",
+      "check_managed_create_cli.py",
+      "check_managed_dispatch.py",
+      "check_managed_unique_order_cli.py --atomic-batch",
+      "check_published_row_cli.py"
+    ],
+    "selected_units": "All 7 tests passed."
+  },
+  "source_sha256": {
+    "src/table.zig": "0a4ad39940fe33c6c48797065ce2b8d23484b09d250f22864be9ee4a0bd78773",
+    "verification/check_restored_order_grants.py": "bef7ee1ca558b029930120762e6723f21acd03b1830b229a16819ffc413e7384"
+  },
+  "standalone_runs_with_same_new_results": 1
+}

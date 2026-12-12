@@ -253,3 +253,37 @@ python3 verification/check_published_row_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK
 This does not establish live copy, cross-table consistency, in-place rollback
 over an active WAL, arbitrary archive import, native sandboxing, or durability
 under OS/device failure. It does not migrate a real database.
+
+### First managed writes after a trusted restore
+
+A native write after restore does not prove the managed application can
+write. In DB 025a6511, restoring the epoch-8 package into an empty root
+published a new catalog at 9 but still named its sole unique u64 index for 8.
+The paired host requires the declared key object for the published generation.
+With all ordinary grants, each first write was refused, without a receipt.
+No managed authorization rule was relaxed.
+
+For this supported index shape, durable restore now copies the original
+index bytes under the destination generation's generated name, updates the
+owned catalog path, and validates the copy before publishing the manifest.
+The package, checksum fields and column data are unchanged. This applies to
+new restores, not an in-place conversion of already restored catalogs.
+
+```sh
+python3 verification/check_restored_order_grants.py "$HOST" "$HOME_DB" "$WORK"
+# Optional: PRE_INDEX is an isolated installation of DB 025a6511.
+python3 verification/check_restored_order_grants.py "$HOST" "$HOME_DB" "$WORK" --previous-home "$PRE_INDEX"
+```
+
+The [installed cases](../verification/evidence/restored-order-grants.json)
+rotate the first writer across three fresh restores. Single insert (1),
+batch (2) and CSV (3) add the same six order IDs in different receipt orders.
+Each starts at 540 rows and finishes at 546, epoch 12. Physical digests
+differ by order; each is checked against its own independent sequence.
+No native open, repair, or checkpoint intervenes between restore and the
+three successful managed publications. The first write requires explicit
+WAL and notification creation grants; later appends need no new entries.
+Each rotation checks 19 declared missing-grant refusals and 25 normal reads
+against a same-tree identity/time/content witness, then reconciles all rows
+and the unique index on two independent reopens. Scope remains a trusted
+single-table snapshot in an empty owner destination, not online migration.
