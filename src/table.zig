@@ -31095,6 +31095,8 @@ pub fn currentPlainRows(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_row
 
 /// Restricted to the read view captured under the host's shared lock. No
 /// catalog row can be replaced, removed, or shifted in this reconstruction.
+/// A committed row in the captured WAL can be edited by a later transaction
+/// in that same contiguous stream. Never use this view for write admission.
 pub fn currentReadRows(a: std.mem.Allocator, base_rows: u64, base_epoch: u64, max_rows: u64, width: u64, wal: []const u8) !PlainView {
     return plainRows(a, base_rows, base_epoch, max_rows, width, wal, .read_pending_edits);
 }
@@ -31122,8 +31124,11 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
     if (!walAtCommitBoundary(parsed, wal.len)) return error.ManagedWalBoundaryUnknown;
     var tip = BoundAppendFrontier{ .rows = base_rows, .epoch = base_epoch };
     var started: ?u64 = null;
-    // Surviving inserts in this transaction, not all rows in the captured WAL.
-    var staged: u64 = 0;
+    // An edit-only transaction may change previously committed pending rows.
+    // Keep this distinct from inserting and cancelling only the unit's own
+    // rows: as before, do not accept a unit without any surviving operation.
+    var unit_start: u64 = 0;
+    var edited_prior = false;
     // Bound the cumulative move cost of order-preserving deletion separately
     // from the existing 1 MiB limit on input bytes.
     var shifts_left: usize = 1024 * 1024;
@@ -31134,7 +31139,8 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
                 if (started != null or p.len != 17 or std.mem.readInt(u64, p[9..17], .little) != tip.epoch)
                     return error.BoundAppendUnsupported;
                 started = std.mem.readInt(u64, p[1..9], .little);
-                staged = 0;
+                unit_start = tip.rows;
+                edited_prior = false;
             },
             WAL_RECORD_ROW => {
                 if (started == null or p.len < 10) return error.BoundAppendUnsupported;
@@ -31144,12 +31150,14 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
                         return error.BoundAppendUnsupported;
                     if (rows) |output| try output.append(a, p[10..]);
                     tip.rows += 1;
-                    staged += 1;
                     continue;
                 }
-                if (mode != .read_pending_edits or index < tip.rows - staged or index >= tip.rows)
+                if (mode != .read_pending_edits or index < base_rows or index >= tip.rows)
                     return error.BoundAppendUnsupported;
-                // Every earlier unit and all checkpointed rows remain immutable.
+                // Before the first edit to a prior row the original prefix is
+                // intact. Once touched, the unit qualifies even if it shrinks
+                // that prefix. Native DELETE compacts all later positions.
+                if (index < unit_start) edited_prior = true;
                 const output = rows orelse return error.BoundAppendUnsupported;
                 const pos: usize = @intCast(index - base_rows);
                 if (pos >= output.items.len) return error.VerifyFailed;
@@ -31165,7 +31173,6 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
                         shifts_left -= moves;
                         _ = output.orderedRemove(pos);
                         tip.rows -= 1;
-                        staged -= 1;
                     },
                     else => return error.BoundAppendUnsupported,
                 }
@@ -31173,7 +31180,7 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
             WAL_RECORD_TX_COMMIT => {
                 const id = started orelse return error.BoundAppendUnsupported;
                 const next = std.math.add(u64, tip.epoch, 1) catch return error.CursorOverflow;
-                if (p.len != 17 or staged == 0 or std.mem.readInt(u64, p[1..9], .little) != id or
+                if (p.len != 17 or (!edited_prior and tip.rows <= unit_start) or std.mem.readInt(u64, p[1..9], .little) != id or
                     std.mem.readInt(u64, p[9..17], .little) != next) return error.BoundAppendUnsupported;
                 tip.epoch = next;
                 started = null;

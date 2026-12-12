@@ -78,7 +78,7 @@ def init(so, root):
     assert (info.epoch, info.rows) == (1, 0)
 
 
-def edit(so, root, batch, role):
+def edit(so, root, batch, role, *, pending_changes=None):
     db, lib = Native(so, root), C.CDLL(str(so))
     h, u = C.c_void_p, C.c_uint64
     update = configure(lib, "tx_update_row_u64_key", h, u, u, C.c_char_p, u, C.POINTER(Info))
@@ -87,10 +87,10 @@ def edit(so, root, batch, role):
     if role == "following":
         print("entering", flush=True)
     assert db.begin(*db.addr, C.byref(tx)) == 0 and tx.value
-    if batch > 5:
+    if batch > 5 and pending_changes is None:
         for k, v in orders(batch):
             assert db.put(tx, struct.pack("<Qq", k, v), 16, C.byref(result)) == 0
-    changes, removed, added = corrections(batch)
+    changes, removed, added = corrections(batch) if pending_changes is None else pending_changes
     for k, v in changes:
         assert update(tx, 0, k, struct.pack("<Qq", k, v), 16, C.byref(result)) == 0
     before = result.rows
@@ -157,13 +157,12 @@ def send(p, instruction):
     p.stdin.flush()
 
 
-def writers(lib, root, pending, handoff):
+def publish_pair(ids, worker, handoff):
     ps = []
     try:
-        ids = (6, 7) if pending else (1, 2)
         roles = ("following", "leading") if handoff else ("writer", "writer")
         for b, role in zip(ids, roles):
-            ps.append(subprocess.Popen(command(lib, root, role, b), stdin=subprocess.PIPE,
+            ps.append(subprocess.Popen(worker(role, b), stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, text=True))
         for p in ps:
             signal(p, "ready")
@@ -188,7 +187,6 @@ def writers(lib, root, pending, handoff):
         assert {r["batch"] for r in receipts} == set(ids)
         if handoff:
             assert [r["batch"] for r in receipts] == list(reversed(ids))
-        assert [(r["epoch"], r["rows"]) for r in receipts] == [(7, TOTAL + COUNT * pending), (8, TOTAL + 2 * COUNT * pending)]
         return receipts
     finally:
         for p in ps:
@@ -197,6 +195,13 @@ def writers(lib, root, pending, handoff):
         for p in ps:
             if p.poll() is None:
                 p.wait(timeout=40)
+
+
+def writers(lib, root, pending, handoff):
+    ids = (6, 7) if pending else (1, 2)
+    receipts = publish_pair(ids, lambda role, b: command(lib, root, role, b), handoff)
+    assert [(r["epoch"], r["rows"]) for r in receipts] == [(7, TOTAL + COUNT * pending), (8, TOTAL + 2 * COUNT * pending)]
+    return receipts
 
 
 def check(lib, root, batches):

@@ -1,0 +1,423 @@
+{
+  "focused_zig_tests": 16,
+  "installed_regressions": [
+    "schema",
+    "dispatch",
+    "plain_create",
+    "plain_insert",
+    "unique",
+    "atomic",
+    "csv",
+    "legacy_index",
+    "mixed-simultaneous",
+    "mixed-held"
+  ],
+  "native_prefix_rows": [
+    540,
+    540,
+    540,
+    540,
+    540,
+    540,
+    540,
+    648
+  ],
+  "paired_sci": "79780b44851da24e4645309305debe830a0df9f7",
+  "previous_db": "34a18ef1e4239f08ab3cb2c0ea053ca393d2cd78",
+  "release_safe_steps": 18,
+  "runs": {
+    "seven-first": {
+      "answers_before_equal_after": {
+        "17001": [],
+        "5001": [
+          [
+            5001,
+            -501
+          ]
+        ],
+        "6001": [
+          [
+            6001,
+            -60001
+          ]
+        ],
+        "6104": [
+          [
+            6104,
+            -60104
+          ]
+        ],
+        "6108": [
+          [
+            6108,
+            -60108
+          ]
+        ],
+        "7001": [
+          [
+            7001,
+            -70001
+          ]
+        ],
+        "7104": [
+          [
+            7104,
+            -70104
+          ]
+        ],
+        "7105": [],
+        "7108": [],
+        "7205": [
+          [
+            7205,
+            21315
+          ]
+        ],
+        "7208": [
+          [
+            7208,
+            21324
+          ]
+        ]
+      },
+      "edit_receipts": [
+        {
+          "batch": 7,
+          "epoch": 9,
+          "rows": 756
+        },
+        {
+          "batch": 6,
+          "epoch": 10,
+          "rows": 756
+        }
+      ],
+      "held_leader": "seven-first",
+      "incomplete_final_tx_bytes": [
+        29,
+        3981,
+        4133,
+        4161
+      ],
+      "managed_append_refused": true,
+      "narrow_missing_read_denials": 6,
+      "objects_unchanged_on_reads_and_denials": true,
+      "physical_epoch_before": 6,
+      "previous_unavailable": 11,
+      "retained": {
+        "epoch": 6,
+        "rows": 540,
+        "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "shared_cents": -501
+      },
+      "seed_receipts": [
+        {
+          "batch": 7,
+          "epoch": 7,
+          "rows": 648
+        },
+        {
+          "batch": 6,
+          "epoch": 8,
+          "rows": 756
+        }
+      ],
+      "shared_key_6104_cents": -60104,
+      "two_native_reopens": {
+        "epoch": 10,
+        "rows": 756,
+        "sha256": "40ba1f8a478f9223d359bc418f4435401bac2763fd06d24eae4a8504fa5643a1",
+        "shared_cents": -501
+      },
+      "unavailable_per_partial": 2,
+      "wal_pending_bytes": 16774
+    },
+    "simultaneous": {
+      "answers_before_equal_after": {
+        "17001": [],
+        "5001": [
+          [
+            5001,
+            -501
+          ]
+        ],
+        "6001": [
+          [
+            6001,
+            -60001
+          ]
+        ],
+        "6104": [
+          [
+            6104,
+            77104
+          ]
+        ],
+        "6108": [
+          [
+            6108,
+            -60108
+          ]
+        ],
+        "7001": [
+          [
+            7001,
+            -70001
+          ]
+        ],
+        "7104": [
+          [
+            7104,
+            -70104
+          ]
+        ],
+        "7105": [],
+        "7108": [],
+        "7205": [
+          [
+            7205,
+            21315
+          ]
+        ],
+        "7208": [
+          [
+            7208,
+            21324
+          ]
+        ]
+      },
+      "edit_receipts": [
+        {
+          "batch": 6,
+          "epoch": 9,
+          "rows": 756
+        },
+        {
+          "batch": 7,
+          "epoch": 10,
+          "rows": 756
+        }
+      ],
+      "held_leader": null,
+      "incomplete_final_tx_bytes": [
+        29,
+        3981,
+        4259,
+        4287
+      ],
+      "managed_append_refused": true,
+      "narrow_missing_read_denials": 6,
+      "objects_unchanged_on_reads_and_denials": true,
+      "physical_epoch_before": 6,
+      "previous_unavailable": 11,
+      "retained": {
+        "epoch": 6,
+        "rows": 540,
+        "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "shared_cents": -501
+      },
+      "seed_receipts": [
+        {
+          "batch": 7,
+          "epoch": 7,
+          "rows": 648
+        },
+        {
+          "batch": 6,
+          "epoch": 8,
+          "rows": 756
+        }
+      ],
+      "shared_key_6104_cents": 77104,
+      "two_native_reopens": {
+        "epoch": 10,
+        "rows": 756,
+        "sha256": "039b14d34b3ac31c6b13a727748095c9eff393f3ca0c163e64b53032abbc64f3",
+        "shared_cents": -501
+      },
+      "unavailable_per_partial": 2,
+      "wal_pending_bytes": 16774
+    },
+    "six-first": {
+      "answers_before_equal_after": {
+        "17001": [],
+        "5001": [
+          [
+            5001,
+            -501
+          ]
+        ],
+        "6001": [
+          [
+            6001,
+            -60001
+          ]
+        ],
+        "6104": [
+          [
+            6104,
+            77104
+          ]
+        ],
+        "6108": [
+          [
+            6108,
+            -60108
+          ]
+        ],
+        "7001": [
+          [
+            7001,
+            -70001
+          ]
+        ],
+        "7104": [
+          [
+            7104,
+            -70104
+          ]
+        ],
+        "7105": [],
+        "7108": [],
+        "7205": [
+          [
+            7205,
+            21315
+          ]
+        ],
+        "7208": [
+          [
+            7208,
+            21324
+          ]
+        ]
+      },
+      "edit_receipts": [
+        {
+          "batch": 6,
+          "epoch": 9,
+          "rows": 756
+        },
+        {
+          "batch": 7,
+          "epoch": 10,
+          "rows": 756
+        }
+      ],
+      "held_leader": "six-first",
+      "incomplete_final_tx_bytes": [
+        29,
+        3981,
+        4259,
+        4287
+      ],
+      "managed_append_refused": true,
+      "narrow_missing_read_denials": 6,
+      "objects_unchanged_on_reads_and_denials": true,
+      "physical_epoch_before": 6,
+      "previous_unavailable": 11,
+      "retained": {
+        "epoch": 6,
+        "rows": 540,
+        "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "shared_cents": -501
+      },
+      "seed_receipts": [
+        {
+          "batch": 7,
+          "epoch": 7,
+          "rows": 648
+        },
+        {
+          "batch": 6,
+          "epoch": 8,
+          "rows": 756
+        }
+      ],
+      "shared_key_6104_cents": 77104,
+      "two_native_reopens": {
+        "epoch": 10,
+        "rows": 756,
+        "sha256": "039b14d34b3ac31c6b13a727748095c9eff393f3ca0c163e64b53032abbc64f3",
+        "shared_cents": -501
+      },
+      "unavailable_per_partial": 2,
+      "wal_pending_bytes": 16774
+    }
+  },
+  "scope": "Linux x86_64, existing project-read grants and earlier rows of a complete pending WAL only. Private fixtures; no physical failure, general transaction, default or grant change.",
+  "separate_managed_recovery": {
+    "confirmed_native_receipts": [
+      {
+        "batch": 2,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 1,
+        "epoch": 3,
+        "rows": 216
+      }
+    ],
+    "current_key_reads_each": 6,
+    "fresh_reads_each": 2,
+    "incomplete_refused_unchanged": 6,
+    "managed_successful_writes": 8,
+    "unavailable_current_reads": 6
+  },
+  "separate_native_reopen": {
+    "blind_retries": 0,
+    "confirmed_on_independent_reopen": {
+      "epoch": 5,
+      "rows": 432,
+      "sha256": "5c8c298d38d3d85a4b56d58753510f481bc8dc13d3cca970a4cf2c18ab3b5674"
+    },
+    "first_checkpoint": {
+      "epoch": 3,
+      "rows": 216,
+      "sha256": "c19b2c6aae8601ba2c94c40433d890744d5d643970dde24df3a908b9e14ff4f7"
+    },
+    "fresh_readers_per_result": 2,
+    "full_physical_order_and_index_checked": true,
+    "held_reader_rows_epoch": [
+      0,
+      1
+    ],
+    "receipts": [
+      {
+        "batch": 2,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 1,
+        "epoch": 3,
+        "rows": 216
+      },
+      {
+        "batch": 4,
+        "epoch": 4,
+        "rows": 324
+      },
+      {
+        "batch": 3,
+        "epoch": 5,
+        "rows": 432
+      }
+    ],
+    "rolled_back_rows_absent": 108
+  },
+  "sha256": {
+    "host": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_db": "f97f8426653c96e1f77ef75cf87d68e02873ececd78c878c1a5f047cec46782e",
+    "previous_installed_db": "7a3b30a7d71132895ecc60172784b7610e5a150808025fa3f0f582640cc6384d",
+    "release_safe_db": "82773282d52b218710f5c29996408b5bd977529c1b69c7ae24eaa10aa6d393e7"
+  },
+  "source_sha256": {
+    "src/table.zig": "9536514bc2b38d8641d4355ca6242d1f3ff1b082989ea2fc4dbec9176265c8dc",
+    "verification/check_current_order_handoff.py": "56e03732ca9d2ea65ddc4254d1ff3dfd70b77868158be123f1910e58cb8cd3df",
+    "verification/check_managed_writer_recovery.py": "f24ebbecb82d369a40d4a893ec6597fed4f38b035c7580d88f41ffeb47f0b6a3",
+    "verification/check_mixed_order_recovery.py": "b34f0a29fb615168668c12e97c2ea2d0913e17094b348d680577dcc26d160bcf",
+    "verification/check_writer_recovery.py": "468fd57a0374ab989ea3746ecd03324b696ab16c4c7ded338afb8ce4bdd2c532"
+  }
+}

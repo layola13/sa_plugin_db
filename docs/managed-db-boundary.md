@@ -107,13 +107,14 @@ path handles one more complete, witnessed case **without checkpointing**:
   manifest generation, generation metadata and a bounded WAL. All normal grants
   and projected-column checks apply. This is not a new index grant.
 * In a contiguous current stream, the reader applies inserts plus replacements
-  and order-preserving deletions of rows inserted **in that same transaction**.
-  It mutates only a private list of borrowed row slices. No checkpoint row or
-  prior transaction is editable. Frame checks, commit IDs, epoch continuity and
+  and order-preserving deletions of rows inserted in the same transaction
+  **or in a prior committed transaction of this captured WAL**. It mutates only
+  a private list of borrowed row slices, never a checkpoint row or any stored
+  transaction. Frame checks, commit IDs, epoch continuity and
   table limits remain mandatory. Cumulative deletion movement is bounded at
   1,048,576 row references per capture, in addition to the 1 MiB WAL byte cap.
-* Incomplete or unverified captures, edits across transaction boundaries,
-  edits touching physical rows, mixed historical streams and unsupported
+* Incomplete or unverified captures, edits touching physical rows,
+  mixed historical streams and unsupported
   shapes are still unavailable. No result escapes from a partial scan.
   Unavailable is not a missing order and does not authorize retry.
 * The writer and historical witness paths stay append-only. Managed INSERT
@@ -134,3 +135,33 @@ python3 verification/check_mixed_order_recovery.py "$LIB" "$WORK" --host "$HOST"
 The last invocation deliberately stages the second writer first and rechecks
 the complete old snapshot before letting it publish. It does not infer physical
 lock wait time, device failure behavior, or cross-machine coordination.
+
+### Reading an earlier writer's pending order
+
+DB 34a18ef1 handled changes to rows staged inside their own transaction.
+The [installed handoff check](../verification/evidence/current-order-handoff.json)
+instead publishes two **separate** batches before two new native processes
+correct them. One correction has no inserts; the other cancels and reissues
+orders in the earlier batch, moving the second batch's positions. Their common
+business key must reflect the later receipt, with both writers' independent
+changes retained. An indexed old reader stays at epoch 6 throughout. The
+managed checks use only the existing operation 11 read grants, without index
+or notification grants, and compare the same objects before and after every
+read and refusal. A separate trusted native reader folds the log **after** the
+managed checks. This is not a managed UPDATE or DELETE command.
+
+Use the previous isolated installation of **34a18ef1** as `PRIOR` and the
+same SCI 79780b44 host. The three schedules use fresh projects. Two further
+checks run the independent native and managed recovery contracts on this
+installed library, not just the build-tree copy.
+
+```sh
+python3 verification/check_current_order_handoff.py "$HOST" "$HOME_DB" "$WORK" --previous-home "$PRIOR"
+python3 verification/check_current_order_handoff.py "$HOST" "$HOME_DB" "$WORK" --previous-home "$PRIOR" --hold six-first
+python3 verification/check_current_order_handoff.py "$HOST" "$HOME_DB" "$WORK" --previous-home "$PRIOR" --hold seven-first
+python3 verification/check_writer_recovery.py "$LIB" "$WORK"
+python3 verification/check_managed_writer_recovery.py "$HOST" "$HOME_DB" "$WORK"
+```
+
+No model simulates a failed device or tests actual power loss. A rejected
+partial capture cannot certify absence of an order or authorize its retry.
