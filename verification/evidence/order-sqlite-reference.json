@@ -1,0 +1,45 @@
+{
+  "cross_process_recovery_tested": false,
+  "database_files_per_schedule": 1,
+  "deferred_header_key": true,
+  "fresh_connection_reopens_per_schedule": 2,
+  "held_views_per_schedule": 2,
+  "identical_independent_runs": 2,
+  "journal_mode": "wal",
+  "native_db_exercised": false,
+  "order_model_commit": "6c3759893270c99f3b6c8ec2deb43d226f655396",
+  "outcomes": {
+    "commit/commit": {
+      "headers": 6,
+      "lines": 10,
+      "staging_orders": 12,
+      "total_cents": 2205
+    },
+    "commit/rollback": {
+      "headers": 5,
+      "lines": 9,
+      "staging_orders": 12,
+      "total_cents": 2205
+    },
+    "rollback/commit": {
+      "headers": 5,
+      "lines": 8,
+      "staging_orders": 12,
+      "total_cents": 1785
+    },
+    "rollback/rollback": {
+      "headers": 4,
+      "lines": 7,
+      "staging_orders": 12,
+      "total_cents": 1785
+    }
+  },
+  "performance_measured": false,
+  "raw_result_sha256": "3cbd4327b6522273fb9f87ec72aa3351d31560d9fab7e2402836239197582e40",
+  "schedules": 48,
+  "scope": "SQLite-only logical reference, not a native implementation or benchmark",
+  "sqlite": "3.53.1",
+  "sqlite_receipt_equivalence_claimed": false,
+  "synchronous": "FULL",
+  "test_sha256": "c858887d0ebadce39418d38dd89af92a70a3a954dd44e4e6050a9ad95cd3a4a9"
+}
