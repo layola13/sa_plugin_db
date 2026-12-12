@@ -118,6 +118,15 @@ pub fn build(b: *std.Build) void {
     wave.addArgs(&.{ "--part", "parallel" });
     acknowledged.dependOn(&wave.step);
 
+    const writer_recovery = b.step("check-writer-recovery", "Check ordinary Linux writer receipts across checkpoints and modeled transaction prefixes.");
+    const recover = b.addSystemCommand(&.{ "python3", "verification/check_writer_recovery.py" });
+    recover.addFileInput(b.path("verification/check_writer_recovery.py"));
+    recover.addFileInput(b.path("verification/check_unique_order_ack.py"));
+    recover.addFileInput(b.path("verification/check_cross_process_order_snapshots.py"));
+    recover.addFileArg(lib.getEmittedBin());
+    recover.addArg(pathFromRoot(b, ".zig-cache/db-writer-recovery"));
+    writer_recovery.dependOn(&recover.step);
+
     const reader_first = b.step("check-threaded-reader-start", "Check four normal readers first open, read and close distinct snapshot handles together.");
     const reader_start = b.addSystemCommand(&.{ "python3", "verification/check_threaded_reader_start.py" });
     reader_start.addFileInput(b.path("verification/check_threaded_reader_start.py"));

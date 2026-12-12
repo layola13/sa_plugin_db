@@ -727,3 +727,18 @@ python3 verification/check_managed_csv.py "$SA" "$CANDIDATE_HOME" "$PREVIOUS_HOM
 ```
 
 测试独立对照使用私有 SQLite WAL/FULL，一个输入对应一个事务；产品不通过 SQLite 执行这个入口。旧版显式选项不可用、缺少输入/目标写权限、普通重复业务号，以及 65 行/超过字节上限时都不能部分导入；不将其等同于硬件掉电证据。通用导入、旧入口收口、多表 SQL 事务和 Node 默认切换仍不是本小节交付。
+
+### Linux 单表：两个进程确认写入，下一位写者先恢复再追加
+
+能读出部分 WAL 不等于可以接着写。现在，普通显式写事务取得写锁后，如果发现最后一帧尚未写完，或帧完整但事务还没有提交记录，会先走恢复与检查点，再让新事务追加。若组提交正在使用这一段日志则返回忙，不在原地抢做恢复。完整记录的校验结果不可信、或中断处之后还可读出完整帧时，检查点返回验证错误，保留原来的 WAL，不把这些字节当作可直接丢掉的短尾。格式和正常同步策略不变。
+
+新增的独立检查使用两个进程同时起步，跑两轮，每个事务 108 行。每轮按回复中的 epoch 排序，另存回执；第一轮保留旧读快照。两轮之间有一次显式回滚。每次核对都由两个新读进程分别检查每一行的业务号、金额、物理位置、索引和总量。**最终 432 行，epoch 5**；不同运行中谁先取得锁不固定，因此整表摘要按各自回执计算，不能跨轮硬比。
+
+在第二轮已确认的副本上，另取一笔正常事务的八种前缀，下一次访问直接由新写者提交，不让读者先代为恢复。候选事务没有回执，不盲重投。七个不含完整提交单元的副本最终各 540 行；含完整单元的副本 648 行。两种构建都通过，详见[回执、摘要及前缀长度](../verification/evidence/writer-recovery.json)。
+
+```sh
+zig build -j3 -Doptimize=ReleaseSafe check-writer-recovery check-acknowledged-writers check-writer-handoff check-acknowledged-wal
+python3 verification/check_writer_recovery.py "$INSTALLED_LIBDB" "$OWNED_WORK"
+```
+
+安装回归使用 SCI `79780b44851da24e4645309305debe830a0df9f7`，与本版 DB 配套。仅证明本地 Linux 单表、合作进程和上述有限模型；不证明真实掉电、介质错误、多表事务、所有组提交路径或全量 SQLite 替换。这里没有切换任何应用默认数据库。

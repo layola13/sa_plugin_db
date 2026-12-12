@@ -7718,6 +7718,13 @@ pub fn beginWriteTransaction(
                         captured_data = bytes;
                         const records = try walParseValidPrefix(allocator, bytes);
                         captured_records = records.records;
+                        // A readable prefix is not necessarily an append point.
+                        // Finish normal recovery under the same writer election
+                        // before offering the next transaction a writable base.
+                        if (!walAtCommitBoundary(records, bytes.len)) {
+                            if (groupWalState(root_dir, table_name).active) return TableError.Locked;
+                            checkpoint = true;
+                        }
                         for (records.records) |r| if (walIsEpochRecordTag(r.tag)) {
                             checkpoint = true;
                             break;
@@ -9281,7 +9288,8 @@ fn epochWalStagingFromDisk(
     if (data.len == 0) return .none;
     const parsed = try walParseValidPrefix(allocator, data);
     defer allocator.free(parsed.records);
-    try walGuardAgainstMidFileCorruption(parsed.records, data, parsed.valid_bytes);
+    try walGuardAgainstMidFileCorruption(data, parsed.valid_bytes);
+    if (!walAtCommitBoundary(parsed, data.len)) return .mixed_stream;
     var units = try walCollectUnits(allocator, parsed.records, witness.epoch);
     defer freeWalUnits(&units);
     var saw_epoch = false;
@@ -9925,6 +9933,16 @@ const WalParseResult = struct {
     valid_bytes: usize,
 };
 
+/// Framing and transaction completion are separate: the last *record*
+/// can be intact even when its transaction's commit is missing. The unit
+/// collectors still validate structure and the contiguous epoch chain.
+fn walAtCommitBoundary(parsed: WalParseResult, total: usize) bool {
+    if (parsed.valid_bytes != total) return false;
+    if (parsed.records.len == 0) return total == 0;
+    const last = parsed.records[parsed.records.len - 1].tag;
+    return last == WAL_RECORD_TX_COMMIT or last == WAL_RECORD_EPOCH_COMMIT;
+}
+
 fn walParseValidPrefix(allocator: std.mem.Allocator, data: []const u8) TableError!WalParseResult {
     var records = std.array_list.Managed(WalParsedRecord).init(allocator);
     errdefer records.deinit();
@@ -10261,12 +10279,12 @@ pub fn durableEpochTip(allocator: std.mem.Allocator, root_dir: []const u8, table
 }
 
 /// True if a complete, CRC-valid frame exists at or after byte
-/// offset `from` in `data` (epoch frames only, when `epoch_only`).
+/// offset `from` in `data`, for either row or epoch units.
 /// Distinguishes a torn tail from mid-file corruption: a crash
 /// mid-append can only truncate the file's tail, so nothing valid
 /// can follow the tear point; valid frames beyond it mean the
 /// damage is in the middle of the log.
-fn walValidFrameExistsAfter(data: []const u8, from: usize, epoch_only: bool) bool {
+fn walValidFrameExistsAfter(data: []const u8, from: usize) bool {
     if (from >= data.len) return false;
     var offset = from;
     while (offset + 4 + 1 + 8 <= data.len) : (offset += 1) {
@@ -10275,9 +10293,7 @@ fn walValidFrameExistsAfter(data: []const u8, from: usize, epoch_only: bool) boo
         const total = 4 + @as(usize, payload_len) + 8;
         if (offset + total > data.len) continue;
         const payload = data[offset + 4 .. offset + 4 + payload_len];
-        const tag_ok = if (epoch_only)
-            walIsEpochRecordTag(payload[0])
-        else switch (payload[0]) {
+        const tag_ok = switch (payload[0]) {
             WAL_RECORD_TX_BEGIN, WAL_RECORD_ROW, WAL_RECORD_DICT_PUT, WAL_RECORD_BLOB_PUT, WAL_RECORD_TX_COMMIT, WAL_RECORD_EPOCH_BEGIN, WAL_RECORD_EPOCH_FILE, WAL_RECORD_EPOCH_META, WAL_RECORD_EPOCH_COMMIT => true,
             else => false,
         };
@@ -10288,27 +10304,18 @@ fn walValidFrameExistsAfter(data: []const u8, from: usize, epoch_only: bool) boo
     return false;
 }
 
-/// The framed-prefix parser stops at the first incomplete or
-/// CRC-invalid record. For streams involving epoch records
-/// (docs/vm_concurrency_epoch.md §10.3) that stop point is a torn
-/// tail only if no valid frame follows it; a valid frame beyond
-/// the stop point proves mid-file corruption and fails loudly.
-/// Row-only streams keep the Phase-1 tail tolerance bit-for-bit:
-/// they take the loud path only when the surviving tail itself
-/// carries epoch frames (i.e. an epoch chain was damaged).
-fn walGuardAgainstMidFileCorruption(records: []const WalParsedRecord, data: []const u8, valid_bytes: usize) TableError!void {
+/// Only a final short record is eligible for normal tail recovery.
+/// An invalid complete record or surviving frames past a gap are ambiguous:
+/// do not turn a possibly acknowledged order into a silent truncation.
+fn walGuardAgainstMidFileCorruption(data: []const u8, valid_bytes: usize) TableError!void {
     if (valid_bytes >= data.len) return;
-    var prefix_has_epoch = false;
-    for (records) |rec| {
-        if (walIsEpochRecordTag(rec.tag)) {
-            prefix_has_epoch = true;
-            break;
-        }
+    const tail = data[valid_bytes..];
+    if (tail.len >= 4) {
+        const payload_len: usize = std.mem.readInt(u32, tail[0..4], .little);
+        if (payload_len == 0 or payload_len > WAL_MAX_RECORD_BYTES or
+            tail.len >= payload_len + 12) return TableError.VerifyFailed;
     }
-    if (!prefix_has_epoch) {
-        if (!walValidFrameExistsAfter(data, valid_bytes, true)) return;
-    }
-    if (walValidFrameExistsAfter(data, valid_bytes, false)) return TableError.VerifyFailed;
+    if (walValidFrameExistsAfter(data, valid_bytes)) return TableError.VerifyFailed;
 }
 
 /// Fold one group of consecutive row transactions into the durable
@@ -10525,7 +10532,7 @@ fn checkpointWalLockedBudget(allocator: std.mem.Allocator, root_dir: []const u8,
 
     const parsed = try walParseValidPrefix(allocator, fold_data);
     defer allocator.free(parsed.records);
-    try walGuardAgainstMidFileCorruption(parsed.records, fold_data, parsed.valid_bytes);
+    try walGuardAgainstMidFileCorruption(fold_data, parsed.valid_bytes);
 
     var base_meta = try loadActiveMeta(allocator, root_dir, table_name);
     defer base_meta.deinit(allocator);
@@ -30289,24 +30296,29 @@ test "wal torn tail is discarded on checkpoint" {
         _ = try commitWriteTransactionWal(std.testing.allocator, tx);
         destroyWriteTransaction(std.testing.allocator, tx);
     }
-    // Simulate kill -9 mid-commit: a torn partial record at the tail.
-    try walTestAppendBytes(std.testing.allocator, table_name, &[_]u8{ 0x05, 0x00 });
-    try walTestAppendBytes(std.testing.allocator, table_name, &[_]u8{ 0xAA, 0xBB, 0xCC });
-
+    // Model the first five bytes of a normal, not yet acknowledged begin.
+    var next = std.array_list.Managed(u8).init(std.testing.allocator);
+    defer next.deinit();
+    try walFrameTxBegin(&next, 77, 2);
+    try walTestAppendBytes(std.testing.allocator, table_name, next.items[0..5]);
     {
         const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
-        const committed = try commitWriteTransactionWal(std.testing.allocator, tx);
-        // Phase 2: the committed row is visible via the memtable overlay;
-        // the WAL stays dirty until the checkpoint threshold (or an
-        // explicit checkpoint).
-        try std.testing.expectEqual(@as(u64, 1), committed.row_count);
-        destroyWriteTransaction(std.testing.allocator, tx);
+        defer destroyWriteTransaction(std.testing.allocator, tx);
+        try std.testing.expectEqual(@as(u64, 1), tx.meta.row_count);
+        if (builtin.os.tag == .linux) {
+            // A new append never starts behind incomplete bytes.
+            try std.testing.expect(!walIsDirty(std.testing.allocator, ".", table_name));
+            const row2 = walTestRow(2, 200);
+            _ = try writeTransactionInsertRawRow(tx, &row2);
+            const ack = try commitWriteTransactionWal(std.testing.allocator, tx);
+            try std.testing.expectEqual(@as(u64, 2), ack.row_count);
+        }
     }
     try checkpointWalIfDirty(std.testing.allocator, ".", table_name);
     try std.testing.expect(!walIsDirty(std.testing.allocator, ".", table_name));
 }
 
-test "wal corrupt record is treated as torn tail" {
+test "wal ambiguous complete record preserves storage instead of discarding acknowledged data" {
     var original_cwd = try sio.cwd().openDir(".", .{});
     defer original_cwd.close();
     var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
@@ -30333,16 +30345,18 @@ test "wal corrupt record is treated as torn tail" {
         try file.seekTo(6);
         try file.writeAll(&[_]u8{0xFF});
     }
-    // Checkpoint must not fail; the corrupt tail is discarded.
-    {
-        const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
-        const committed = try commitWriteTransactionWal(std.testing.allocator, tx);
-        // The corrupted tx1 could not be replayed; the table is empty but consistent.
-        try std.testing.expectEqual(@as(u64, 0), committed.row_count);
-        destroyWriteTransaction(std.testing.allocator, tx);
+    const a = std.testing.allocator;
+    const path = try walFilePath(a, ".", table_name);
+    defer a.free(path);
+    const before = try sio.cwd().readFileAlloc(a, path, 4096);
+    defer a.free(before);
+    if (builtin.os.tag == .linux) {
+        try std.testing.expectError(error.VerifyFailed, beginWriteTransaction(a, ".", table_name));
     }
-    try checkpointWalIfDirty(std.testing.allocator, ".", table_name);
-    try std.testing.expect(!walIsDirty(std.testing.allocator, ".", table_name));
+    try std.testing.expectError(error.VerifyFailed, checkpointWalIfDirty(a, ".", table_name));
+    const after = try sio.cwd().readFileAlloc(a, path, 4096);
+    defer a.free(after);
+    try std.testing.expectEqualSlices(u8, before, after);
 }
 
 test "wal uncommitted transaction is dropped on checkpoint" {
@@ -30378,8 +30392,8 @@ test "wal uncommitted transaction is dropped on checkpoint" {
     {
         const tx = try beginWriteTransaction(std.testing.allocator, ".", table_name);
         const committed = try commitWriteTransactionWal(std.testing.allocator, tx);
-        // Phase 2: the uncommitted tx is dropped by the overlay replay;
-        // the WAL stays dirty until the checkpoint threshold.
+        // An incomplete unit is not a committed row, even at a frame boundary.
+        if (builtin.os.tag == .linux) try std.testing.expect(!walIsDirty(std.testing.allocator, ".", table_name));
         try std.testing.expectEqual(@as(u64, 0), committed.row_count);
         destroyWriteTransaction(std.testing.allocator, tx);
     }

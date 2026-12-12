@@ -1,0 +1,238 @@
+{
+  "db_parent": "eb0974d22019f93da800d2fe36ed37ad76f8b9aa",
+  "gates": {
+    "installed_regression_groups": [
+      "schema",
+      "dispatch",
+      "plain_create",
+      "plain_insert",
+      "unique",
+      "atomic",
+      "csv",
+      "legacy_index"
+    ],
+    "release_safe_build_steps": 36,
+    "zig_selected_wal_tests": 13
+  },
+  "installed": {
+    "blind_retries": 0,
+    "confirmed_on_independent_reopen": {
+      "epoch": 5,
+      "rows": 432,
+      "sha256": "0cc61f74bb06c9a9b616fd81bfb504e88ce00ffcb8fbebeb95e49b668cc78f9e"
+    },
+    "first_checkpoint": {
+      "epoch": 3,
+      "rows": 216,
+      "sha256": "6f27a7c535b5822ef325c44d218894ed5b27bd715f83086abd13041dc2d9104b"
+    },
+    "fresh_readers_per_result": 2,
+    "full_physical_order_and_index_checked": true,
+    "held_reader_rows_epoch": [
+      0,
+      1
+    ],
+    "model_cases": [
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 0,
+        "rows": 540,
+        "sha256": "66d1d655a9852a3974d5d6588d476066b0182946a3f846e5449422fa1765deba"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 2,
+        "rows": 540,
+        "sha256": "66d1d655a9852a3974d5d6588d476066b0182946a3f846e5449422fa1765deba"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 29,
+        "rows": 540,
+        "sha256": "66d1d655a9852a3974d5d6588d476066b0182946a3f846e5449422fa1765deba"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 44,
+        "rows": 540,
+        "sha256": "66d1d655a9852a3974d5d6588d476066b0182946a3f846e5449422fa1765deba"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 67,
+        "rows": 540,
+        "sha256": "66d1d655a9852a3974d5d6588d476066b0182946a3f846e5449422fa1765deba"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 4133,
+        "rows": 540,
+        "sha256": "66d1d655a9852a3974d5d6588d476066b0182946a3f846e5449422fa1765deba"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 4161,
+        "rows": 540,
+        "sha256": "66d1d655a9852a3974d5d6588d476066b0182946a3f846e5449422fa1765deba"
+      },
+      {
+        "epoch": 7,
+        "in_doubt_rows": 108,
+        "next_tx_bytes": 4162,
+        "rows": 648,
+        "sha256": "fc722c529345ded1949d86617130c222ce9b8f977c3b3afcf8c94b843c6e3d7f"
+      }
+    ],
+    "native_sha256": "95371abdf2adb29140527c6b1596c4a677723d12e76effc54561e45ad2cb3241",
+    "physical_power_loss": false,
+    "prefix_simulation_only": true,
+    "real_io_failure": false,
+    "receipts": [
+      {
+        "batch": 1,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 2,
+        "epoch": 3,
+        "rows": 216
+      },
+      {
+        "batch": 4,
+        "epoch": 4,
+        "rows": 324
+      },
+      {
+        "batch": 3,
+        "epoch": 5,
+        "rows": 432
+      }
+    ],
+    "rolled_back_rows_absent": 108,
+    "wal_bytes_per_wave": 8324,
+    "writers_per_wave": 2
+  },
+  "installed_sci": "79780b44851da24e4645309305debe830a0df9f7",
+  "platform": "Linux x86_64, Zig 0.17.0, ordinary sync, synthetic private fixtures only",
+  "release_safe": {
+    "blind_retries": 0,
+    "confirmed_on_independent_reopen": {
+      "epoch": 5,
+      "rows": 432,
+      "sha256": "481a830bfb0d13f7c8b6c704b70124b0cf8295ce3444ad05f16a74a1436f37aa"
+    },
+    "first_checkpoint": {
+      "epoch": 3,
+      "rows": 216,
+      "sha256": "6f27a7c535b5822ef325c44d218894ed5b27bd715f83086abd13041dc2d9104b"
+    },
+    "fresh_readers_per_result": 2,
+    "full_physical_order_and_index_checked": true,
+    "held_reader_rows_epoch": [
+      0,
+      1
+    ],
+    "model_cases": [
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 0,
+        "rows": 540,
+        "sha256": "09080d3ed90f6fff63018d677f1588c4a9ff3b70f8194a55c57961e049fcd52e"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 2,
+        "rows": 540,
+        "sha256": "09080d3ed90f6fff63018d677f1588c4a9ff3b70f8194a55c57961e049fcd52e"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 29,
+        "rows": 540,
+        "sha256": "09080d3ed90f6fff63018d677f1588c4a9ff3b70f8194a55c57961e049fcd52e"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 44,
+        "rows": 540,
+        "sha256": "09080d3ed90f6fff63018d677f1588c4a9ff3b70f8194a55c57961e049fcd52e"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 67,
+        "rows": 540,
+        "sha256": "09080d3ed90f6fff63018d677f1588c4a9ff3b70f8194a55c57961e049fcd52e"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 4133,
+        "rows": 540,
+        "sha256": "09080d3ed90f6fff63018d677f1588c4a9ff3b70f8194a55c57961e049fcd52e"
+      },
+      {
+        "epoch": 6,
+        "in_doubt_rows": 0,
+        "next_tx_bytes": 4161,
+        "rows": 540,
+        "sha256": "09080d3ed90f6fff63018d677f1588c4a9ff3b70f8194a55c57961e049fcd52e"
+      },
+      {
+        "epoch": 7,
+        "in_doubt_rows": 108,
+        "next_tx_bytes": 4162,
+        "rows": 648,
+        "sha256": "8e66e0a79c99e408981cc10307aaae93a8d2a49c5a2618bc51016f8b9bd2476f"
+      }
+    ],
+    "native_sha256": "f95342dd0dbfd72399b6225c87c264b9f49d876baaa8666aa978f034490aeca7",
+    "physical_power_loss": false,
+    "prefix_simulation_only": true,
+    "real_io_failure": false,
+    "receipts": [
+      {
+        "batch": 1,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 2,
+        "epoch": 3,
+        "rows": 216
+      },
+      {
+        "batch": 3,
+        "epoch": 4,
+        "rows": 324
+      },
+      {
+        "batch": 4,
+        "epoch": 5,
+        "rows": 432
+      }
+    ],
+    "rolled_back_rows_absent": 108,
+    "wal_bytes_per_wave": 8324,
+    "writers_per_wave": 2
+  },
+  "sci_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+  "scope": "Two cooperative native processes on a single local table. Recovery models use copies of normal transaction prefixes, NOT real media faults, power loss, or cross-table atomicity.",
+  "source_sha256": {
+    "build.zig": "75c7e014a9415d048aa02d918ba91c0ef39fe81b8430047d81c3c25147a9ca8b",
+    "src/table.zig": "4b2f86624b5d2de3aeec68716a479edb548f4ab8d725ae29a4938cb874ce65bf",
+    "verification/check_writer_recovery.py": "468fd57a0374ab989ea3746ecd03324b696ab16c4c7ded338afb8ce4bdd2c532"
+  }
+}
