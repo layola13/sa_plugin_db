@@ -87,3 +87,18 @@ cmp "$WORK/wire-Debug.json" "$WORK/wire-ReleaseSafe.json"
 ```
 
 报告 SHA-256 为 `8d7fd5b308e3411f3679fbfbf5be190dd2f01ab888e491ac1c9b395795be8204`。
+
+### 实际平台检查：在查询 Landlock 能力时停止
+
+上面的工具链接口检查之后，只在同一 Linux 6.18.64 x86-64 环境的普通非特权进程中，
+按[内核文档](https://docs.kernel.org/userspace-api/landlock.html)查询了最高可用 ABI。
+本机头文件提供该接口，`landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION)`
+却返回 **−1，errno 38（ENOSYS）**，没有得到可用的正版本号。
+这是[系统调用不可用](https://man7.org/linux/man-pages/man2/syscall.2.html)的观测，
+不是[接口文档](https://man7.org/linux/man-pages/man2/landlock_create_ruleset.2.html)
+中表示已编译但启动时关闭的 EOPNOTSUPP。仅凭这次结果不能判断是底层内核配置还是运行环境限制。
+
+未创建规则集、未启动受约束读取器；“允许指定文件”和“拒绝未声明文件”均为**未运行**，
+不是零失败。没有切换权限、修改运行策略或用管道通信代替文件隔离。下一次必须在明确支持
+所需约束的普通运行环境，从受信启动器产生真实实例证据并分别核实这两个结果，
+再谈正式宿主准入。只拿到 ABI 版本也不够。
