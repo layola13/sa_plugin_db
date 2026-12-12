@@ -440,5 +440,85 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try checkView(a, &original, expectedLedger(false, 1));
             try t.expectEqual(before, try base.fingerprint(a));
         }
+
+        pub fn reconcile() !void {
+            var arena = std.heap.ArenaAllocator.init(t.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const initial = try Fixture.make(a, .{});
+            const before = try initial.fingerprint(a);
+            const lookup = initial.observation(8305, .checked_absent);
+            var first = try initial.image(lookup, &sale);
+            defer first.deinit();
+            var peer = try initial.image(lookup, &.{ sale[1], sale[0], sale[2] });
+            defer peer.deinit();
+            var adjusted = try initial.image(lookup, &split);
+            defer adjusted.deinit();
+            var second = try initial.image(initial.observation(8306, .checked_absent), &zero);
+            defer second.deinit();
+            try t.expect(try peer.reconcile(lookup) == .candidate_current);
+
+            // The trusted fixture supplies an original receipt for the first
+            // order and two newer observations. Nothing here selects a root.
+            const one = try Fixture.make(a, expectedLedger(false, 1));
+            const two_sales = try Fixture.make(a, expectedLedger(false, 2));
+            const receipt: P.Receipt = .{
+                .database_sha = one.base.database_sha,
+                .generation = one.base.generation,
+                .selected_sha = one.base.selected_sha,
+                .decision_sha = first.view.pending.decision_sha,
+                .request = first.view.pending.request,
+                .order_id = 305,
+                .headers = 1,
+                .lines = 2,
+            };
+            try t.expectEqual(@as(u64, 1), receipt.generation);
+            try t.expectEqual(@as(u64, 2), two_sales.base.generation);
+            for ([_]Fixture{ one, two_sales }) |latest| {
+                const confirmed = latest.observation(8305, .{ .confirmed = receipt });
+                try t.expectError(error.StaleParent, peer.view.pending.verify(confirmed, &peer));
+                const match = try peer.reconcile(confirmed);
+                try t.expect(match == .original);
+                try t.expectEqualDeep(receipt, match.original);
+                try t.expectError(error.RequestConflict, adjusted.reconcile(confirmed));
+                try t.expectError(error.MatchingRequest, latest.image(confirmed, &sale));
+                try t.expectError(error.IncompleteReceipt, peer.reconcile(latest.observation(8305, .{ .known = receipt.request })));
+                try t.expectError(error.UnverifiedReceipt, peer.reconcile(latest.observation(8305, .unverified)));
+                try t.expectError(error.ReceiptUnavailable, peer.reconcile(latest.observation(8305, .unavailable)));
+                try t.expectError(error.ReceiptUncertain, peer.reconcile(latest.observation(8305, .uncertain)));
+            }
+
+            // A different request advanced the root. Only an authoritative
+            // absence permits the caller to prepare again from the new pair.
+            const fresh = one.observation(8306, .checked_absent);
+            try t.expect(try second.reconcile(fresh) == .reprepare);
+            try t.expectError(error.StaleParent, second.view.pending.verify(fresh, &second));
+            const one_before = try one.fingerprint(a);
+            var rebased = try one.image(fresh, &zero);
+            defer rebased.deinit();
+            try t.expect(try rebased.reconcile(fresh) == .candidate_current);
+            try t.expectEqualDeep(second.view.pending.request, rebased.view.pending.request);
+            try t.expect(!std.meta.eql(second.view.pending.decision_sha, rebased.view.pending.decision_sha));
+            const after_rebase: P.Receipt = .{
+                .database_sha = two_sales.base.database_sha,
+                .generation = 2,
+                .selected_sha = two_sales.base.selected_sha,
+                .decision_sha = rebased.view.pending.decision_sha,
+                .request = rebased.view.pending.request,
+                .order_id = 306,
+                .headers = 1,
+                .lines = 1,
+            };
+            const observed = two_sales.observation(8306, .{ .confirmed = after_rebase });
+            const confirmed_second = try second.reconcile(observed);
+            try t.expect(confirmed_second == .original);
+            try t.expectEqualDeep(after_rebase, confirmed_second.original);
+            try t.expectError(error.DifferentRequest, peer.reconcile(observed));
+            try t.expectError(error.StaleParent, rebased.reconcile(initial.observation(8306, .checked_absent)));
+            try checkView(a, &rebased, expectedLedger(false, 2));
+            try checkView(a, &second, expectedLedger(true, 1));
+            try t.expectEqual(one_before, try one.fingerprint(a));
+            try t.expectEqual(before, try initial.fingerprint(a));
+        }
     };
 }

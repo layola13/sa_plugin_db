@@ -31538,3 +31538,6 @@ test "native order prepare: complete private images and reverse business keys" {
 test "native order prepare: one pending decision for a checked pair" {
     try OrderPrepareChecks.pending();
 }
+test "native order prepare: reconcile retained receipts independently of candidate reuse" {
+    try OrderPrepareChecks.reconcile();
+}

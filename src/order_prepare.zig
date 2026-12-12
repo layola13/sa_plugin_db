@@ -44,25 +44,61 @@ pub fn ForIndex(comptime ix: type) type {
         // Bind the request lookup to the same selected owner, generation
         // and request number as the input captures. This is supplied evidence,
         // not a receipt lookup or an authorization decision.
-        pub const Prior = union(enum) { unverified, unavailable, uncertain, checked_absent, known: Identity };
+        // Supplied historical evidence, not synthesized from the latest
+        // selection. Its owner must establish membership in retained history.
+        pub const Receipt = struct {
+            database_sha: Digest,
+            generation: u64,
+            selected_sha: Digest,
+            decision_sha: Digest,
+            request: Identity,
+            order_id: u64,
+            headers: u64,
+            lines: u64,
+        };
+        pub const Retry = union(enum) { original: Receipt, reprepare, candidate_current };
+        pub const Prior = union(enum) {
+            unverified,
+            unavailable,
+            uncertain,
+            checked_absent,
+            known: Identity,
+            confirmed: Receipt,
+        };
         pub const Check = struct {
             parent: Base,
             number: u64,
             prior: Prior,
 
-            fn confirm(self: Check, request: Identity) !void {
+            fn history(self: Check, request: Identity) !?Receipt {
                 if (self.number != request.number) return error.DifferentRequest;
-                switch (self.prior) {
+                const old = switch (self.prior) {
                     .unverified => return error.UnverifiedReceipt,
                     .unavailable => return error.ReceiptUnavailable,
                     .uncertain => return error.ReceiptUncertain,
-                    .known => |old| {
-                        if (old.number != request.number) return error.DifferentRequest;
-                        if (!std.meta.eql(old.content_sha, request.content_sha)) return error.RequestConflict;
-                        return error.MatchingRequest;
+                    .checked_absent => return null,
+                    .known => |identity| identity,
+                    .confirmed => |receipt| blk: {
+                        if (!std.meta.eql(receipt.database_sha, self.parent.database_sha)) return error.DifferentDatabase;
+                        if (receipt.generation == 0 or receipt.generation > self.parent.generation or
+                            (receipt.generation == self.parent.generation and !std.meta.eql(receipt.selected_sha, self.parent.selected_sha)))
+                            return error.UnverifiedReceipt;
+                        break :blk receipt.request;
                     },
-                    .checked_absent => {},
-                }
+                };
+                if (old.number != request.number) return error.DifferentRequest;
+                if (!std.meta.eql(old.content_sha, request.content_sha)) return error.RequestConflict;
+                // An identity alone prevents a duplicate, but cannot be
+                // returned in place of an authoritative full receipt.
+                return if (self.prior == .confirmed) self.prior.confirmed else error.IncompleteReceipt;
+            }
+
+            fn confirm(self: Check, request: Identity) !void {
+                const prior = self.history(request) catch |err| switch (err) {
+                    error.IncompleteReceipt => return error.MatchingRequest,
+                    else => return err,
+                };
+                if (prior != null) return error.MatchingRequest;
             }
         };
         pub const Plan = struct {
@@ -321,6 +357,30 @@ pub fn ForIndex(comptime ix: type) type {
         pub const Candidate = struct {
             owner: std.heap.ArenaAllocator,
             view: *const Pair,
+
+            // Request reconciliation is separate from reuse of the pending
+            // candidate. A later selected root can still confirm an earlier
+            // request. Never replace the original generation with its tip.
+            pub fn reconcile(self: *const Candidate, current: Check) !Retry {
+                const intent = &self.view.pending;
+                if (!std.meta.eql(current.parent.database_sha, intent.parent.database_sha))
+                    return error.DifferentDatabase;
+                if (current.parent.generation < intent.parent.generation or
+                    (current.parent.generation == intent.parent.generation and !std.meta.eql(current.parent, intent.parent)))
+                    return error.StaleParent;
+                if (try current.history(intent.request)) |receipt| {
+                    const order = key(self.view.orders.columns[0].bytes, @intCast(intent.parent.orders.rows));
+                    if (receipt.generation <= intent.parent.generation or receipt.order_id != order or receipt.headers != 1 or
+                        receipt.lines != self.view.details.rows - intent.parent.details.rows)
+                        return error.UnverifiedReceipt;
+                    return .{ .original = receipt };
+                }
+                // Only a *checked* absence can reach this point. Require a
+                // fresh preparation on a newer parent, never auto-resubmit.
+                if (current.parent.generation > intent.parent.generation) return .reprepare;
+                try intent.verify(current, self);
+                return .candidate_current;
+            }
 
             pub fn deinit(self: *Candidate) void {
                 self.owner.deinit();
