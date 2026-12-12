@@ -1,0 +1,19 @@
+{
+  "command_sha256": "f5ce355bfb37439ea76ecba3861035111a98f3ba8fc9147a728904a0a0dbe21e",
+  "invocations": 32,
+  "matched_files_per_set": 19,
+  "outcomes": {
+    "anchors-disagree": 2,
+    "different-catalog": 2,
+    "different-receipts": 8,
+    "historical-bytes-only": 2,
+    "missing-owner-evidence": 12,
+    "not-one-anchored-set": 6
+  },
+  "replays": 0,
+  "restores": 0,
+  "scope": "owner-controlled synthetic offline package identity",
+  "setup_library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "source_and_offline_snapshots_unchanged": true,
+  "switches": 0
+}
