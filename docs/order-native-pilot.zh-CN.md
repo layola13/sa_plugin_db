@@ -211,7 +211,7 @@ python3 -B verification/check_order_store.py "${WORK:?}/release/lib/libdb.so" "$
 [Store](../src/order_store.zig#L153-L197)接管验证后的末代候选并复制所有原回执。
 [重开函数](../src/order_recovery.zig#L35-L44)先释放解码暂存，再交给调用方读、查原回执和准备新单。
 这条路径不推算内存根摘要，使用原选择器的真实摘要；导入实例调用内存选择会被拒绝。
-它只能[借出整对候选](../src/order_store.zig#L262-L274)，由[原发布器](../src/order_publish_test.zig#L474-L528)
+它只能[借出整对候选](../src/order_store.zig#L262-L274)，由[原发布器](../src/order_publish_test.zig#L240-L286)
 在同一个写锁内重查当前选择和请求历史，用原有方式更新一次选择器。旧 Store 仍读旧账，
 新 Store 需从选择器重新取得完整视图。
 以下仅文件对照的重提结果是 `chosen`，表示可比对原记录，不证明已确认。
@@ -232,7 +232,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 [测试入口](../src/order_prepare_test.zig#L610-L632)的 `store-submit` 只接收一份[有界订单](../src/order_pilot_test.zig#L25-L41)：
 请求号、业务单号、总分和一至两条明细。不能指定目录、槽位、代次或摘要。
-[发布器](../src/order_publish_test.zig#L145-L170)按已核对的代次选槽，不按请求号排序。
+[发布器](../src/order_commit.zig#L146-L162)按已核对的代次选槽，不按请求号排序。
 磁盘仍是原有试验域、两本测试账和三个槽位，不能借此扩容或接入个人数据。
 上节的固定单号及其专用交接驱动只作回归对照。
 
@@ -252,9 +252,9 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 ### 文件同步的边界
 
-私有发布器对[每个新文件](../src/order_publish_test.zig#L48-L67)独占创建，
+私有发布器对[每个新文件](../src/order_commit.zig#L43-L62)独占创建，
 写完后在同一文件句柄上等 `File.sync` 成功，再关闭。先复核整组数据和回执，
-再同步待选描述符；[唯一一次改名](../src/order_publish_test.zig#L219-L242)前复核当前基底并核对成功次数：
+再同步待选描述符；[唯一一次改名](../src/order_commit.zig#L213-L235)前复核当前基底并核对成功次数：
 历史每代（含种子）12 个文件，新影像 12 个、完整回执历史 1 个、待选描述符 1 个。
 第 2、3 代分别为 38、50 次。只计本次新写文件，不含预置数据和原锁。
 
@@ -278,7 +278,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
    也不从写者接收路径。根和各层新目录须与所有者实际持有的对象逐一匹配。
 2. 每个新文件同步且关闭后，所有者[核对待选内容和原回执](../verification/check_order_directory.py#L106-L166)，
    从历史子目录开始，依次同步双表目录、槽位目录和原根目录。这时选中的仍是旧版本。
-3. 写者只[改名一次](../src/order_publish_test.zig#L228-L242)。所有者核对选中文件的设备号、
+3. 写者只[改名一次](../src/order_commit.zig#L226-L235)。所有者核对选中文件的设备号、
    inode 和内容与之前待选的文件一致，再对最初持有的根目录执行一次 `fsync`。
    写者收到目录同步确认后重开整组，再核对完整回执摘要才回复 `published`。改名后的确认若不可得，
    写者按状态未知处理，不回退到仅文件确认，也不应自行重放。
@@ -311,7 +311,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 [独立记录](../verification/check_order_directory.py#L55-L103)绑定实际测试根与该账的预置历史，
 只在[原根同步后](../verification/check_order_directory.py#L151-L165)登记本次核对过的完整回执。
-[原生查询与重提](../src/order_publish_test.zig#L249-L304)必须先从当前选择重建本地记录，
+[原生查询与重提](../src/order_commit.zig#L247-L263)必须先从当前选择重建本地记录，
 再按请求号、代次和整份回执的摘要取得裁定。测试所有者不向原生进程返回回执内容。
 
 [两种构建](../verification/evidence/order-reply-boundary.json)每种各 4 次发布、12 个观察点。
@@ -358,7 +358,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 ## 启动时只读对账
 
 **看到一笔订单，不等于能证实它已收到确认。** 写者和原测试所有者都正常关闭后，
-[原生启动检查](../src/order_publish_test.zig#L531-L567)重新固定一个完整的第 3 代视图。
+[原生启动检查](../src/order_publish_test.zig#L289-L321)重新固定一个完整的第 3 代视图。
 [所有者](../src/order_directory_test.zig#L79-L96)独立给出这一账本的确认截止点，
 再按请求号、代次、完整原回执摘要逐笔核对。第 1 代是预置历史（`historical`），不补发回执。
 
@@ -405,7 +405,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 只返回 `Chosen`，不构造已确认结果。[纯内存提交](../src/order_store.zig#L220-L252)
 保留进程内去重，导入文件视图只能走 `prepareHeld`，命中时得到 `chosen` 而非 `original`。
 
-[确认入口](../src/order_publish_test.zig#L249-L304)向独立测试所有者核对实际目录对象、
+[确认入口](../src/order_commit.zig#L247-L263)向独立测试所有者核对实际目录对象、
 请求号、原代次和完整记录摘要。后者覆盖库、选择、决定、内容摘要及行数等字段。
 只有证据匹配才构造 `Durable`，同号同内容的重提还须由该凭据构造 `Original`。
 第 1 代预置单是 `historical`；缺确认返回 `unconfirmed`，不带成功回执。
@@ -419,7 +419,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 | 查询第 2 笔、同号同内容重提 | 两者均为 `unconfirmed` | `confirmed`、`original`，逐字段一致 |
 | 另一笔合法新申请 | 写锁内核对父代时停止，未创建下一槽 | 另一次显式提交正常进入第 3 代；未自动重试 |
 
-[写锁内的父代检查](../src/order_publish_test.zig#L145-L170)在新目录或文件创建前完成。
+[写锁内的父代检查](../src/order_commit.zig#L355-L377)在新目录或文件创建前完成。
 [验证](../verification/check_order_decision.py)还确认同号、同额、不同明细报冲突，
 未获确认时没有数据、索引、目录元数据或选择器变化（不比访问时间）。
 两种构建下，每本账仅有两次新选择，最后影像和已发布的业务对照一致。
@@ -437,3 +437,24 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 [验证](../verification/check_order_recovery.py)每种构建以两本账各跑五种条件、独立重开两次：[20 次读取](../verification/evidence/order-recovery.json)，零修改、零新回执。该报告 SHA-256 为 `133f439059af725c2d7a53b1defb3488d5bdb5de4682f1ef5da8a6ceea125b25`。
 
 此入口不签发确认、不提供产品写入能力。产品仍需可跨重开核验同一受权根与决定的可信持久记录；此处不证明正式隔离或设备掉电。
+
+## 单次原生整单会话
+
+[57e46bb7](https://github.com/layola13/sa_plugin_db/commit/57e46bb7189f42871ce26bbfff8c3c2af30c2606)
+将实际提交顺序从测试输出驱动移到 [ForStore](../src/order_commit.zig#L265-L380)，仍只编入测试目标。
+一次会话绑定一个已有授权的目录、同一目录的所有者和一个旧视图。第二次调用同一会话直接返回
+`SessionConsumed`，不会另起准备；重提须另开会话核验原请求。
+
+1. 新单只准备一份完整双表候选。在同一写锁下重读已选根、核对原请求及每笔父代回执。
+   过期只要求重备；父代未确认则在建槽之前停止。不会把查询缺席当作写许可。
+2. 原有文件布局不变。新文件逐个同步并关闭，所有者确认各层目录后只改名一次。
+   [选定后](../src/order_commit.zig#L318-L335)还要确认原根同步、重新打开两表并核对库标识、选中代次、
+   选择摘要和整份回执，最后由所有者独立确认。任一步无法核实，接口只返回不确定，不自动重试。
+3. [测试传输层](../src/order_publish_test.zig#L210-L238)只格式化结果，并核对保留的旧视图。
+   仅文件对照仍无确认能力；客户是否收件另行判断。
+
+[合并验收](../verification/evidence/order-store.json)沿用原有业务样本和摘要，并非另加一组相似样本。
+两种构建的正常选择、确认前并发重提、确认归档、启动核对及独立重开均匹配。
+Linux x86-64 ReleaseSafe 库与上次建索引修复逐字节一致，未引入生产提交协议或新授权。
+[正式 SCI 的阻塞原因](order-pilot-formal.zh-CN.md)不变：钉版没有生成生效隔离证明的受支持入口；
+原生预检仍以 3 退出，正式调用为 0。没有进行故障或掉电试验。

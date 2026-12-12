@@ -2,7 +2,7 @@
 
 ## 两个 P0 能否关闭
 
-**整体仍不能关闭。** 当前 [DB 源码 11c6ecda](https://github.com/layola13/sa_plugin_db/tree/11c6ecda18a7343a6d77ec0e88007d557244d695/src) 对应 Linux x86-64 ReleaseSafe 库 `33605f0c…`，配 [SCI 79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。可以继续内部复验，不批准替换 SQLite 或迁移业务库。
+**整体仍不能关闭。** 当前 [DB 发行实现 11c6ecda](https://github.com/layola13/sa_plugin_db/tree/11c6ecda18a7343a6d77ec0e88007d557244d695/src) 对应 Linux x86-64 ReleaseSafe 库 `33605f0c…`，配 [SCI 79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。可以继续内部复验，不批准替换 SQLite 或迁移业务库。
 
 | 交付范围 | 验证到哪一层 | 仍需什么 |
 |---|---|---|
@@ -62,9 +62,9 @@
 
 ## 最小内部接口与兼容验收
 
-**已完成类型分离，尚未打通产品存储。** [根检查](../src/order_store.zig#L41-L46)
+**已完成[试验域单次提交会话](order-native-pilot.zh-CN.md#单次原生整单会话)，尚未打通产品存储。** [根检查](../src/order_store.zig#L41-L46)
 现只返回选中记录或本视图内缺席；[导入的文件视图](../src/order_store.zig#L220-L252)
-不能经由纯内存去重路径取得成功结果。[独立核验](../src/order_publish_test.zig#L249-L304)
+不能经由纯内存去重路径取得成功结果。[独立核验](../src/order_commit.zig#L247-L263)
 才可将 `Chosen` 提升为 `Durable` 并据此返回 `Original`。
 这三种类型仅在隔离试验中使用。下表是产品仍须兑现的契约，不新增命令或公共 ABI。
 
