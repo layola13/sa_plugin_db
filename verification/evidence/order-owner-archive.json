@@ -1,0 +1,118 @@
+{
+  "books": [
+    {
+      "book": "north",
+      "complete": {
+        "archive_sha256": "93c3654bd2371813903f0f48384da7a76e8d604e74649e4fc1b5752895d60b5e",
+        "changed_allocation": "conflict",
+        "current_view": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1",
+        "cutoff": 3,
+        "query_and_retry": [
+          [
+            "historical",
+            "historical"
+          ],
+          [
+            "confirmed",
+            "original"
+          ],
+          [
+            "confirmed",
+            "original"
+          ]
+        ],
+        "receipt_sha256": [
+          "e557015a565c78053b447138240f61b08e5eabdb4be277bd2cddea8c7a8f926a",
+          "f3616f78858d765d2326b073a2b6a28f53812e732bdb89652d709b4f103c39d1",
+          "17c3091890e9faaa5c4364710758d6aaf5a0909fc7a9a9ced7b7572d4ac348a3"
+        ],
+        "republished": 0
+      },
+      "full_independent_reopens": 2,
+      "prior": {
+        "archive_sha256": "e5d3fac368cc3051418e70391b0e9d69eabbcbc674abc7e252f246655db64661",
+        "changed_allocation": "conflict",
+        "current_view": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1",
+        "cutoff": 2,
+        "query_and_retry": [
+          [
+            "historical",
+            "historical"
+          ],
+          [
+            "confirmed",
+            "original"
+          ],
+          [
+            "unconfirmed",
+            "unconfirmed"
+          ]
+        ],
+        "receipt_sha256": [
+          "e557015a565c78053b447138240f61b08e5eabdb4be277bd2cddea8c7a8f926a",
+          "f3616f78858d765d2326b073a2b6a28f53812e732bdb89652d709b4f103c39d1"
+        ],
+        "republished": 0
+      }
+    },
+    {
+      "book": "south",
+      "complete": {
+        "archive_sha256": "dfea6160cf2ac17a7c7f236e2db0aa716be1a5200d94e2477da4a38c87bb8a60",
+        "changed_allocation": "conflict",
+        "current_view": "4463309744bdc130ff306c8b5512bafccfd69de63e1bdd62c5d305095e7ddd7f",
+        "cutoff": 3,
+        "query_and_retry": [
+          [
+            "historical",
+            "historical"
+          ],
+          [
+            "confirmed",
+            "original"
+          ],
+          [
+            "confirmed",
+            "original"
+          ]
+        ],
+        "receipt_sha256": [
+          "81e6792b3c2dbd9f9265b8df9aae754a862bfd65fbcd9ea60a8ce578d480a628",
+          "0d8c2e6c12a04736e9893fd0f66f3edcb453bb0cee0202c3022626a830ad8aba",
+          "cdbefada97c7e6e3f9d0bd9c1861e6cade510745911032b9749d33f4dd4d38ab"
+        ],
+        "republished": 0
+      },
+      "full_independent_reopens": 2,
+      "prior": {
+        "archive_sha256": "831fb950a888132a8593e20b8556d968a379b59f0043affbd95cac0116e5c8d4",
+        "changed_allocation": "conflict",
+        "current_view": "4463309744bdc130ff306c8b5512bafccfd69de63e1bdd62c5d305095e7ddd7f",
+        "cutoff": 2,
+        "query_and_retry": [
+          [
+            "historical",
+            "historical"
+          ],
+          [
+            "confirmed",
+            "original"
+          ],
+          [
+            "unconfirmed",
+            "unconfirmed"
+          ]
+        ],
+        "receipt_sha256": [
+          "81e6792b3c2dbd9f9265b8df9aae754a862bfd65fbcd9ea60a8ce578d480a628",
+          "0d8c2e6c12a04736e9893fd0f66f3edcb453bb0cee0202c3022626a830ad8aba"
+        ],
+        "republished": 0
+      }
+    }
+  ],
+  "clean_close_only": true,
+  "interruption_or_power_test": false,
+  "product_receipt": false,
+  "trusted_owner_only": true
+}

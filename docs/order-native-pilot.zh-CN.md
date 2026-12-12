@@ -1,6 +1,6 @@
 # 订单原生试点：先去掉固定请求号，不开放产品入口
 
-**[动态订单](#动态单号和原回执)可在原三槽试验域正常发布与重开，未接入产品事务。** [单命令复跑](#单根内存存储的放行条件) · [回执边界](#可见不等于确认)
+**[动态订单](#动态单号和原回执)可在原三槽试验域正常发布与重开，未接入产品事务。** [单命令复跑](#单根内存存储的放行条件) · [回执边界](#可见不等于确认) · [关闭后重开](#正常关闭后由新所有者核对)
 
 [最初的三代交接](order-native-entry.zh-CN.md#第九步让不同请求从新基底重做并验证三份原回执)
 按 8305、8306、8307 选测试输入。现在编号不再决定代次，但
@@ -170,7 +170,7 @@ python3 -B verification/check_order_store.py "${WORK:?}/release/lib/libdb.so" "$
 
 | [命令](../verification/check_order_store.py)结果 | 可以做什么 |
 |---|---|
-| 退出 0 且 `internal_memory_store`、`private_selector_orderly_reopen`、`private_selector_typed_requests`、`private_owner_directory_confirmation`、`private_reply_boundary` 均为 `GO` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。发布库、321 个 SDK 名称与两个描述符、首份单表快照和更正双表的隔离恢复均匹配既有记录。 |
+| 退出 0 且 `internal_memory_store`、`private_selector_orderly_reopen`、`private_selector_typed_requests`、`private_owner_directory_confirmation`、`private_reply_boundary`、`private_owner_orderly_reopen` 均为 `GO` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。发布库、321 个 SDK 名称与两个描述符、首份单表快照和更正双表的隔离恢复均匹配既有记录。 |
 | 未生成完整报告、退出非零或证据不同 | 停止内部放行，按源树、库、原回执、两套索引和恢复记录分别查明，不自动替换基线。 |
 | 上述任何结果 | **产品均为 NO-GO**。不改默认库或权限。磁盘选择的对象授权、同步确认、重开及正式受管执行仍须分别验收。 |
 
@@ -270,12 +270,12 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 它使用上文相同的两本合成账、同一个发布器和锁，不安装新的命令。
 单独的 `store-submit` 仍只核对文件同步，两者不能互相替代。
 
-1. [夹具所有者](../verification/check_order_directory.py#L156-L193)先打开自己创建、标记并可读的目录，
+1. [夹具所有者](../verification/check_order_directory.py#L161-L198)先打开自己创建、标记并可读的目录，
    这个句柄一直保留至发布进程正常返回，不传给写者。
    [写者](../src/order_directory_test.zig#L11-L88)核对用于本次确认的句柄均为 Linux `O_PATH`，
    只上报每个对象的设备主次号、inode 和固定阶段信息。不会让写者列目录，
    也不从写者接收路径。根和各层新目录须与所有者实际持有的对象逐一匹配。
-2. 每个新文件同步且关闭后，所有者[核对待选内容和原回执](../verification/check_order_directory.py#L96-L150)，
+2. 每个新文件同步且关闭后，所有者[核对待选内容和原回执](../verification/check_order_directory.py#L101-L155)，
    从历史子目录开始，依次同步双表目录、槽位目录和原根目录。这时选中的仍是旧版本。
 3. 写者只[改名一次](../src/order_publish_test.zig#L219-L233)。所有者核对选中文件的设备号、
    inode 和内容与之前待选的文件一致，再对最初持有的根目录执行一次 `fsync`。
@@ -308,8 +308,8 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 | 原根同步成功，所有者尚未记账 | `unconfirmed`，无回执 | `unconfirmed`，无回执 |
 | 所有者已记账，原写者仍未获放行 | `confirmed`，原回执 | `original`，同一份原回执 |
 
-[独立记录](../verification/check_order_directory.py#L55-L91)绑定实际测试根与该账的预置历史，
-只在[原根同步后](../verification/check_order_directory.py#L139-L149)登记本次核对过的完整回执。
+[独立记录](../verification/check_order_directory.py#L55-L98)绑定实际测试根与该账的预置历史，
+只在[原根同步后](../verification/check_order_directory.py#L144-L155)登记本次核对过的完整回执。
 [原生查询与重提](../src/order_publish_test.zig#L399-L423)必须先从当前选择重建本地记录，
 再按请求号、代次和整份回执的摘要取得裁定。测试所有者不向原生进程返回回执内容。
 
@@ -319,7 +319,37 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 发布第 2 代时，下一笔合法订单的查询为 `not_selected`，提交为 `busy`；
 等当前写者正常结束后，这笔订单才被正常发布为第 3 代。
 
-**限制：** 所有者记录只在本次测试进程中保留，未验证所有者重启后能恢复确认。
+**限制：** 这组三节点测试只保留内存记录；另见下节的正常归档交接。
 `not_selected` 只说明本次读取的完整选择没有该请求，不能代替未提交证明。
 `store-current` 是检查物理影像的旧工具，`store-submit` 是只同步文件的旧对照，
 两者都不提供这里的确认语义。本试验没有新增磁盘记录、产品权限或公开调用。
+
+### 正常关闭后由新所有者核对
+
+**结论：可信测试所有者可从已选定的独立回执归档恢复这两次确认。只有数据库本身不够。**
+[试验](../verification/check_order_owner_archive.py)沿用上节两本账、同一原生测试程序、原三槽和
+`private_order_receipts_v1`。另建一个测试所有者管理的目录，只保留根对象身份和两个
+独立截止点，不把归档路径或目录句柄传给原生写者。这是测试分工，不是操作系统隔离证明。
+
+1. [所有者](../verification/check_order_owner_archive.py#L23-L66)新建专属目录后同步父目录。
+   在数据根同步且核过原回执之后，才将截至本代的独立记录写到归档临时文件。
+   文件同步、关闭、改名、归档目录同步、读回一致，之后才登记确认并放行写者。
+   记录绑定账本、请求号和内容、代次、成对影像摘要与原决定。第 1 代仍只作历史。
+2. 写者和原所有者正常退出后，[新进程](../verification/check_order_owner_archive.py#L119-L153)
+   独立启动，不继承内存确认记录。先按指定截止点打开归档，再核对实际根身份及原生回执的摘要。
+   原生进程只接收判定，不接收归档的回执内容。
+3. 两次试验都读取**同一份第 3 代数据库**，只换可信归档的截止点。旧截止点系完整保留，
+   未删除、截断或替换数据。两个截止点都不能自动推断为最新。
+
+| 独立证据 | 第 2 代查询 / 重提 | 第 3 代查询 / 重提 |
+|---|---|---|
+| 截至第 2 代，每本重开一次 | `confirmed` / `original` | `unconfirmed` / `unconfirmed`，无回执 |
+| 截至第 3 代，每本独立重开两次 | `confirmed` / `original` | `confirmed` / `original` |
+
+[每种构建的结果](../verification/evidence/order-owner-archive.json)：两本账共 6 个新所有者、
+18 对查询与重提，另 6 次同请求号同总额但变更明细拆分，均报冲突。
+逐字段比对已确认回执、两表与索引的完整视图，原账和归档快照均未变，没有第二次发布。
+
+范围限于同一受信任测试目录的正常交接；独立归档不是数据库与回执的原子双写。
+未证明两个位置在故障后必然一致、归档来源可信、归档具有防回退能力或可以替代生产备份。
+缺少对应确认时，应停止并对账，不应自动重放。
