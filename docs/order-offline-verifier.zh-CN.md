@@ -41,3 +41,26 @@ python3 -I -S -B verification/verify_order_snapshot_set.py \
 python3 -B verification/check_native_corrected_set.py "${WORK:?}/release/lib/libdb.so" "$WORK" >"$WORK/corrected.json"
 cmp "$WORK/corrected.json" verification/evidence/native-corrected-set.json
 ```
+
+### 一次复核更正、隔离恢复和单表首次追加
+
+以下是**测试生成器**，只接收[固定原生库](order-release-preflight.zh-CN.md)与专用工作目录，不接收外部归档或目标库。与上面的只读命令不同，它在工作盘创建、使用并清理一次性合成账本。执行一次即可生成[完整报告](../verification/evidence/native-corrected-restore.json)：
+
+```sh
+set -eu
+: "${WORK:?}"
+python3 -B verification/check_native_corrected_restore.py "$WORK/release/lib/libdb.so" "$WORK" >"$WORK/rehearsal.json"
+cmp "$WORK/rehearsal.json" verification/evidence/native-corrected-restore.json
+```
+
+先核对[原有五项判定](../verification/check_native_corrected_restore.py#L31-L61)：旧包只匹配原截止点；新包只匹配更正截止点；缺完整更正历史时新旧包均不能证明最新；错配明细停止。把 11 个包文件逐一与已核准清单比对并固定字节，再创建以下三个独立空目录。这里只演练正常关闭的原生库，不启用任何目录。
+
+| 目录 | 实际动作 | 独立重开结果 |
+|---|---|---|
+| 完整双表 | [依次恢复](../verification/check_native_corrected_restore.py#L71-L101)表头至第 5 代、明细至第 6 代。业务写 0 次。 | 两次均为 4 单、7 条明细，301 / 302 / 303 / 304 分别为 1,100 / 0 / −120 / 805 分。每次 11 个索引命中、10 个未命中，无孤行。 |
+| 仅订单表 | 单独恢复后，[首次正常追加](../verification/check_native_corrected_restore.py#L130-L147) 306 号、420 分。 | 第 6 代共 5 行。新键先无后有，两次重开都保留原 4 行。 |
+| 仅明细表 | 单独恢复后，首次追加 (306, 1)、420 分。 | 第 7 代共 8 行。新键先无后有，两次重开都保留原 7 行。 |
+
+[恢复代码](../src/table.zig#L4613-L4643)只在符合条件时改名单键索引。本例将订单索引名中的 3 改为 5，明细双键索引保留 4；两者内容和查询均正确。首次追加后各自使用 6、7。判断依据是清单、文件字节和实际查询，不能只比文件名中的数字。
+
+[已发布的写接口是单表事务](../README.md#L866-L895)。后两项既不是一次跨表提交，也没有写进完整副本。两轮最终报告逐字节一致，SHA-256：`db8c7d226f36e185bfaddf9143fbe5d6fdc47b5faa6ea466d5742cdac4821cd6`。
