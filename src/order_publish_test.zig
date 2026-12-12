@@ -42,12 +42,22 @@ fn make(dir: Dir, comptime name: []const u8) !Dir {
 fn read(a: Allocator, dir: Dir, comptime leaf: []const u8) ![]const u8 {
     return dir.readFileAlloc(t.io, leaf ++ ".fixture", a, .limited(8192));
 }
-fn write(dir: Dir, comptime leaf: []const u8, bytes: []const u8) !void {
-    try dir.writeFile(t.io, .{ .sub_path = leaf ++ ".fixture", .data = bytes, .flags = .{ .exclusive = true } });
-}
-fn copyPair(a: Allocator, from: Dir, to: Dir) !void {
+// Count only successful file syncs on the exact new handles. This does
+// not persist directory entries or the selector rename across power loss.
+const Staging = struct {
+    synced: usize = 0,
+
+    fn write(self: *Staging, dir: Dir, comptime leaf: []const u8, bytes: []const u8) !void {
+        const file = try dir.createFile(t.io, leaf ++ ".fixture", .{ .exclusive = true });
+        defer file.close(t.io);
+        try file.writeStreamingAll(t.io, bytes);
+        try file.sync(t.io);
+        self.synced += 1;
+    }
+};
+fn copyPair(staging: *Staging, a: Allocator, from: Dir, to: Dir) !void {
     inline for (.{ "pair", "orders.schema", "orders.meta", "orders.id", "orders.total", "orders.index", "details.schema", "details.meta", "details.id", "details.line", "details.cents", "details.index" }) |leaf| {
-        try write(to, leaf, try read(a, from, leaf));
+        try staging.write(to, leaf, try read(a, from, leaf));
     }
 }
 
@@ -57,22 +67,22 @@ const Member = struct { epoch: u64, meta_sha: [64]u8, rows: u64, schema_sha: []c
 
 // Encode the same private canonical metadata as the independent row oracle.
 // No logical label in the metadata is ever used as a file path.
-fn writeMember(a: Allocator, from: Dir, to: Dir, comptime pair: bool, before: anytype, image: anytype) !Member {
+fn writeMember(staging: *Staging, a: Allocator, from: Dir, to: Dir, comptime pair: bool, before: anytype, image: anytype) !Member {
     const prefix = if (pair) "details" else "orders";
     const leaves = if (pair) .{ "details.id", "details.line", "details.cents" } else .{ "orders.id", "orders.total" };
     const meta = before.meta;
-    try write(to, prefix ++ ".schema", try read(a, from, prefix ++ ".schema"));
+    try staging.write(to, prefix ++ ".schema", try read(a, from, prefix ++ ".schema"));
     var fields: [leaves.len]Field = undefined;
     var files: [leaves.len]File = undefined;
     inline for (leaves, 0..) |leaf, i| {
         const col = meta.columns[i];
         fields[i] = .{ .name = col.name, .stride = col.stride, .ty = col.ty };
         const raw = image.columns[i].bytes;
-        try write(to, leaf, raw);
+        try staging.write(to, leaf, raw);
         files[i] = .{ .bytes = raw.len, .path = leaf ++ ".fixture", .sha256 = std.fmt.bytesToHex(hash(raw), .lower) };
     }
     const keys = image.index.entries;
-    try write(to, prefix ++ ".index", keys);
+    try staging.write(to, prefix ++ ".index", keys);
     const index = .{
         .bytes = keys.len,
         .column_index = image.index.column_index,
@@ -100,7 +110,7 @@ fn writeMember(a: Allocator, from: Dir, to: Dir, comptime pair: bool, before: an
         .table_name = meta.table_name,
         .version = meta.version,
     });
-    try write(to, prefix ++ ".meta", bytes);
+    try staging.write(to, prefix ++ ".meta", bytes);
     return .{ .epoch = epoch, .meta_sha = std.fmt.bytesToHex(hash(bytes), .lower), .rows = image.rows, .schema_sha = meta.schema_hash };
 }
 
@@ -151,19 +161,20 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     defer older.close(t.io);
     const previous = try make(to, "first");
     defer previous.close(t.io);
-    try copyPair(a, seed, older);
+    var staging: Staging = .{};
+    try copyPair(&staging, a, seed, older);
     if (third) {
         const first = try child(from, "first");
         defer first.close(t.io);
-        try copyPair(a, first, previous);
+        try copyPair(&staging, a, first, previous);
         const second = try make(to, "second");
         defer second.close(t.io);
-        try copyPair(a, from, second);
+        try copyPair(&staging, a, from, second);
     } else {
-        try copyPair(a, from, previous);
+        try copyPair(&staging, a, from, previous);
     }
-    const orders = try writeMember(a, from, to, false, current.tip.orders, both.orders);
-    const details = try writeMember(a, from, to, true, current.tip.details, both.details);
+    const orders = try writeMember(&staging, a, from, to, false, current.tip.orders, both.orders);
+    const details = try writeMember(&staging, a, from, to, true, current.tip.details, both.details);
     const pair = try json(a, .{
         .book = if (current.tip.south) @as([]const u8, "south") else "north",
         .details = details,
@@ -172,7 +183,7 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
         .parent_sha = octets(plan.parent.selected_sha),
         .tag = "private_order_input_v1",
     });
-    try write(to, "pair", pair);
+    try staging.write(to, "pair", pair);
     const selected = hash(pair);
     const receipt: P.Receipt = .{
         .database_sha = plan.parent.database_sha,
@@ -192,7 +203,7 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
         .selected_sha = octets(selected),
         .tag = "private_order_receipts_v1",
     });
-    try write(to, "history", history);
+    try staging.write(to, "history", history);
     const staged = try reader.load(P, init, a, to, selected, hash(history));
     try t.expectEqualDeep(receipt, (try candidate.reconcile(staged.lookup(plan.request.number))).original);
     const selector = try json(a, .{
@@ -201,9 +212,12 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
         .slot = if (third) @as([]const u8, "third") else "next",
         .tag = "private_order_selector_v1",
     });
-    try write(root, "pending", selector);
+    try staging.write(root, "pending", selector);
     const before = try reader.openSelectedAt(P, init, a, root);
     try plan.verify(before.lookup(plan.request.number), candidate);
+    // 12 leaves for each historical pair (including the seed), then
+    // 12 for the new pair, one complete history, one pending selector.
+    try t.expectEqual(@as(usize, 14) + 12 * @as(usize, @intCast(plan.next_generation)), staging.synced);
     try root.rename("pending.fixture", root, "selected.fixture", t.io);
     const after = try reader.openSelectedAt(P, init, a, root);
     const confirmed = try candidate.reconcile(after.lookup(plan.request.number));
