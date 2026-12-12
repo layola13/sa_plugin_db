@@ -28,6 +28,7 @@ SELECTED = {
     "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
     "order-reply-boundary": "cda742f08eb272cf8d2cc82f430e79897a528ec2f3d0dbe0b1863f07e54a9122",
     "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
+    "order-startup": "0508b9d6d7384fafd977020a273dcd367f78756480279a6b196a7021d15fb2ce",
 }
 FIXTURES = {
     "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
@@ -53,6 +54,7 @@ def check(lib, sci, area):
     assert sha(EVIDENCE / "order-directory.json") == SELECTED["order-directory"]
     assert sha(EVIDENCE / "order-reply-boundary.json") == SELECTED["order-reply-boundary"]
     assert sha(EVIDENCE / "order-owner-archive.json") == SELECTED["order-owner-archive"]
+    assert sha(EVIDENCE / "order-startup.json") == SELECTED["order-startup"]
     outputs, threaded, selected = {}, {}, {}
     for mode in ("Debug", "ReleaseSafe"):
         exe = area / ("orders-" + mode)
@@ -88,6 +90,8 @@ def check(lib, sci, area):
             "private_owner_directory_confirmation": "GO",
             "private_reply_boundary": "GO",
             "private_owner_orderly_reopen": "GO",
+            "private_read_only_startup": "GO",
+            "startup_writes_or_replays": False,
             "receipt_scope": "trusted fixture owner only; live record or explicit closed v1 cutoff",
             "directory_sync_scope": "store-confirmed only, trusted fixture owner, ordinary returns",
             "private_selector_reports_sha256": selected,

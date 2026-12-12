@@ -1,7 +1,7 @@
 # 订单发布预检：原生结果匹配，正式受管读仍阻塞
 
-**重新核对：** [独立回执确认](order-native-pilot.zh-CN.md#可见不等于确认)落地后，发行库字节、名称和普通恢复结果未变。预检退出 **3**，不是发版成功码。
-[预检脚本](../verification/check_order_release.py)限定 [DB 6ca3f567 的 src](https://github.com/layola13/sa_plugin_db/tree/6ca3f567af38329ffda7e12567a0c24620eba2b1/src)
+**重新核对：** [启动只读对账](order-native-pilot.zh-CN.md#启动时只读对账)落地后，发行库字节、名称和普通恢复结果未变。预检退出 **3**，不是发版成功码。
+[预检脚本](../verification/check_order_release.py)限定 [DB b2599541 的 src](https://github.com/layola13/sa_plugin_db/tree/b259954130d01566ec0caf281f9b96848af44618/src)
 及 [SCI 79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。
 Linux x86-64、Zig 0.17.0、ReleaseSafe 新构建 5/5；发布库与[基线](../verification/evidence/order-pilot-authority.json)
 逐字节相同，321 个 SDK 名称与接口及门面一致。仅原生测试加载这个库，未安装或启动插件。
@@ -32,5 +32,6 @@ python3 -B verification/check_order_release.py "$WORK/release/lib/libdb.so" "$SC
 加入动态单号和私有文件同步后，发布预检 JSON SHA-256：`f5afd31f6ad93dcaeb621bbd9fcf3859b2b869665547dffa920c69ddc00a44d9`。
 加入可信试验所有者目录确认后，发布预检 JSON SHA-256：`ae7617ba842296fd31178c5f4c5165588b89b2d029743edcb52e06f9c8035f93`。
 区分可见与已确认后，发布预检 JSON SHA-256：`4f00f1e5c04ad6520519b3b881212f5277412bd2abab0a893c22eeabf6e45a38`。
+加入启动只读对账后，发布预检 JSON SHA-256：`3dda6f58a3f52ed952375fdb157132579b079e4ba07157635a05363739b0d35b`。
 仅“记录完整、原生匹配且正式阻塞”返回 3，其他异常需独立查明。制品或源树变动须重新核准基线，不自动接受。
 范围不含全 SDK 行为、设备掉电、现场数据库或迁移。

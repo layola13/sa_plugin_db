@@ -1,6 +1,6 @@
 # 订单原生试点：先去掉固定请求号，不开放产品入口
 
-**[动态订单](#动态单号和原回执)可在原三槽试验域正常发布与重开，未接入产品事务。** [单命令复跑](#单根内存存储的放行条件) · [回执边界](#可见不等于确认) · [关闭后重开](#正常关闭后由新所有者核对)
+**[动态订单](#动态单号和原回执)可在原三槽试验域正常发布与重开，未接入产品事务。** [单命令复跑](#单根内存存储的放行条件) · [回执边界](#可见不等于确认) · [关闭后重开](#正常关闭后由新所有者核对) · [启动对账](#启动时只读对账)
 
 [最初的三代交接](order-native-entry.zh-CN.md#第九步让不同请求从新基底重做并验证三份原回执)
 按 8305、8306、8307 选测试输入。现在编号不再决定代次，但
@@ -170,7 +170,7 @@ python3 -B verification/check_order_store.py "${WORK:?}/release/lib/libdb.so" "$
 
 | [命令](../verification/check_order_store.py)结果 | 可以做什么 |
 |---|---|
-| 退出 0 且 `internal_memory_store`、`private_selector_orderly_reopen`、`private_selector_typed_requests`、`private_owner_directory_confirmation`、`private_reply_boundary`、`private_owner_orderly_reopen` 均为 `GO` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。发布库、321 个 SDK 名称与两个描述符、首份单表快照和更正双表的隔离恢复均匹配既有记录。 |
+| 退出 0，[报告](../verification/evidence/order-store.json)中七项内部检查均为 `GO`，含 `private_read_only_startup`，且 `startup_writes_or_replays=false` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。发布库、321 个 SDK 名称与两个描述符、首份单表快照和更正双表的隔离恢复均匹配既有记录。 |
 | 未生成完整报告、退出非零或证据不同 | 停止内部放行，按源树、库、原回执、两套索引和恢复记录分别查明，不自动替换基线。 |
 | 上述任何结果 | **产品均为 NO-GO**。不改默认库或权限。磁盘选择的对象授权、同步确认、重开及正式受管执行仍须分别验收。 |
 
@@ -229,7 +229,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 ### 动态单号和原回执
 
-[测试入口](../src/order_prepare_test.zig#L609-L627)的 `store-submit` 只接收一份[有界订单](../src/order_pilot_test.zig#L25-L41)：
+[测试入口](../src/order_prepare_test.zig#L609-L629)的 `store-submit` 只接收一份[有界订单](../src/order_pilot_test.zig#L25-L41)：
 请求号、业务单号、总分和一至两条明细。不能指定目录、槽位、代次或摘要。
 [发布器](../src/order_publish_test.zig#L144-L161)按已核对的代次选槽，不按请求号排序。
 磁盘仍是原有试验域、两本测试账和三个槽位，不能借此扩容或接入个人数据。
@@ -335,7 +335,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
    在数据根同步且核过原回执之后，才将截至本代的独立记录写到归档临时文件。
    文件同步、关闭、改名、归档目录同步、读回一致，之后才登记确认并放行写者。
    记录绑定账本、请求号和内容、代次、成对影像摘要与原决定。第 1 代仍只作历史。
-2. 写者和原所有者正常退出后，[新进程](../verification/check_order_owner_archive.py#L119-L153)
+2. 写者和原所有者正常退出后，[新进程](../verification/check_order_owner_archive.py#L119-L154)
    独立启动，不继承内存确认记录。先按指定截止点打开归档，再核对实际根身份及原生回执的摘要。
    原生进程只接收判定，不接收归档的回执内容。
 3. 两次试验都读取**同一份第 3 代数据库**，只换可信归档的截止点。旧截止点系完整保留，
@@ -353,3 +353,22 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 范围限于同一受信任测试目录的正常交接；独立归档不是数据库与回执的原子双写。
 未证明两个位置在故障后必然一致、归档来源可信、归档具有防回退能力或可以替代生产备份。
 缺少对应确认时，应停止并对账，不应自动重放。
+
+## 启动时只读对账
+
+**看到一笔订单，不等于能证实它已收到确认。** 写者和原测试所有者都正常关闭后，
+[原生启动检查](../src/order_publish_test.zig#L477-L549)重新固定一个完整的第 3 代视图。
+[所有者](../src/order_directory_test.zig#L91-L106)独立给出这一账本的确认截止点，
+再按请求号、代次、完整原回执摘要逐笔核对。第 1 代是预置历史（`historical`），不补发回执。
+
+| 独立证据 | 第 2 代 / 第 3 代 | 未确认差额（分） | 结论 |
+|---|---|---:|---|
+| 同账，确认记录截至第 2 代 | `confirmed` / `visible_unconfirmed` | −137 | 停止。仅表示缺确认依据，不能认定该笔失败。 |
+| 同账，覆盖第 3 代 | `confirmed` / `confirmed` | 0 | `reconciled`，仅报告。 |
+| 未提供可信截止点，或选到另一本正常账的归档 | 不给逐笔结论 | `null` | `unavailable`，停止。不是空账或零差额。 |
+
+[两本合成账](../verification/check_order_startup.py)各有 363 分，订单号集合完全不相交。
+每种构建独立开账检查 8 次，核实两张完整表、索引和原回执；
+[读后报告](../verification/evidence/order-startup.json)在 Debug 和 ReleaseSafe 逐字节相同。
+判定按代次和逐笔证据，不按净额。没有一种状态允许写入、重放、切换或签发新回执。
+这是同一私有试验域的有界离线检查，不是在线启动协议或故障恢复结论。

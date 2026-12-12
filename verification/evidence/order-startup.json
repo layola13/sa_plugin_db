@@ -1,0 +1,218 @@
+{
+  "books": [
+    {
+      "book": "north",
+      "reports": {
+        "complete": {
+          "action": "report_only",
+          "covered_through": 3,
+          "database_sha": "bd2e9a19c96e7c3caa9cc729eba390ebb8d7aaef9837f7b998152e8d42b879d7",
+          "generation": 3,
+          "replay": false,
+          "rows": [
+            {
+              "cents": 500,
+              "generation": 1,
+              "lines": 2,
+              "order": 7100050012,
+              "request": 32971,
+              "status": "historical"
+            },
+            {
+              "cents": 0,
+              "generation": 2,
+              "lines": 1,
+              "order": 12,
+              "request": 7,
+              "status": "confirmed"
+            },
+            {
+              "cents": -137,
+              "generation": 3,
+              "lines": 2,
+              "order": 902,
+              "request": 20409,
+              "status": "confirmed"
+            }
+          ],
+          "selected_sha": "97fb600a149c7156e6e69397b2f97f89183c6d54e37537a03de4bced2e28f66a",
+          "state": "reconciled",
+          "unconfirmed_cents": 0,
+          "writes_permitted": false
+        },
+        "no_cutoff": {
+          "action": "stop",
+          "covered_through": null,
+          "database_sha": null,
+          "generation": null,
+          "replay": false,
+          "rows": [],
+          "selected_sha": null,
+          "state": "unavailable",
+          "unconfirmed_cents": null,
+          "writes_permitted": false
+        },
+        "other_book": {
+          "action": "stop",
+          "covered_through": null,
+          "database_sha": null,
+          "generation": null,
+          "replay": false,
+          "rows": [],
+          "selected_sha": null,
+          "state": "unavailable",
+          "unconfirmed_cents": null,
+          "writes_permitted": false
+        },
+        "prior": {
+          "action": "stop",
+          "covered_through": 2,
+          "database_sha": "bd2e9a19c96e7c3caa9cc729eba390ebb8d7aaef9837f7b998152e8d42b879d7",
+          "generation": 3,
+          "replay": false,
+          "rows": [
+            {
+              "cents": 500,
+              "generation": 1,
+              "lines": 2,
+              "order": 7100050012,
+              "request": 32971,
+              "status": "historical"
+            },
+            {
+              "cents": 0,
+              "generation": 2,
+              "lines": 1,
+              "order": 12,
+              "request": 7,
+              "status": "confirmed"
+            },
+            {
+              "cents": -137,
+              "generation": 3,
+              "lines": 2,
+              "order": 902,
+              "request": 20409,
+              "status": "visible_unconfirmed"
+            }
+          ],
+          "selected_sha": "97fb600a149c7156e6e69397b2f97f89183c6d54e37537a03de4bced2e28f66a",
+          "state": "visible_unconfirmed",
+          "unconfirmed_cents": -137,
+          "writes_permitted": false
+        }
+      },
+      "selected_view_sha256": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1",
+      "total_cents": 363
+    },
+    {
+      "book": "south",
+      "reports": {
+        "complete": {
+          "action": "report_only",
+          "covered_through": 3,
+          "database_sha": "7da1c393cde3126c68404241b8b6aaa267d303c208b56292374a05ce8287ca61",
+          "generation": 3,
+          "replay": false,
+          "rows": [
+            {
+              "cents": 400,
+              "generation": 1,
+              "lines": 1,
+              "order": 13,
+              "request": 7,
+              "status": "historical"
+            },
+            {
+              "cents": 100,
+              "generation": 2,
+              "lines": 2,
+              "order": 82,
+              "request": 64000000013,
+              "status": "confirmed"
+            },
+            {
+              "cents": -137,
+              "generation": 3,
+              "lines": 1,
+              "order": 3,
+              "request": 32971,
+              "status": "confirmed"
+            }
+          ],
+          "selected_sha": "f3fc8cad2cdc62556d9b896a15924dce4921738ae09735c29245e12ada89bd48",
+          "state": "reconciled",
+          "unconfirmed_cents": 0,
+          "writes_permitted": false
+        },
+        "no_cutoff": {
+          "action": "stop",
+          "covered_through": null,
+          "database_sha": null,
+          "generation": null,
+          "replay": false,
+          "rows": [],
+          "selected_sha": null,
+          "state": "unavailable",
+          "unconfirmed_cents": null,
+          "writes_permitted": false
+        },
+        "other_book": {
+          "action": "stop",
+          "covered_through": null,
+          "database_sha": null,
+          "generation": null,
+          "replay": false,
+          "rows": [],
+          "selected_sha": null,
+          "state": "unavailable",
+          "unconfirmed_cents": null,
+          "writes_permitted": false
+        },
+        "prior": {
+          "action": "stop",
+          "covered_through": 2,
+          "database_sha": "7da1c393cde3126c68404241b8b6aaa267d303c208b56292374a05ce8287ca61",
+          "generation": 3,
+          "replay": false,
+          "rows": [
+            {
+              "cents": 400,
+              "generation": 1,
+              "lines": 1,
+              "order": 13,
+              "request": 7,
+              "status": "historical"
+            },
+            {
+              "cents": 100,
+              "generation": 2,
+              "lines": 2,
+              "order": 82,
+              "request": 64000000013,
+              "status": "confirmed"
+            },
+            {
+              "cents": -137,
+              "generation": 3,
+              "lines": 1,
+              "order": 3,
+              "request": 32971,
+              "status": "visible_unconfirmed"
+            }
+          ],
+          "selected_sha": "f3fc8cad2cdc62556d9b896a15924dce4921738ae09735c29245e12ada89bd48",
+          "state": "visible_unconfirmed",
+          "unconfirmed_cents": -137,
+          "writes_permitted": false
+        }
+      },
+      "selected_view_sha256": "e2dd194791ab7c9cd1e32be9374fcefd29073a78ad0a3d9797751efde4f6cf55",
+      "total_cents": 363
+    }
+  ],
+  "new_receipts": 0,
+  "replays": 0,
+  "test_only": true,
+  "views_changed": false
+}
