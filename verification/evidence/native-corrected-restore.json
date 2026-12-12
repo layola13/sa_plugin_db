@@ -1,0 +1,164 @@
+{
+  "activation_allowed": false,
+  "atomic_cross_table_commit": false,
+  "distinct_destination_roots": 3,
+  "independent_single_table_trials": {
+    "OrderLines_2026": {
+      "baseline_misses_per_read": 7,
+      "first_key_was_absent": true,
+      "independent_reopens_after_insert": 2,
+      "index_after_insert": "OrderLines_2026.idx.u64_pair.0.1.7.dat",
+      "installed": {
+        "epoch": 6,
+        "installed_index": "OrderLines_2026.idx.u64_pair.0.1.4.dat",
+        "package_index": "OrderLines_2026.idx.u64_pair.0.1.4.dat",
+        "same_bytes": true,
+        "schema_local": true
+      },
+      "new_key_verified": true,
+      "original_rows_preserved": 7,
+      "receipt": {
+        "epoch": 7,
+        "rows": 8,
+        "table": "OrderLines_2026"
+      },
+      "submitted": [
+        306,
+        1,
+        420
+      ]
+    },
+    "Orders_2026": {
+      "baseline_misses_per_read": 3,
+      "first_key_was_absent": true,
+      "independent_reopens_after_insert": 2,
+      "index_after_insert": "Orders_2026.idx.u64.0.6.dat",
+      "installed": {
+        "epoch": 5,
+        "installed_index": "Orders_2026.idx.u64.0.5.dat",
+        "package_index": "Orders_2026.idx.u64.0.3.dat",
+        "same_bytes": true,
+        "schema_local": true
+      },
+      "new_key_verified": true,
+      "original_rows_preserved": 4,
+      "receipt": {
+        "epoch": 6,
+        "rows": 5,
+        "table": "Orders_2026"
+      },
+      "submitted": [
+        306,
+        420
+      ]
+    }
+  },
+  "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "preflight": {
+    "corrected_pair": {
+      "activation_allowed": false,
+      "against_supplied_history": "matched-to-cutoff-only",
+      "changes": [],
+      "delta_cents": 0,
+      "original_status": "matched",
+      "replay_allowed": false,
+      "selected_files": 11,
+      "selected_status": "matched"
+    },
+    "historical_pair": {
+      "activation_allowed": false,
+      "against_supplied_history": "stopped",
+      "changes": [
+        {
+          "delta_cents": -100,
+          "order": 301
+        },
+        {
+          "delta_cents": 100,
+          "order": 304
+        }
+      ],
+      "delta_cents": 0,
+      "original_status": "matched",
+      "replay_allowed": false,
+      "selected_files": 19,
+      "selected_status": "matched"
+    },
+    "mixed_selection": {
+      "activation_allowed": false,
+      "against_supplied_history": "unverified",
+      "changes": null,
+      "delta_cents": null,
+      "original_status": "matched",
+      "replay_allowed": false,
+      "selected_files": null,
+      "selected_status": "stopped"
+    },
+    "new_without_verified_history": {
+      "activation_allowed": false,
+      "against_supplied_history": "unverified",
+      "changes": null,
+      "delta_cents": null,
+      "original_status": "matched",
+      "replay_allowed": false,
+      "selected_files": null,
+      "selected_status": "unverified"
+    },
+    "old_without_new_proof": {
+      "activation_allowed": false,
+      "against_supplied_history": "unverified",
+      "changes": null,
+      "delta_cents": null,
+      "original_status": "matched",
+      "replay_allowed": false,
+      "selected_files": 19,
+      "selected_status": "matched"
+    }
+  },
+  "private_pair": {
+    "application_writes": 0,
+    "business": {
+      "epochs": {
+        "OrderLines_2026": 6,
+        "Orders_2026": 5
+      },
+      "grand_total_cents": 1785,
+      "head_or_line_mismatches": 0,
+      "header_to_item_total_cents": {
+        "301": 1100,
+        "302": 0,
+        "303": -120,
+        "304": 805
+      },
+      "headers": 4,
+      "index_hits": 11,
+      "index_misses": 10,
+      "items": 7,
+      "orphan_items": 0,
+      "rolled_back_ids_absent": true
+    },
+    "independent_reopens": 2,
+    "indexes": {
+      "OrderLines_2026": {
+        "epoch": 6,
+        "installed_index": "OrderLines_2026.idx.u64_pair.0.1.4.dat",
+        "package_index": "OrderLines_2026.idx.u64_pair.0.1.4.dat",
+        "same_bytes": true,
+        "schema_local": true
+      },
+      "Orders_2026": {
+        "epoch": 5,
+        "installed_index": "Orders_2026.idx.u64.0.5.dat",
+        "package_index": "Orders_2026.idx.u64.0.3.dat",
+        "same_bytes": true,
+        "schema_local": true
+      }
+    },
+    "sequential_native_restores": 2,
+    "unchanged": true
+  },
+  "replays": 0,
+  "source_unchanged": true,
+  "switches": 0,
+  "verified_input_files": 11
+}
