@@ -1,0 +1,44 @@
+{
+  "identical_independent_runs": 2,
+  "outcomes": {
+    "commit/commit": {
+      "generation": 2,
+      "headers": 6,
+      "lines": 10,
+      "receipts": 2,
+      "staging_orders": 12,
+      "total_cents": 2205
+    },
+    "commit/rollback": {
+      "generation": 1,
+      "headers": 5,
+      "lines": 9,
+      "receipts": 1,
+      "staging_orders": 12,
+      "total_cents": 2205
+    },
+    "rollback/commit": {
+      "generation": 1,
+      "headers": 5,
+      "lines": 8,
+      "receipts": 1,
+      "staging_orders": 12,
+      "total_cents": 1785
+    },
+    "rollback/rollback": {
+      "generation": 0,
+      "headers": 4,
+      "lines": 7,
+      "receipts": 0,
+      "staging_orders": 12,
+      "total_cents": 1785
+    }
+  },
+  "production_abi_exercised": false,
+  "raw_result_sha256": "972ef9b0c95d879460a8647d2d2e24820e69f0843982a7144cbcca0817caf884",
+  "reference_receipts": "e47d0932c6543a24694f8a32a71f47377da0e90a",
+  "schedules": 48,
+  "scope": "pure model only; not installed or durable",
+  "storage_exercised": false,
+  "test_sha256": "aa7bdc58e814d10a01bf45c5779f25dcbcf639efc97c1e9bdfc2f05934621e99"
+}
