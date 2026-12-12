@@ -1,0 +1,61 @@
+# 双表订单怎样接入真实存储：最小边界
+
+**先做仅新库可选的整根提交，不要在旧库目录中加一个清单后同时维护两份旧清单。**
+本文是对 DB [4376b97d](https://github.com/layola13/sa_plugin_db/tree/4376b97d1f6203f14c62219d320b4ea16fe1e400)
+现有源码的静态核对和后续设计，不是落盘实现。没有改动 ABI、默认格式、授权或部署。
+[私有原型](order-transaction-v1.zh-CN.md)解决的是同进程固定读视图，不能提供持久性。
+
+## 旧读者是先决问题
+
+[旧原生读入口](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/db_saasm_api.zig#L3443-L3462)只传一个表名。
+[openReadSnapshot](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L15730-L15781)可先为此表完成检查点，
+然后取这张表的活动元数据。[readActiveMetaSource](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L1887-L1921)
+按表名找清单；若没有清单，还会进入[按表选择恢复元数据](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L1769-L1783)。
+现有[恢复入口](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L22923-L22960)还会重写该表清单。换句话说，
+今天的旧读者既没有整根代次参数，也不一定是纯文件读取者。不能要求它理解新决定。
+
+因此首个持久版本应限于**全新、隔离、由受信宿主管理的根**。只有认识该模式的
+宿主才获得根对象；旧应用继续使用原格式的独立库。新模式不把待发布文件放进旧表
+的活动或恢复命名空间，不靠一个旧程序不会检查的标志位隔离。若宿主无法阻止任意
+旧原生库直接打开同一根，就不启用该模式。新旧库共存不意味着能在同一根混写。
+
+## 最小的四个内部边界
+
+这些是职责名，不是新增的函数、文件格式或公开 ABI。
+
+| 职责 | 可借鉴的现有代码 | 接入时必须改变的边界 |
+| --- | --- | --- |
+| 取得一份根写许可 | [TableWriteLock](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L358-L379) 持有可同步目录，Linux [锁入口](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L953-L963)与[已绑定目录内的对象](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/pinned_wal.zig#L410-L446)可供参考。 | 宿主先授权根及固定两表需要的对象和操作；绑定同一个根对象，跨进程串行化根写者，随后按固定次序取得参与者。只在锁内读取一份基底，不重开两个普通路径来代替。文件已绑定不等于调用方已获授权。 |
+| 准备两张表，不发布 | [事务私有状态](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L401-L424)、[从指定元数据构造事务](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L10887-L10918)、[新增段](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L4120-L4145)、[重建索引](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L15333-L15335)、[序列化版本及摘要](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L5883-L5901)、[按表校验](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L5091-L5103)。 | 拆出无发布的准备步骤。只接受根决定指向的基底，在隔离代次构造两份不可变候选，核对表结构、段、唯一索引、行数和订单小计。不直接复用旧路径写入或可被旧恢复选择的名字。准备失败或取消不能给成功回执。 |
+| 一次决定与回执 | [现有表清单](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L492-L518)、[单表发布](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L5937-L5966)及[目录确认](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L11019-L11031)说明了现有粒度。 | 两份候选和必需目录持久化后，才允许一次根决定绑定根代次、父代、请求号与输入摘要，两表各自的版本、元数据长度和摘要、数量及回执。对外可见与交付成功回执都须受协调，直到决定完成持久确认；无法判定时只报不确定，通过请求号查证，不能盲重发。 |
+| 打开同一代的两份只读数据 | [ReadSnapshot](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L685-L707)含段、索引、映射和生命周期；[加载段](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L15768-L15804)以特定元数据描述内容。 | 读者只取一次已确认根，通过它指定的两份元数据打开。任一表无法核验时整次读取不可用，不得单独取另一张表的最新版本。读者、备份和仍可恢复的决定释放前保留所需对象；第一版不做在线回收。 |
+
+## 哪些接口不能直接串接
+
+* [显式写入选择](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L11033-L11055)可能走逐表 WAL，也可能
+  [逐表发布清单](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L11150-L11172)。两次调用会产生两个独立的
+  提交点。最小版本可先只做同步的不可变影像，不接入旧的逐表 WAL 确认、
+  检查点、组提交或压缩。不能为了速度关同步。
+* [命令分类](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/managed_dispatch.zig#L25-L44)、[宿主分发](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/plugin.zig#L873-L887)与
+  [受管追加](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/published_status.zig#L342-L358)只承认现有的逐表协议；
+  [Qmod 读取](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/db_stub.zig#L1869-L1884)按表固定版本，写入也只有
+  [一个写目标](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/db_stub.zig#L4342-L4358)。不把它们改接未获授权的原生调用。
+* [原生快照、恢复](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/table.zig#L22871-L22921)按表运行。匹配的两表
+  [可以是 3/4，恢复后变为 4/5](../verification/evidence/closed-order-pair.json)。
+  整库备份须有共同备份集 ID、同一已确认根和逐表摘要；完成整套校验并以新根
+  一次发布后才能开放读者。
+
+## 可否进入下一阶段
+
+1. 先用只含普通订单的私有新库验证“两表准备、尚未决定、完整发布、完整回滚”。
+   提交前旧根不变，回滚不前进，提交仅前进一步。原版本读者持有期间仍能对账。
+2. 在隔离的新模式上复跑 [48 条业务轨迹](../verification/evidence/order-sqlite-reference.json)，
+   核对 305 的 500 与 −80 分及 306 的零金额行、两张唯一索引和逐笔回执。
+   每个结局经两个新进程独立打开后仍须一致。旧模式的单表回归另跑。
+3. 两个正常写者按实际确认顺序对账，两个持读者分别跨越发布和回滚；同一请求
+   查证不产生第二笔回执。每次授权不足必须在改变对象前明确拒绝。不支持的
+   旧宿主只能留在原库，不能自动降级或被授予新权限。
+4. 单独验证配套恢复、整套备份、未确认状态和运行环境的持久化承诺。没有独立
+   证据时保持未完成；正常重开不等于掉电验证。仍须满足[完整发布条件](order-sqlite-exit-gate.zh-CN.md)。
+
+以上四步目前都不是已交付的生产能力。

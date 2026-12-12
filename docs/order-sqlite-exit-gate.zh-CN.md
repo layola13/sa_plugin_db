@@ -61,3 +61,10 @@ python3 verification/check_order_sqlite_reference.py "$WORK"
 
 即便本订单范围全过，仍需覆盖其他对外承诺的 SQL、类型、备份接口、会话、
 变更集、各平台及其他业务，才可作出“全面替代”的结论。
+
+### C 项进度：仍未在产品中通过
+
+[私有 Zig 内存原型](../verification/order_root_prototype.zig)已核对 48 条轨迹、
+一名独立读线程跨发布持读，以及写者忙后回滚与后继整单提交。它没有接入
+已安装引擎或持久化路径。[现有存储接口与四个接入边界](order-storage-boundary.zh-CN.md)
+列出旧读写者隔离、根对象、两表准备、单一决定、按根读取和后续实装验收条件。
