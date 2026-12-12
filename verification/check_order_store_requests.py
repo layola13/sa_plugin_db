@@ -63,7 +63,7 @@ def attempt(exe, area, data, status, expected=None):
     return [json.loads(raw) for raw in rest]
 
 
-def exercise(exe, area, book):
+def exercise(exe, area, book, *, submit=attempt):
     root = area / "owned-order-publisher.v1"
     first = root / "first" / SPACE
     first.mkdir(parents=True)
@@ -83,7 +83,7 @@ def exercise(exe, area, book):
         view = projection(book, wanted, rows_for=ledger)
         submitted = CALLS[book][g-1]
         if g > 1:
-            actual = attempt(exe, area, submitted, "published", history[-1])
+            actual = submit(exe, area, submitted, "published", history[-1])
             assert actual == [views[-1], view]
             assert snapshot(root)["selected.fixture"][:2] != before["selected.fixture"][:2]
         views.append(view)
@@ -97,15 +97,15 @@ def exercise(exe, area, book):
             assert call(exe, area, SA_DB_TEST_INPUT_MODE="store-current") == view
         for original, receipt in zip(CALLS[book][:g], history, strict=True):
             retry = dict(original, lines=original["lines"][::-1])
-            assert attempt(exe, area, retry, "original", receipt) == []
+            assert submit(exe, area, retry, "original", receipt) == []
             assert snapshot(root) == after
     last = snapshot(root)
     # Legitimate alternative line allocation with the same total and number.
     original = next(c for c in CALLS[book] if len(c["lines"]) == 2)
     changed = request(original["request"], original["order"], original["total"]+1, -1)
-    assert attempt(exe, area, changed, "conflict") == [] and snapshot(root) == last
-    assert attempt(exe, area, request(107, 400, -60), "full") == [] and snapshot(root) == last
-    assert attempt(exe, area, CALLS[book][0], "original", history[0]) == [] and snapshot(root) == last
+    assert submit(exe, area, changed, "conflict") == [] and snapshot(root) == last
+    assert submit(exe, area, request(107, 400, -60), "full") == [] and snapshot(root) == last
+    assert submit(exe, area, CALLS[book][0], "original", history[0]) == [] and snapshot(root) == last
     assert call(exe, area, SA_DB_TEST_INPUT_MODE="store-current") == views[-1]
     return dict(book=book, requests=[r["request"]["number"] for r in history],
                 orders=[r["order_id"] for r in history], line_counts=[r["lines"] for r in history],

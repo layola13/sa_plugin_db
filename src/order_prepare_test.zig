@@ -606,17 +606,18 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 return @import("order_pilot_test.zig").run(P, init, header_source, detail_source, a);
             const native = @import("order_publish_test.zig");
             const Book = @import("order_store.zig").ForOrder(P, init, header_source, detail_source);
-            if (std.mem.eql(u8, mode, "store-current")) return native.bridge(P, init, Book, a, null, &.{});
-            if (std.mem.eql(u8, mode, "store-submit")) {
+            if (std.mem.eql(u8, mode, "store-current")) return native.bridge(P, init, Book, a, null, &.{}, .files);
+            const confirm = std.mem.eql(u8, mode, "store-confirmed");
+            if (confirm or std.mem.eql(u8, mode, "store-submit")) {
                 var number: u64 = undefined;
                 var buffer: [P.max_lines + 1]P.Part = undefined;
                 const request = try @import("order_pilot_test.zig").submission(P, a, &number, &buffer);
-                return native.bridge(P, init, Book, a, number, request);
+                return native.bridge(P, init, Book, a, number, request, if (confirm) .owner_directories else .files);
             }
             // Compatibility vectors only. The publisher selects by ordinal.
-            if (std.mem.eql(u8, mode, "store-8305")) return native.bridge(P, init, Book, a, 8305, &sale);
-            if (std.mem.eql(u8, mode, "store-8306")) return native.bridge(P, init, Book, a, 8306, &zero);
-            if (std.mem.eql(u8, mode, "store-8307")) return native.bridge(P, init, Book, a, 8307, &adjustment);
+            if (std.mem.eql(u8, mode, "store-8305")) return native.bridge(P, init, Book, a, 8305, &sale, .files);
+            if (std.mem.eql(u8, mode, "store-8306")) return native.bridge(P, init, Book, a, 8306, &zero, .files);
+            if (std.mem.eql(u8, mode, "store-8307")) return native.bridge(P, init, Book, a, 8307, &adjustment, .files);
             if (std.mem.eql(u8, mode, "native-selected") or std.mem.eql(u8, mode, "native-held"))
                 return native.observe(P, init, a, std.mem.eql(u8, mode, "native-held"));
             if (std.mem.eql(u8, mode, "native-8305"))

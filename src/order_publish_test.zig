@@ -5,6 +5,8 @@ const t = std.testing;
 const Dir = std.Io.Dir;
 const Allocator = std.mem.Allocator;
 const reader = @import("order_read_test.zig");
+const Owner = @import("order_directory_test.zig").Owner;
+pub const Confirmation = enum { files, owner_directories };
 const pinned = @import("pinned_wal.zig");
 const space = "private-native-order-input.v1";
 const marker = "private signed order test only\n";
@@ -48,10 +50,12 @@ const Staging = struct {
     synced: usize = 0,
 
     fn write(self: *Staging, dir: Dir, comptime leaf: []const u8, bytes: []const u8) !void {
-        const file = try dir.createFile(t.io, leaf ++ ".fixture", .{ .exclusive = true });
-        defer file.close(t.io);
-        try file.writeStreamingAll(t.io, bytes);
-        try file.sync(t.io);
+        {
+            const file = try dir.createFile(t.io, leaf ++ ".fixture", .{ .exclusive = true });
+            defer file.close(t.io);
+            try file.writeStreamingAll(t.io, bytes);
+            try file.sync(t.io);
+        }
         self.synced += 1;
     }
 };
@@ -137,7 +141,7 @@ const Record = struct {
     }
 };
 
-fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate) !P.Receipt {
+fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate, owner: ?Owner) !P.Receipt {
     const prior = current.receipts orelse return error.MissingHistory;
     const both = candidate.view;
     const plan = both.pending;
@@ -161,15 +165,15 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     defer older.close(t.io);
     const previous = try make(to, "first");
     defer previous.close(t.io);
+    const second = if (third) try make(to, "second") else null;
+    defer if (second) |dir| dir.close(t.io);
     var staging: Staging = .{};
     try copyPair(&staging, a, seed, older);
     if (third) {
         const first = try child(from, "first");
         defer first.close(t.io);
         try copyPair(&staging, a, first, previous);
-        const second = try make(to, "second");
-        defer second.close(t.io);
-        try copyPair(&staging, a, from, second);
+        try copyPair(&staging, a, from, second.?);
     } else {
         try copyPair(&staging, a, from, previous);
     }
@@ -218,7 +222,11 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     // 12 leaves for each historical pair (including the seed), then
     // 12 for the new pair, one complete history, one pending selector.
     try t.expectEqual(@as(usize, 14) + 12 * @as(usize, @intCast(plan.next_generation)), staging.synced);
+    if (owner) |o| try o.staged(root, next, to, older, previous, second, staging.synced, hash(selector));
     try root.rename("pending.fixture", root, "selected.fixture", t.io);
+    // Visibility is not a receipt. After selection a missing confirmation
+    // can never be interpreted as a safe absence.
+    if (owner) |o| o.selected(root, hash(selector)) catch return error.CommitUncertain;
     const after = try reader.openSelectedAt(P, init, a, root);
     const confirmed = try candidate.reconcile(after.lookup(plan.request.number));
     try t.expectEqualDeep(receipt, confirmed.original);
@@ -329,7 +337,7 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
             const new = replacement.view.pending;
             try t.expectEqualDeep(old.request, new.request);
             try t.expect(!std.meta.eql(old.decision_sha, new.decision_sha));
-            const receipt = try publish(P, init, a, root, latest, &replacement);
+            const receipt = try publish(P, init, a, root, latest, &replacement, null);
             const selected = try reader.openSelectedAt(P, init, a, root);
             try t.expectEqualDeep(receipt, (try original.reconcile(selected.lookup(number))).original);
             try response(a, "published ", receipt);
@@ -339,7 +347,7 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
             var fresh = try P.materialize(t.allocator, checked, current.tip.orders, current.tip.details, parts);
             defer fresh.deinit();
             try original.view.pending.verify(checked, &fresh);
-            const receipt = try publish(P, init, a, root, current, &fresh);
+            const receipt = try publish(P, init, a, root, current, &fresh, null);
             try response(a, "published ", receipt);
         },
     }
@@ -390,9 +398,13 @@ fn describe(a: Allocator, view_data: anytype) ![]const u8 {
 
 // The only writer remains publish() above. Imported books are immutable
 // projections, not memory selections and not independent per-table stores.
-pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, number: ?u64, parts: []const P.Part) !void {
+pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, number: ?u64, parts: []const P.Part, confirmation: Confirmation) !void {
     const root = try owned(a);
     defer root.close(t.io);
+    const owner: ?Owner = switch (confirmation) {
+        .files => null,
+        .owner_directories => try Owner.attach(root),
+    };
     const book = try reopen(P, init, Book, root);
     defer book.destroy();
     const held = book.read();
@@ -420,7 +432,7 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
         .reprepare => return say("reprepare\n"),
         .candidate_current => {},
     }
-    const receipt = try publish(P, init, a, root, current, candidate);
+    const receipt = try publish(P, init, a, root, current, candidate, owner);
     const next = try reopen(P, init, Book, root);
     defer next.destroy();
     try t.expectEqualDeep(receipt, next.read().receipt(id) orelse return error.MissingReceipt);
