@@ -1,0 +1,99 @@
+{
+  "baseline_manifest": "native-order-plan.json",
+  "candidate": "c29ecd012f42daea05533caddf6fae92f3f656bd",
+  "changed_sha256": {
+    "src/order_prepare.zig": "5955b1e58060fa1aa704823af4948b51c917ef341a153c49a2e1ed98ea208e61",
+    "src/order_prepare_test.zig": "48f914af100a7444732a842b6060fc8d2b26b2951c06133c3856fcc10c1bebc3",
+    "src/table.zig": "8c02e5486789c8a447b81fa0e9b5b1b2fc24e17bbb607f9b9db94363828fbc68"
+  },
+  "final_rechecked_after_first_release": true,
+  "held_images_unchanged": true,
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "input_sequences_and_expected_zero_based_row_positions": [
+    {
+      "final_detail_physical_rows": {
+        "305:1": 8,
+        "305:2": 9,
+        "306:1": 7
+      },
+      "final_order_physical_rows": {
+        "305": 5,
+        "306": 4
+      },
+      "order": [
+        306,
+        305
+      ]
+    },
+    {
+      "final_detail_physical_rows": {
+        "305:1": 7,
+        "305:2": 8,
+        "306:1": 9
+      },
+      "final_order_physical_rows": {
+        "305": 4,
+        "306": 5
+      },
+      "order": [
+        305,
+        306
+      ]
+    }
+  ],
+  "linux_x86_64": {
+    "declared": 321,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "equal_to_baseline_bytes": true,
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_facade_names": 321,
+    "total_defined_dynamic_names": 323,
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    }
+  },
+  "modes": {
+    "Debug": {
+      "test_log_sha256": "a38363329d378500404f61d57b99b35ce1d08866e4f98eea1492a6dfda1c072d",
+      "tests": [
+        "1/4 table.test.native order prepare: 48 schedules, signed column and index deltas...OK",
+        "2/4 table.test.native order prepare: request identity, duplicate keys and zero effects...OK",
+        "3/4 table.test.native order prepare: exact schema and selected base...OK",
+        "4/4 table.test.native order prepare: complete private images and reverse business keys...OK"
+      ]
+    },
+    "ReleaseSafe": {
+      "test_log_sha256": "a38363329d378500404f61d57b99b35ce1d08866e4f98eea1492a6dfda1c072d",
+      "tests": [
+        "1/4 table.test.native order prepare: 48 schedules, signed column and index deltas...OK",
+        "2/4 table.test.native order prepare: request identity, duplicate keys and zero effects...OK",
+        "3/4 table.test.native order prepare: exact schema and selected base...OK",
+        "4/4 table.test.native order prepare: complete private images and reverse business keys...OK"
+      ]
+    }
+  },
+  "prior": "baf7d0d82eb4e1d1eecfe4c9a7924952b24ef5aa",
+  "production_claim": false,
+  "scope": "internal native candidate images only, test-selected immutable inputs; no I/O, publication or receipt",
+  "semantic_checks_per_mode_derived_from_test_grid": {
+    "pair_hits": 74,
+    "pair_misses": 182,
+    "single_hits": 44,
+    "single_misses": 20
+  },
+  "x86_32_rebuilt": false,
+  "zig": "0.17.0"
+}
