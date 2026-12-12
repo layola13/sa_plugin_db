@@ -151,3 +151,5 @@ for mode in Debug ReleaseSafe; do
 done
 cmp "$WORK/readback-Debug.json" "$WORK/readback-ReleaseSafe.json"
 ```
+
+下一步：[比较两种决定方式，限定独立试验域的权限与产品停止条件](order-pilot-selection.zh-CN.md)。
