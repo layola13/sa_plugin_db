@@ -605,6 +605,11 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             if (std.mem.eql(u8, mode, "pilot-memory"))
                 return @import("order_pilot_test.zig").run(P, init, header_source, detail_source, a);
             const native = @import("order_publish_test.zig");
+            const Book = @import("order_store.zig").ForOrder(P, init, header_source, detail_source);
+            if (std.mem.eql(u8, mode, "store-current")) return native.bridge(P, init, Book, a, null, &.{});
+            if (std.mem.eql(u8, mode, "store-8305")) return native.bridge(P, init, Book, a, 8305, &sale);
+            if (std.mem.eql(u8, mode, "store-8306")) return native.bridge(P, init, Book, a, 8306, &zero);
+            if (std.mem.eql(u8, mode, "store-8307")) return native.bridge(P, init, Book, a, 8307, &adjustment);
             if (std.mem.eql(u8, mode, "native-selected") or std.mem.eql(u8, mode, "native-held"))
                 return native.observe(P, init, a, std.mem.eql(u8, mode, "native-held"));
             if (std.mem.eql(u8, mode, "native-8305"))
@@ -629,10 +634,13 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 try t.expect(inputs.receipts == null and proof.prior == .unavailable);
                 try t.expect(inputs.lookup(8305).prior == .unavailable and inputs.lookup(8306).prior == .unavailable);
                 try t.expectError(error.ReceiptUnavailable, snapshot.image(proof, parts));
+                try t.expectError(error.ReceiptUnavailable, Book.fromSelected(t.allocator, &inputs));
                 try t.expectEqual(before, try snapshot.fingerprint(a));
                 return;
             }
             try t.expectEqualStrings("complete", mode);
+            // Complete but independently supplied pins are not a root selection.
+            try t.expectError(error.UnverifiedReceipt, Book.fromSelected(t.allocator, &inputs));
             try t.expect(proof.prior == .checked_absent);
             const seed = inputs.seed orelse return error.MissingFixture;
             const records = inputs.receipts orelse return error.MissingFixture;

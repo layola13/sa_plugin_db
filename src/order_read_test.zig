@@ -64,18 +64,28 @@ const Reader = struct {
         const compiled = try init.compile(self.a, name, label, schema);
         try t.expectEqualDeep(compiled.columns, meta.columns);
         try t.expectEqual(compiled.max_rows, meta.max_rows);
+        try t.expectEqual(compiled.row_bytes, meta.row_bytes);
+        try t.expect(!meta.locked and meta.dicts.len == 0 and meta.blobs.len == 0);
         try t.expectEqualStrings(compiled.schema_hash, meta.schema_hash);
         try t.expect(meta.segments.len == 1 and meta.segments[0].files.len == leaves.len and meta.indexes.len == 1);
+        try t.expect(meta.segments[0].id == 0 and meta.segments[0].rows == member.rows and meta.next_segment_id == 1);
         const cols = try self.a.alloc(db.RawColumnBytes, leaves.len);
         inline for (leaves, 0..) |key, i| {
             try t.expectEqualStrings(key ++ ".fixture", meta.segments[0].files[i].path);
             cols[i] = .{ .bytes = try self.read(key) };
             try t.expectEqual(member.rows * 8, cols[i].bytes.len);
-            _ = try hex(meta.segments[0].files[i].sha256, cols[i].bytes);
+            const file = meta.segments[0].files[i];
+            try t.expect(file.bytes == cols[i].bytes.len and file.block_size == 0 and file.block_sha256.len == 0);
+            _ = try hex(file.sha256, cols[i].bytes);
         }
         try t.expectEqualStrings(prefix ++ ".index.fixture", meta.indexes[0].path);
         const keys = try self.read(prefix ++ ".index");
-        _ = try hex(meta.indexes[0].sha256, keys);
+        const index = meta.indexes[0];
+        try t.expect(index.bytes == keys.len and index.unique and index.store_name == null);
+        try t.expect(index.block_size == 0 and index.block_sha256.len == 0);
+        try t.expectEqualStrings(if (pair) "u64_pair" else "u64", index.kind);
+        try t.expect(index.column_index == 0 and index.column_index2 == (if (pair) @as(?u64, 1) else null));
+        _ = try hex(index.sha256, keys);
         @field(base.*, prefix) = .{ .epoch = member.epoch, .rows = member.rows, .schema_sha = schema_sha };
         // Native preparation will independently check metadata and every
         // column and index digest, unique key and physical row position.
@@ -120,13 +130,17 @@ fn checkImage(captured: anytype, output: anytype) !void {
 // The binary reads actual receipt records, not a list of request numbers.
 // Reconstruct each signed append from the recorded row differences and prove
 // it accounts for both complete successor images and the stored decision.
-fn checkStep(comptime P: type, prior: Snapshot(P), after: Snapshot(P), record: P.Receipt) !void {
+fn checkStep(comptime P: type, allocator: std.mem.Allocator, prior: Snapshot(P), after: Snapshot(P), record: P.Receipt) !P.Candidate {
     try t.expectEqual(prior.base.selected_sha, after.parent_sha.?);
     try t.expectEqual(prior.base.database_sha, after.base.database_sha);
     try t.expectEqual(after.base.database_sha, record.database_sha);
     try t.expectEqual(after.base.selected_sha, record.selected_sha);
     try t.expectEqual(after.base.generation, record.generation);
     try t.expectEqual(prior.base.generation + 1, record.generation);
+    try t.expectEqual(try std.math.add(u64, prior.base.orders.epoch, 1), after.base.orders.epoch);
+    try t.expectEqual(try std.math.add(u64, prior.base.details.epoch, 1), after.base.details.epoch);
+    try t.expectEqual(prior.base.orders.schema_sha, after.base.orders.schema_sha);
+    try t.expectEqual(prior.base.details.schema_sha, after.base.details.schema_sha);
     try t.expect(record.headers == 1 and record.lines >= 1 and record.lines <= P.max_lines);
     try t.expectEqual(prior.base.orders.rows + 1, after.base.orders.rows);
     try t.expectEqual(prior.base.details.rows + record.lines, after.base.details.rows);
@@ -143,22 +157,38 @@ fn checkStep(comptime P: type, prior: Snapshot(P), after: Snapshot(P), record: P
     }
     // Earlier receipt IDs were checked for uniqueness by the caller.
     const proof: P.Check = .{ .parent = prior.base, .number = record.request.number, .prior = .checked_absent };
-    var result = try P.materialize(t.allocator, proof, prior.orders, prior.details, parts[0 .. n + 1]);
-    defer result.deinit();
+    var result = try P.materialize(allocator, proof, prior.orders, prior.details, parts[0 .. n + 1]);
+    errdefer result.deinit();
     try result.view.pending.verify(proof, &result);
     try t.expectEqualDeep(record.request, result.view.pending.request);
     try t.expectEqual(record.decision_sha, result.view.pending.decision_sha);
     try checkImage(after.orders, result.view.orders);
     try checkImage(after.details, result.view.details);
+    return result;
 }
 
-fn Captured(comptime P: type) type {
+pub fn Captured(comptime P: type) type {
     return struct {
         tip: Snapshot(P),
         seed: ?Snapshot(P) = null,
         first: ?Snapshot(P) = null,
         receipts: ?[]const P.Receipt = null,
         expected_decision: ?[]const u8 = null,
+
+        // Only openSelectedAt identifies a complete, selected receipt chain.
+        // Current-only views and independently specified input pins do not.
+        parent: ?Snapshot(P) = null,
+        selected: bool = false,
+
+        pub fn ownTip(self: *const @This(), allocator: std.mem.Allocator) !P.Candidate {
+            const records = self.receipts orelse return error.ReceiptUnavailable;
+            if (!self.selected or records.len == 0 or records.len != self.tip.base.generation)
+                return error.UnverifiedReceipt;
+            // Repeat just the final ordinary append so its immutable native
+            // image belongs to the caller, never to temporary decoder memory.
+            const before = self.parent orelse return error.UnknownParent;
+            return checkStep(P, allocator, before, self.tip, records[records.len - 1]);
+        }
 
         pub fn lookup(self: *const @This(), number: u64) P.Check {
             var check: P.Check = .{ .parent = self.tip.base, .number = number, .prior = .unavailable };
@@ -190,13 +220,14 @@ pub fn openSelectedAt(comptime P: type, comptime init: type, a: std.mem.Allocato
     defer slot.close(t.io);
     const dir = try slot.openDir(t.io, "private-native-order-input.v1", .{ .follow_symlinks = false });
     defer dir.close(t.io);
-    const inputs = try load(P, init, a, dir, selected.selected_sha, selected.history_sha);
+    var inputs = try load(P, init, a, dir, selected.selected_sha, selected.history_sha);
     const expected: u64 = switch (selected.slot) {
         .first => 1,
         .next => 2,
         .third => 3,
     };
     try t.expectEqual(expected, inputs.tip.base.generation);
+    inputs.selected = true;
     return inputs;
 }
 
@@ -242,7 +273,8 @@ pub fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: st
     }
     for (history.records, 0..) |record, i| {
         for (history.records[0..i]) |previous| try t.expect(previous.request.number != record.request.number);
-        try checkStep(P, chain[i], chain[i + 1], record);
+        var image = try checkStep(P, t.allocator, chain[i], chain[i + 1], record);
+        image.deinit();
     }
-    return .{ .tip = tip, .seed = chain[0], .first = if (history.records.len >= 1) chain[1] else null, .receipts = history.records, .expected_decision = t.environ.getPosix("SA_DB_TEST_DECISION_SHA256") };
+    return .{ .tip = tip, .parent = if (history.records.len != 0) chain[history.records.len - 1] else null, .seed = chain[0], .first = if (history.records.len >= 1) chain[1] else null, .receipts = history.records, .expected_decision = t.environ.getPosix("SA_DB_TEST_DECISION_SHA256") };
 }

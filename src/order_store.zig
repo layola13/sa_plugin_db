@@ -84,6 +84,7 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
         allocator: Allocator,
         origin: *const Root,
         selected: Selection,
+        scope: enum { memory, held_selection },
 
         // The root owns a materialized candidate. Build fresh TableMeta for
         // the next preparation, borrowing its immutable columns and indexes.
@@ -126,23 +127,50 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
                 .orders = .{ .rows = 0, .epoch = 3, .schema_sha = hash(header) },
                 .details = .{ .rows = 0, .epoch = 4, .schema_sha = hash(detail) },
             };
+            return initial(allocator, base, &.{}, null);
+        }
+
+        // The trusted private decoder has validated the entire chain and
+        // the one selected pair. Never substitute a memory-only root digest.
+        pub fn fromSelected(allocator: Allocator, selected: *const @import("order_read_test.zig").Captured(P)) !*Self {
+            const records = selected.receipts orelse return error.ReceiptUnavailable;
+            const base = selected.tip.base;
+            if (records.len == 0 or records.len > limit or base.generation != records.len) return error.UnverifiedReceipt;
+            if (!std.meta.eql(base.orders.schema_sha, hash(header)) or !std.meta.eql(base.details.schema_sha, hash(detail)))
+                return error.UnsupportedShape;
+            var image = try selected.ownTip(allocator);
+            errdefer image.deinit();
+            const receipt = records[records.len - 1];
+            const proof = try image.reconcile(selected.lookup(receipt.request.number));
+            if (proof != .original or !std.meta.eql(receipt, proof.original)) return error.UnverifiedReceipt;
+            return initial(allocator, base, records, image);
+        }
+
+        fn initial(allocator: Allocator, base: P.Base, history: []const P.Receipt, image: ?P.Candidate) !*Self {
             var arena = std.heap.ArenaAllocator.init(allocator);
             errdefer arena.deinit();
             const a = arena.allocator();
             const root = try a.create(Root);
-            const orders = try capture(a, false, base, empty_columns[0..2], &.{});
-            const details = try capture(a, true, base, &empty_columns, &.{});
+            const records = try a.dupe(P.Receipt, history);
+            const orders = if (image) |c|
+                try capture(a, false, base, &c.view.orders.columns, c.view.orders.index.entries)
+            else
+                try capture(a, false, base, empty_columns[0..2], &.{});
+            const details = if (image) |c|
+                try capture(a, true, base, &c.view.details.columns, c.view.details.index.entries)
+            else
+                try capture(a, true, base, &empty_columns, &.{});
             root.* = .{
                 .arena = arena,
                 .previous = null,
                 .base = base,
                 .orders = orders,
                 .details = details,
-                .records = &.{},
-                .image = null,
+                .records = records,
+                .image = image,
             };
             const book = try allocator.create(Self);
-            book.* = .{ .allocator = allocator, .origin = root, .selected = Selection.init(root) };
+            book.* = .{ .allocator = allocator, .origin = root, .selected = Selection.init(root), .scope = if (image == null) .memory else .held_selection };
             return book;
         }
 
@@ -199,7 +227,20 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             };
         }
 
+        // Borrow a whole candidate, never an individual member or a receipt.
+        // The existing private publisher must re-read the selected parent
+        // under its own writer lock; only that publisher can advance it.
+        pub fn forPublisher(book: *const Self, draft: *const Draft) !*const P.Candidate {
+            if (book.scope != .held_selection) return error.NotSelectedDomain;
+            if (draft.origin != book.origin) return error.DifferentDatabase;
+            const image = if (draft.image) |*c| c else return error.AlreadySelected;
+            const plan = image.view.pending;
+            try plan.verify(book.origin.check(plan.request.number), image);
+            return image;
+        }
+
         pub fn select(book: *Self, draft: *Draft) !Result {
+            if (book.scope != .memory) return error.ExternalSelectionOnly;
             if (draft.origin != book.origin) return error.DifferentDatabase;
             const image = if (draft.image) |*c| c else return error.AlreadySelected;
             const parent = book.selected.load(.acquire);

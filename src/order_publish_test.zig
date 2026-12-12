@@ -330,3 +330,79 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
         },
     }
 }
+
+// Rehydrate one immutable, selected generation. Release all temporary
+// decoder allocations before any caller can query or prepare with the book.
+fn reopen(comptime P: type, comptime init: type, comptime Book: type, root: Dir) !*Book {
+    var scratch = std.heap.ArenaAllocator.init(t.allocator);
+    defer scratch.deinit();
+    const selected = try reader.openSelectedAt(P, init, scratch.allocator(), root);
+    return Book.fromSelected(t.allocator, &selected);
+}
+
+fn describe(a: Allocator, view_data: anytype) ![]const u8 {
+    const order_count: usize = @intCast(view_data.base.orders.rows);
+    const line_count: usize = @intCast(view_data.base.details.rows);
+    const headers = try a.alloc(i64, order_count);
+    const lines = try a.alloc(i64, line_count);
+    for (headers, 0..) |*cents, i| {
+        const id = std.mem.readInt(u64, view_data.orders.columns[0].bytes[i * 8 ..][0..8], .little);
+        cents.* = view_data.orderCents(id) orelse return error.MissingOrder;
+    }
+    for (lines, 0..) |*cents, i| {
+        const id = std.mem.readInt(u64, view_data.details.columns[0].bytes[i * 8 ..][0..8], .little);
+        const line = std.mem.readInt(u64, view_data.details.columns[1].bytes[i * 8 ..][0..8], .little);
+        cents.* = view_data.lineCents(id, line) orelse return error.MissingLine;
+    }
+    for (view_data.receipts) |r|
+        try t.expectEqualDeep(r, view_data.receipt(r.request.number) orelse return error.MissingReceipt);
+    return std.json.Stringify.valueAlloc(a, .{
+        .base = view_data.base,
+        .orders = view_data.orders,
+        .details = view_data.details,
+        .receipts = view_data.receipts,
+        .header_cents = headers,
+        .line_cents = lines,
+        .missing_header = view_data.orderCents(902),
+        .missing_line = view_data.lineCents(305, 9),
+    }, .{ .emit_strings_as_arrays = true });
+}
+
+// The only writer remains publish() above. Imported books are immutable
+// projections, not memory selections and not independent per-table stores.
+pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, number: ?u64, parts: []const P.Part) !void {
+    const root = try owned(a);
+    defer root.close(t.io);
+    const book = try reopen(P, init, Book, root);
+    defer book.destroy();
+    const held = book.read();
+    const before = try describe(a, held);
+    const id = number orelse return say(before);
+    var draft = try book.prepare(id, parts, .complete);
+    defer draft.deinit();
+    if (draft == .original) return response(a, "original ", draft.original);
+    try t.expectError(error.ExternalSelectionOnly, book.select(&draft.pending));
+    const candidate = try book.forPublisher(&draft.pending);
+
+    const file = try pinned.lock(t.io, root.handle, "PrivateOrderPair", .nonblocking);
+    defer file.close(t.io);
+    defer file.unlock(t.io);
+    const current = try reader.openSelectedAt(P, init, a, root);
+    const check = current.lookup(id);
+    switch (try candidate.reconcile(check)) {
+        .original => |r| return response(a, "original ", r),
+        .reprepare => return say("reprepare\n"),
+        .candidate_current => {},
+    }
+    const receipt = try publish(P, init, a, root, current, candidate);
+    const next = try reopen(P, init, Book, root);
+    defer next.destroy();
+    try t.expectEqualDeep(receipt, next.read().receipt(id) orelse return error.MissingReceipt);
+    try t.expectEqualStrings(before, try describe(a, held));
+    try t.expectEqualStrings(before, try describe(a, book.read()));
+    try response(a, "published ", receipt);
+    try say(before);
+    try say("\n");
+    try say(try describe(a, next.read()));
+    try say("\n");
+}
