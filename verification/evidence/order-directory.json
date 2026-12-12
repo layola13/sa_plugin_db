@@ -1,0 +1,77 @@
+{
+  "books": [
+    {
+      "book": "north",
+      "stages": [
+        {
+          "directory_sync_order": [
+            "seed",
+            "first",
+            "space",
+            "slot",
+            "root",
+            "root_after_rename"
+          ],
+          "generation": 2,
+          "original_receipt_sha256": "f3616f78858d765d2326b073a2b6a28f53812e732bdb89652d709b4f103c39d1",
+          "selector_sha256": "5f1c9f489ce9cdb5acb63ef981551554a090c17d484c0b62e5227750d957d43b",
+          "synced_closed_files": 38
+        },
+        {
+          "directory_sync_order": [
+            "seed",
+            "first",
+            "second",
+            "space",
+            "slot",
+            "root",
+            "root_after_rename"
+          ],
+          "generation": 3,
+          "original_receipt_sha256": "17c3091890e9faaa5c4364710758d6aaf5a0909fc7a9a9ced7b7572d4ac348a3",
+          "selector_sha256": "1002d9824819390bf7f0ef3777646a9342d7a0e276b19ce949ad7bee9393975b",
+          "synced_closed_files": 50
+        }
+      ]
+    },
+    {
+      "book": "south",
+      "stages": [
+        {
+          "directory_sync_order": [
+            "seed",
+            "first",
+            "space",
+            "slot",
+            "root",
+            "root_after_rename"
+          ],
+          "generation": 2,
+          "original_receipt_sha256": "0d8c2e6c12a04736e9893fd0f66f3edcb453bb0cee0202c3022626a830ad8aba",
+          "selector_sha256": "b9b5e3c344706a3f65ad127fd7f94d998541a33fe4cedc0648497144c9a7c760",
+          "synced_closed_files": 38
+        },
+        {
+          "directory_sync_order": [
+            "seed",
+            "first",
+            "second",
+            "space",
+            "slot",
+            "root",
+            "root_after_rename"
+          ],
+          "generation": 3,
+          "original_receipt_sha256": "cdbefada97c7e6e3f9d0bd9c1861e6cade510745911032b9749d33f4dd4d38ab",
+          "selector_sha256": "07c2753495a4a2be7818aadb213da2cf41d7cf9a51da0322b60c3f706e29d160",
+          "synced_closed_files": 50
+        }
+      ]
+    }
+  ],
+  "interruption_or_power_test": false,
+  "ordinary_reference_sha256": "f3ba037594766418a19f784ebb7aec780e9301c2d13377081a0334f24c104980",
+  "product_receipt": false,
+  "sync_owner": "trusted synthetic fixture only",
+  "writer_directory_handles": "path-only"
+}

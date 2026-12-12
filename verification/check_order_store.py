@@ -25,6 +25,7 @@ SELECTED = {
     "native-order-reprepare": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9",
     "order-store-bridge": "6f27586a4913589649499772033d825c90c236e444229638658bfb6fbd475546",
     "order-store-requests": "f3ba037594766418a19f784ebb7aec780e9301c2d13377081a0334f24c104980",
+    "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
 }
 FIXTURES = {
     "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
@@ -47,6 +48,7 @@ def check(lib, sci, area):
     assert sha(thread_baseline) == THREADS
     assert sha(EVIDENCE / "order-store-bridge.json") == SELECTED["order-store-bridge"]
     assert sha(EVIDENCE / "order-store-requests.json") == SELECTED["order-store-requests"]
+    assert sha(EVIDENCE / "order-directory.json") == SELECTED["order-directory"]
     outputs, threaded, selected = {}, {}, {}
     for mode in ("Debug", "ReleaseSafe"):
         exe = area / ("orders-" + mode)
@@ -78,7 +80,9 @@ def check(lib, sci, area):
             "two_submitters_report_sha256": threaded,
             "private_selector_orderly_reopen": "GO",
             "private_selector_typed_requests": "GO",
-            "file_sync_scope": "newly staged test files only, not directories or post-rename durability",
+            "file_sync_scope": "newly staged test files only in the ordinary store-submit path",
+            "private_owner_directory_confirmation": "GO",
+            "directory_sync_scope": "store-confirmed only, trusted fixture owner, ordinary returns",
             "private_selector_reports_sha256": selected,
             "controlled_per_build": schedules["forced"],
             "shared_release_per_build": schedules["together"],
