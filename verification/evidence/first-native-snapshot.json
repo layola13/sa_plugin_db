@@ -1,0 +1,49 @@
+{
+  "atomic_database_backup": false,
+  "cases": {
+    "append": {
+      "acknowledged_epoch": 6,
+      "manifest_before_snapshot": 1,
+      "package_epoch": 6,
+      "package_files": 5,
+      "receipt_log_sha256": "64e8959e0513487f5f37df9b572cbab1c8c33ccd42f229d4a0050a97a5a22226",
+      "receipts": 5,
+      "restore_epoch": 7,
+      "rows": 540,
+      "rows_sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+      "samples": {
+        "17001": null,
+        "5001": -501,
+        "6001": null,
+        "6105": null,
+        "6205": null
+      },
+      "wal_bytes_before_snapshot": 20810
+    },
+    "append_correct_cancel_reissue": {
+      "acknowledged_epoch": 7,
+      "manifest_before_snapshot": 1,
+      "package_epoch": 7,
+      "package_files": 5,
+      "receipt_log_sha256": "e4a7451ec2cdafafafdacc60bbad4cdf3289a1c90c85a6e9e4c0f27bcb4e3af0",
+      "receipts": 6,
+      "restore_epoch": 8,
+      "rows": 648,
+      "rows_sha256": "9aab4f661280d5265d02e7771c3b86603f0cc7fa6b5ea9cb9114a301fea0f9f6",
+      "samples": {
+        "17001": null,
+        "5001": -501,
+        "6001": -60001,
+        "6105": null,
+        "6205": 18315
+      },
+      "wal_bytes_before_snapshot": 29164
+    }
+  },
+  "direct_wal_edits": false,
+  "first_action_after_commit": "sa_db_snapshot",
+  "interruption_or_power_failure_test": false,
+  "native_library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "native_reopens_per_root": 2,
+  "source_checkpoint_allowed": true
+}
