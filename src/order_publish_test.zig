@@ -8,10 +8,11 @@ const reader = @import("order_read_test.zig");
 const Owner = @import("order_directory_test.zig").Owner;
 pub const Confirmation = enum { files, owner_directories };
 const pinned = @import("pinned_wal.zig");
-const space = "private-native-order-input.v1";
+const commit = @import("order_commit.zig");
+const Record = commit.Record;
+const octets = commit.octets;
 const recovery = @import("order_recovery.zig");
 const marker = recovery.marker;
-const Digest = [32]u8;
 
 fn say(bytes: []const u8) !void {
     try std.Io.File.stdout().writeStreamingAll(t.io, bytes);
@@ -21,286 +22,19 @@ fn command() !u8 {
     if (try std.Io.File.stdin().readStreaming(t.io, &.{&buffer}) != 1) return error.ExpectedAction;
     return buffer[0];
 }
-fn hash(data: []const u8) Digest {
-    var out: Digest = undefined;
-    std.crypto.hash.sha2.Sha256.hash(data, &out, .{});
-    return out;
-}
-// A digest must serialize as 32 numeric octets even if valid UTF-8.
-fn octets(data: Digest) [32]u16 {
-    var out: [32]u16 = undefined;
-    for (&out, data) |*slot, b| slot.* = b;
-    return out;
-}
 fn json(a: Allocator, value: anytype) ![]const u8 {
     return std.json.Stringify.valueAlloc(a, value, .{});
 }
 fn child(dir: Dir, comptime name: []const u8) !Dir {
     return dir.openDir(t.io, name, .{ .follow_symlinks = false });
 }
-fn make(dir: Dir, comptime name: []const u8) !Dir {
-    try dir.createDir(t.io, name, .default_dir);
-    return child(dir, name);
-}
 fn read(a: Allocator, dir: Dir, comptime leaf: []const u8) ![]const u8 {
     return dir.readFileAlloc(t.io, leaf ++ ".fixture", a, .limited(8192));
 }
-// Count only successful file syncs on the exact new handles. This does
-// not persist directory entries or the selector rename across power loss.
-const Staging = struct {
-    synced: usize = 0,
-
-    fn write(self: *Staging, dir: Dir, comptime leaf: []const u8, bytes: []const u8) !void {
-        {
-            const file = try dir.createFile(t.io, leaf ++ ".fixture", .{ .exclusive = true });
-            defer file.close(t.io);
-            try file.writeStreamingAll(t.io, bytes);
-            try file.sync(t.io);
-        }
-        self.synced += 1;
-    }
-};
-fn copyPair(staging: *Staging, a: Allocator, from: Dir, to: Dir) !void {
-    inline for (.{ "pair", "orders.schema", "orders.meta", "orders.id", "orders.total", "orders.index", "details.schema", "details.meta", "details.id", "details.line", "details.cents", "details.index" }) |leaf| {
-        try staging.write(to, leaf, try read(a, from, leaf));
-    }
-}
-
-const File = struct { bytes: u64, path: []const u8, sha256: [64]u8 };
-const Field = struct { name: []const u8, stride: u32, ty: []const u8 };
-const Member = struct { epoch: u64, meta_sha: [64]u8, rows: u64, schema_sha: []const u8 };
-
-// Encode the same private canonical metadata as the independent row oracle.
-// No logical label in the metadata is ever used as a file path.
-fn writeMember(staging: *Staging, a: Allocator, from: Dir, to: Dir, comptime pair: bool, before: anytype, image: anytype) !Member {
-    const prefix = if (pair) "details" else "orders";
-    const leaves = if (pair) .{ "details.id", "details.line", "details.cents" } else .{ "orders.id", "orders.total" };
-    const meta = before.meta;
-    try staging.write(to, prefix ++ ".schema", try read(a, from, prefix ++ ".schema"));
-    var fields: [leaves.len]Field = undefined;
-    var files: [leaves.len]File = undefined;
-    inline for (leaves, 0..) |leaf, i| {
-        const col = meta.columns[i];
-        fields[i] = .{ .name = col.name, .stride = col.stride, .ty = col.ty };
-        const raw = image.columns[i].bytes;
-        try staging.write(to, leaf, raw);
-        files[i] = .{ .bytes = raw.len, .path = leaf ++ ".fixture", .sha256 = std.fmt.bytesToHex(hash(raw), .lower) };
-    }
-    const keys = image.index.entries;
-    try staging.write(to, prefix ++ ".index", keys);
-    const index = .{
-        .bytes = keys.len,
-        .column_index = image.index.column_index,
-        .column_index2 = image.index.column_index2,
-        .kind = image.index.kind,
-        .name = meta.indexes[0].name,
-        .path = prefix ++ ".index.fixture",
-        .sha256 = std.fmt.bytesToHex(hash(keys), .lower),
-        .unique = image.index.unique,
-    };
-    const epoch = try std.math.add(u64, meta.epoch, 1);
-    const bytes = try json(a, .{
-        .columns = fields,
-        .epoch = epoch,
-        .indexes = .{index},
-        .locked = false,
-        .magic = meta.magic,
-        .max_rows = meta.max_rows,
-        .next_segment_id = 1,
-        .row_bytes = meta.row_bytes,
-        .row_count = image.rows,
-        .schema_hash = meta.schema_hash,
-        .schema_path = meta.schema_path,
-        .segments = .{.{ .files = files, .id = 0, .rows = image.rows }},
-        .table_name = meta.table_name,
-        .version = meta.version,
-    });
-    try staging.write(to, prefix ++ ".meta", bytes);
-    return .{ .epoch = epoch, .meta_sha = std.fmt.bytesToHex(hash(bytes), .lower), .rows = image.rows, .schema_sha = meta.schema_hash };
-}
-
-const Record = struct {
-    database_sha: [32]u16,
-    decision_sha: [32]u16,
-    generation: u64,
-    headers: u64,
-    lines: u64,
-    order_id: u64,
-    request: struct { content_sha: [32]u16, number: u64 },
-    selected_sha: [32]u16,
-    fn from(source: anytype) Record {
-        return .{
-            .database_sha = octets(source.database_sha),
-            .decision_sha = octets(source.decision_sha),
-            .generation = source.generation,
-            .headers = source.headers,
-            .lines = source.lines,
-            .order_id = source.order_id,
-            .request = .{ .content_sha = octets(source.request.content_sha), .number = source.request.number },
-            .selected_sha = octets(source.selected_sha),
-        };
-    }
-};
-
-fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate, owner: ?Owner) !P.Chosen {
-    const prior = current.receipts orelse return error.MissingHistory;
-    const both = candidate.view;
-    const plan = both.pending;
-    const third = prior.len == 2;
-    // Business keys and request numbers have no role in slot selection.
-    if ((prior.len != 1 and !third) or current.tip.base.generation != prior.len or
-        plan.next_generation != prior.len + 1)
-        return error.OutsideFixture;
-    try plan.verify(current.lookup(plan.request.number), candidate);
-    // Under the original writer lock, before creating even the next slot,
-    // prove every prior decision. A cutoff cannot authorize a later append.
-    if (owner) |trusted| {
-        for (prior) |r| {
-            const proof = try Evidence(P).verify(a, root, trusted, .{ .record = r });
-            if (proof == .unconfirmed) return error.UnconfirmedParent;
-        }
-    }
-    const slot = if (third) try child(root, "next") else try child(root, "first");
-    defer slot.close(t.io);
-    const from = try child(slot, space);
-    defer from.close(t.io);
-    const seed = try child(from, "seed");
-    defer seed.close(t.io);
-    const next = if (third) try make(root, "third") else try make(root, "next");
-    defer next.close(t.io);
-    const to = try make(next, space);
-    defer to.close(t.io);
-    const older = try make(to, "seed");
-    defer older.close(t.io);
-    const previous = try make(to, "first");
-    defer previous.close(t.io);
-    const second = if (third) try make(to, "second") else null;
-    defer if (second) |dir| dir.close(t.io);
-    var staging: Staging = .{};
-    try copyPair(&staging, a, seed, older);
-    if (third) {
-        const first = try child(from, "first");
-        defer first.close(t.io);
-        try copyPair(&staging, a, first, previous);
-        try copyPair(&staging, a, from, second.?);
-    } else {
-        try copyPair(&staging, a, from, previous);
-    }
-    const orders = try writeMember(&staging, a, from, to, false, current.tip.orders, both.orders);
-    const details = try writeMember(&staging, a, from, to, true, current.tip.details, both.details);
-    const pair = try json(a, .{
-        .book = if (current.tip.south) @as([]const u8, "south") else "north",
-        .details = details,
-        .generation = plan.next_generation,
-        .orders = orders,
-        .parent_sha = octets(plan.parent.selected_sha),
-        .tag = "private_order_input_v1",
-    });
-    try staging.write(to, "pair", pair);
-    const selected = hash(pair);
-    const receipt: P.Receipt = .{
-        .database_sha = plan.parent.database_sha,
-        .generation = plan.next_generation,
-        .selected_sha = selected,
-        .decision_sha = plan.decision_sha,
-        .request = plan.request,
-        .order_id = std.mem.readInt(u64, both.orders.columns[0].bytes[@as(usize, @intCast(plan.parent.orders.rows)) * 8 ..][0..8], .little),
-        .headers = both.orders.rows - plan.parent.orders.rows,
-        .lines = both.details.rows - plan.parent.details.rows,
-    };
-    var records: [3]Record = undefined;
-    for (prior, 0..) |r, i| records[i] = Record.from(r);
-    records[prior.len] = Record.from(receipt);
-    const history = try json(a, .{
-        .records = records[0 .. prior.len + 1],
-        .selected_sha = octets(selected),
-        .tag = "private_order_receipts_v1",
-    });
-    try staging.write(to, "history", history);
-    const staged = try reader.load(P, init, a, to, selected, hash(history));
-    try t.expectEqualDeep(receipt, (try candidate.reconcile(staged.lookup(plan.request.number))).chosen.record);
-    const selector = try json(a, .{
-        .history_sha = octets(hash(history)),
-        .selected_sha = octets(selected),
-        .slot = if (third) @as([]const u8, "third") else "next",
-        .tag = "private_order_selector_v1",
-    });
-    try staging.write(root, "pending", selector);
-    const before = try reader.openSelectedAt(P, init, a, root);
-    try plan.verify(before.lookup(plan.request.number), candidate);
-    // 12 leaves for each historical pair (including the seed), then
-    // 12 for the new pair, one complete history, one pending selector.
-    try t.expectEqual(@as(usize, 14) + 12 * @as(usize, @intCast(plan.next_generation)), staging.synced);
-    if (owner) |o| try o.staged(root, next, to, older, previous, second, staging.synced, hash(selector));
-    try root.rename("pending.fixture", root, "selected.fixture", t.io);
-    // Visibility is not a receipt. After selection a missing confirmation
-    // can never be interpreted as a safe absence.
-    if (owner) |o| o.selected(root, hash(selector)) catch return error.CommitUncertain;
-    const after = try reader.openSelectedAt(P, init, a, root);
-    const chosen_result = try candidate.reconcile(after.lookup(plan.request.number));
-    try t.expectEqualDeep(receipt, chosen_result.chosen.record);
-    return chosen_result.chosen;
-}
-
-// Only this test-only boundary can turn a selected record into a durable
-// result. The independent owner has to recognize that exact root, request,
-// generation and complete record digest, including the database and decision.
-// A successful lookup never implies that the submitting client got a reply.
-fn Evidence(comptime P: type) type {
-    return struct {
-        const Durable = struct { chosen: P.Chosen };
-        const Original = struct { proof: Durable };
-        const Verified = union(enum) { historical, unconfirmed, confirmed: Durable };
-
-        fn verify(a: Allocator, root: Dir, owner: Owner, picked: P.Chosen) !Verified {
-            const r = picked.record;
-            const raw = try json(a, Record.from(r));
-            return switch (try owner.lookup(root, r.request.number, r.generation, hash(raw))) {
-                .historical => if (r.generation == 1) .historical else error.UnverifiedReceipt,
-                .unconfirmed => .unconfirmed,
-                .confirmed => if (r.generation > 1) .{ .confirmed = .{ .chosen = picked } } else error.UnverifiedReceipt,
-            };
-        }
-
-        fn payload(a: Allocator, picked: P.Chosen) !void {
-            try say(try json(a, Record.from(picked.record)));
-            try say("\n");
-        }
-
-        // The files-only driver can report a selection, never an ACK.
-        fn visible(a: Allocator, comptime kind: enum { chosen, published, historical }, picked: P.Chosen) !void {
-            try say(@tagName(kind) ++ " ");
-            try payload(a, picked);
-        }
-
-        fn confirmed(a: Allocator, proof: Durable) !void {
-            try say("confirmed ");
-            try payload(a, proof.chosen);
-        }
-
-        fn original(a: Allocator, result: Original) !void {
-            try say("original ");
-            try payload(a, result.proof.chosen);
-        }
-
-        fn existing(a: Allocator, root: Dir, owner: ?Owner, picked: P.Chosen, reading: bool) !void {
-            const trusted = owner orelse return visible(a, .chosen, picked);
-            switch (try verify(a, root, trusted, picked)) {
-                .historical => return visible(a, .historical, picked),
-                .unconfirmed => return say("unconfirmed\n"),
-                .confirmed => |proof| if (reading) return confirmed(a, proof) else return original(a, .{ .proof = proof }),
-            }
-        }
-
-        fn published(a: Allocator, root: Dir, owner: ?Owner, picked: P.Chosen) !void {
-            const trusted = owner orelse return visible(a, .published, picked);
-            // Reopen and confirm the exact receipt even after the sync barrier.
-            const result = verify(a, root, trusted, picked) catch return error.CommitUncertain;
-            if (result != .confirmed) return error.CommitUncertain;
-            try say("published ");
-            try payload(a, result.confirmed.chosen);
-        }
-    };
+fn writeReceipt(a: Allocator, comptime label: []const u8, picked: anytype) !void {
+    try say(label ++ " ");
+    try say(try json(a, Record.from(picked.record)));
+    try say("\n");
 }
 
 fn owned(a: Allocator) !Dir {
@@ -382,7 +116,7 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
     const current = try reader.openSelectedAt(P, init, a, root);
     const checked = current.lookup(number);
     switch (try original.reconcile(checked)) {
-        .chosen => |picked| return Evidence(P).visible(a, .chosen, picked),
+        .chosen => |picked| return writeReceipt(a, "chosen", picked),
         .reprepare => {
             try say("reprepare\n");
             // Ordinary stale submissions still stop at reprepare. Only the
@@ -401,18 +135,18 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
             const new = replacement.view.pending;
             try t.expectEqualDeep(old.request, new.request);
             try t.expect(!std.meta.eql(old.decision_sha, new.decision_sha));
-            const receipt = try publish(P, init, a, root, latest, &replacement, null);
+            const receipt = try commit.selectFilesForTest(P, init, a, root, latest, &replacement);
             const selected = try reader.openSelectedAt(P, init, a, root);
             try t.expectEqualDeep(receipt, (try original.reconcile(selected.lookup(number))).chosen);
-            try Evidence(P).visible(a, .published, receipt);
+            try writeReceipt(a, "published", receipt);
         },
         .candidate_current => {
             if (action != 'c') return error.ExpectedAction;
             var fresh = try P.materialize(t.allocator, checked, current.tip.orders, current.tip.details, parts);
             defer fresh.deinit();
             try original.view.pending.verify(checked, &fresh);
-            const receipt = try publish(P, init, a, root, current, &fresh, null);
-            try Evidence(P).visible(a, .published, receipt);
+            const receipt = try commit.selectFilesForTest(P, init, a, root, current, &fresh);
+            try writeReceipt(a, "published", receipt);
         },
     }
 }
@@ -466,18 +200,49 @@ pub fn query(comptime P: type, comptime init: type, comptime Book: type, a: Allo
     const book = try reopen(P, init, Book, root);
     defer book.destroy();
     const picked = book.read().chosen(id) orelse return say("not_selected\n");
-    return Evidence(P).existing(a, root, owner, picked, true);
+    switch (try commit.Evidence(P).verify(a, root, owner, picked)) {
+        .historical => return writeReceipt(a, "historical", picked),
+        .unconfirmed => return say("unconfirmed\n"),
+        .confirmed => |proof| return writeReceipt(a, "confirmed", proof.chosen),
+    }
 }
 
-// The only writer remains publish() above. Imported books are immutable
-// projections, not memory selections and not independent per-table stores.
+// The test transport can format a result, never assemble a confirmation.
+// Exercise exactly the same session and require one submission per session.
+fn submitConfirmed(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, root: Dir, id: u64, parts: []const P.Part) !void {
+    const Session = commit.ForStore(P, init, Book, Owner);
+    var session = try Session.open(t.allocator, .private_order_publisher_v1, root, try Owner.attach(root));
+    defer session.close();
+    const held = session.read();
+    const before = try describe(a, held);
+    var result = try session.submit(id, parts);
+    defer result.deinit();
+    try t.expectError(error.SessionConsumed, session.submit(id, parts));
+    try t.expectEqualStrings(before, try describe(a, held));
+    try t.expectEqualStrings(before, try describe(a, session.read()));
+    switch (result) {
+        .published => |accepted| {
+            const current = accepted.selected.read();
+            try t.expectEqualDeep(accepted.proof.chosen, current.chosen(id) orelse return error.MissingReceipt);
+            const after = try describe(a, current);
+            try writeReceipt(a, "published", accepted.proof.chosen);
+            try say(before);
+            try say("\n");
+            try say(after);
+            try say("\n");
+        },
+        .original => |original| return writeReceipt(a, "original", original.proof.chosen),
+        .historical => |picked| return writeReceipt(a, "historical", picked),
+        inline else => |_, status| return say(@tagName(status) ++ "\n"),
+    }
+}
+
+// File-only compatibility runs do not own any directory confirmation.
 pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, number: ?u64, parts: []const P.Part, confirmation: Confirmation) !void {
     const root = try owned(a);
     defer root.close(t.io);
-    const owner: ?Owner = switch (confirmation) {
-        .files => null,
-        .owner_directories => try Owner.attach(root),
-    };
+    if (confirmation == .owner_directories)
+        return submitConfirmed(P, init, Book, a, root, number orelse return error.ExpectedRequest, parts);
     const book = try reopen(P, init, Book, root);
     defer book.destroy();
     const held = book.read();
@@ -490,36 +255,29 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
         else => return err,
     };
     defer draft.deinit();
-    if (draft == .chosen) return Evidence(P).existing(a, root, owner, draft.chosen, false);
+    if (draft == .chosen) return writeReceipt(a, "chosen", draft.chosen);
     try t.expectError(error.ExternalSelectionOnly, book.select(&draft.pending));
     const candidate = book.forPublisher(&draft.pending) catch |err| switch (err) {
         error.HistoryFull => return say("full\n"),
         else => return err,
     };
 
-    const file = pinned.lock(t.io, root.handle, "PrivateOrderPair", .nonblocking) catch |err| switch (err) {
-        error.Locked => if (owner != null) return say("busy\n") else return err,
-        else => return err,
-    };
+    const file = try pinned.lock(t.io, root.handle, "PrivateOrderPair", .nonblocking);
     defer file.close(t.io);
     defer file.unlock(t.io);
     const current = try reader.openSelectedAt(P, init, a, root);
-    const check = current.lookup(id);
-    switch (try candidate.reconcile(check)) {
-        .chosen => |picked| return Evidence(P).existing(a, root, owner, picked, false),
+    switch (try candidate.reconcile(current.lookup(id))) {
+        .chosen => |picked| return writeReceipt(a, "chosen", picked),
         .reprepare => return say("reprepare\n"),
         .candidate_current => {},
     }
-    const receipt = publish(P, init, a, root, current, candidate, owner) catch |err| switch (err) {
-        error.UnconfirmedParent => return say("unconfirmed\n"),
-        else => return err,
-    };
+    const receipt = try commit.selectFilesForTest(P, init, a, root, current, candidate);
     const next = try reopen(P, init, Book, root);
     defer next.destroy();
     try t.expectEqualDeep(receipt, next.read().chosen(id) orelse return error.MissingReceipt);
     try t.expectEqualStrings(before, try describe(a, held));
     try t.expectEqualStrings(before, try describe(a, book.read()));
-    try Evidence(P).published(a, root, owner, receipt);
+    try writeReceipt(a, "published", receipt);
     try say(before);
     try say("\n");
     try say(try describe(a, next.read()));
@@ -535,7 +293,7 @@ fn reconcileSelection(comptime P: type, a: Allocator, root: Dir, owner: Owner, s
     var verified: [3]P.Receipt = undefined;
     for (selected.receipts, 1..) |r, generation| {
         const picked = selected.chosen(r.request.number) orelse return .{};
-        switch (try Evidence(P).verify(a, root, owner, picked)) {
+        switch (try commit.Evidence(P).verify(a, root, owner, picked)) {
             .historical => if (generation == 1) {
                 verified[0] = picked.record;
             } else return .{},
