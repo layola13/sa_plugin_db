@@ -1,7 +1,7 @@
 # 订单发布预检：原生结果匹配，正式受管读仍阻塞
 
-两次各自生成新账本，输出逐字节相同，退出码均为 **3**。这不是发版成功码。
-[预检脚本](../verification/check_order_release.py)限定 [DB 6629abe4 的 src](https://github.com/layola13/sa_plugin_db/tree/6629abe46172e4dd9a196fa156c7de936ec03de6/src)
+**重新核对：** [单根内存试验](order-native-pilot.zh-CN.md#单根内存存储的放行条件)落地后，发行库字节、名称和普通恢复结果未变。预检退出 **3**，不是发版成功码。
+[预检脚本](../verification/check_order_release.py)限定 [DB 6b255c9c 的 src](https://github.com/layola13/sa_plugin_db/tree/6b255c9c612652d41151846d3c474a07039b1d22/src)
 及 [SCI 79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。
 Linux x86-64、Zig 0.17.0、ReleaseSafe 新构建 5/5；发布库与[基线](../verification/evidence/order-pilot-authority.json)
 逐字节相同，321 个 SDK 名称与接口及门面一致。仅原生测试加载这个库，未安装或启动插件。
@@ -25,6 +25,7 @@ zig build -j2 -Doptimize=ReleaseSafe -Dsa-repo-root="$SCI" --cache-dir "$WORK/bu
 python3 -B verification/check_order_release.py "$WORK/release/lib/libdb.so" "$SCI" "$WORK"
 ```
 
-标准输出 JSON 的 SHA-256：`43fc880aae25c8757fd890845996f9a7ce15be861225355eaf1f438c042a1142`。
+与[旧版](https://github.com/layola13/sa_plugin_db/blob/855090341153afae8868616fb743406b38c53b4e/docs/order-release-preflight.zh-CN.md)对照，输出只有 DB 源码树摘要变化。旧版两轮 JSON 的 SHA-256：`43fc880aae25c8757fd890845996f9a7ce15be861225355eaf1f438c042a1142`。
+新版 JSON SHA-256：`123bb6a17e0b6488299dd689edabc57e22fd6c264b097d1555d2a56ea26a7f9f`。
 仅“记录完整、原生匹配且正式阻塞”返回 3，其他异常需独立查明。制品或源树变动须重新核准基线，不自动接受。
 范围不含全 SDK 行为、设备掉电、现场数据库或迁移。

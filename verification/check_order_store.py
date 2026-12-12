@@ -1,0 +1,82 @@
+"""One go/no-go decision for the private in-process order store only.
+
+Inputs are a previously built, pinned release library, its SCI checkout,
+and disposable local work space. No DB path, product loader or migration.
+Process exit 0 applies ONLY to this opt-in memory experiment.
+"""
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+
+from check_order_release import EVIDENCE, REPO, inventory, sha
+
+
+PILOT = "48dd49bdf2ea08ee18ba7068e256e16ca8c170a5f8e81a691b7c26d3298bacc1"
+FIXTURES = {
+    "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
+    "native-corrected-restore": "db8c7d226f36e185bfaddf9143fbe5d6fdc47b5faa6ea466d5742cdac4821cd6",
+}
+
+
+def report(name, binary, area):
+    script = REPO / "verification" / ("check_" + name.replace("-", "_") + ".py")
+    return subprocess.check_output([sys.executable, "-B", script, binary, area],
+                                   cwd=REPO, timeout=300)
+
+
+def check(lib, sci, area):
+    artifacts = inventory(lib, sci)
+    baseline = EVIDENCE / "native-order-pilot.json"
+    assert sha(baseline) == "fc25edcbe4f5c179fd578ecb6ba87c2814d4f53ae1ef030514c25e46bc0b024c"
+    original = json.loads(baseline.read_bytes())
+    outputs = {}
+    for mode in ("Debug", "ReleaseSafe"):
+        exe = area / ("orders-" + mode)
+        subprocess.run(["zig", "test", "-O", mode, "--cache-dir", area / "cache",
+                        "--dep", "sio", "-Mroot=src/table.zig", "-Msio=" + str(sci / "src/sa_io.zig"),
+                        "-lc", "--test-filter", "native order input:", "--test-no-exec",
+                        "-femit-bin=" + str(exe)], cwd=REPO, check=True, timeout=600)
+        data = report("native-order-pilot", exe, area)
+        outputs[mode] = sha256(data).hexdigest()
+        assert outputs[mode] == PILOT, mode
+        cases = json.loads(data)["cases"]
+        assert cases == original["cases_per_mode"]
+        counts = Counter(v for case in cases for v in case["outcomes"])
+        assert counts == original["outcomes_per_mode"]
+    for name, digest in FIXTURES.items():
+        path = EVIDENCE / (name + ".json")
+        assert sha(path) == digest, name
+        assert report(name, lib, area) == path.read_bytes(), name
+    assert inventory(lib, sci) == artifacts
+    return {"internal_memory_store": "GO", "release_cutover": "NO-GO",
+            "artifacts": artifacts, "memory_report_sha256": outputs,
+            "outcomes_per_build": dict(counts), "ordinary_native_report_sha256": FIXTURES,
+            "durability_or_parallel_schedule_tested": False, "formal_managed_reads_executed": 0}
+
+
+def main():
+    if not __debug__ or sys.platform != "linux" or platform.machine() != "x86_64":
+        raise SystemExit("requires Linux x86-64 and ordinary assertions")
+    if any(v in os.environ for v in ("SA_DB_UNSAFE_NO_SYNC", "SA_PLUGIN_DEV")):
+        raise SystemExit("requires ordinary durability and no development loader")
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("lib", "sci", "work"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    lib, sci, work = (p.resolve(strict=True) for p in (args.lib, args.sci, args.work))
+    assert work.is_dir() and work not in (REPO, sci)
+    with tempfile.TemporaryDirectory(prefix="private-order-store-", dir=work) as scratch:
+        os.environ["TMPDIR"] = scratch
+        result = check(lib, sci, Path(scratch))
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

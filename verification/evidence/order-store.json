@@ -1,0 +1,31 @@
+{
+  "artifacts": {
+    "db_src_tree": "12b8cdc10724052399df732c6e56c52733a3b400",
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
+    "sci": "79780b44851da24e4645309305debe830a0df9f7",
+    "sdk_names": 321
+  },
+  "durability_or_parallel_schedule_tested": false,
+  "formal_managed_reads_executed": 0,
+  "internal_memory_store": "GO",
+  "memory_report_sha256": {
+    "Debug": "48dd49bdf2ea08ee18ba7068e256e16ca8c170a5f8e81a691b7c26d3298bacc1",
+    "ReleaseSafe": "48dd49bdf2ea08ee18ba7068e256e16ca8c170a5f8e81a691b7c26d3298bacc1"
+  },
+  "ordinary_native_report_sha256": {
+    "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
+    "native-corrected-restore": "db8c7d226f36e185bfaddf9143fbe5d6fdc47b5faa6ea466d5742cdac4821cd6"
+  },
+  "outcomes_per_build": {
+    "accepted": 6,
+    "cancelled": 4,
+    "conflict": 4,
+    "constraint": 2,
+    "full": 2,
+    "original": 8,
+    "unavailable": 4,
+    "uncertain": 4
+  },
+  "release_cutover": "NO-GO"
+}
