@@ -87,8 +87,12 @@ fn check(a: std.mem.Allocator, job: Case) !void {
         .broker_call = broker.runtimeBrokerCall,
         .broker_ctx = &scope,
     };
-    // Same exported DB callback as the existing init ABI unit, with the
-    // actual runtime broker instead of a test implementation of publication.
+    try checkCommand(a, &ctx, args.items, job.omit != null);
+}
+
+/// Keep the command ABI, both output streams and refusal assertions identical
+/// for the ordinary interface and read-only descriptor tests.
+pub fn checkCommand(a: std.mem.Allocator, ctx: *const api.Context, args: []const [*:0]const u8, denied: bool) !void {
     const desc = db.saasm_plugin_descriptor_v1;
     try t.expectEqual(api.abi_version, desc.abi_version);
     try t.expectEqual(@sizeOf(api.PluginDescriptor), desc.descriptor_size);
@@ -96,9 +100,9 @@ fn check(a: std.mem.Allocator, job: Case) !void {
     var stderr: Capture = .{ .a = a };
     var code: u8 = 255;
     const handle = desc.handle_command orelse return error.NoCommand;
-    const status = handle(&ctx, args.items.ptr, args.items.len, stdout.stream(), stderr.stream(), &code);
+    const status = handle(ctx, args.ptr, args.len, stdout.stream(), stderr.stream(), &code);
     try t.expectEqual(@backingInt(api.AbiStatus.ok), status);
-    if (job.omit != null) {
+    if (denied) {
         try t.expectEqual(1, code);
         try t.expectEqual(0, stdout.bytes.items.len);
         try t.expect(std.mem.containsAtLeast(u8, stderr.bytes.items, 1, "access denied"));

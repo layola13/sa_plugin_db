@@ -13,6 +13,7 @@ Linux x86-64、Zig 0.17.0、ReleaseSafe 新构建 5/5；发布库与[基线](../
 | [首次建索引](first-order-indexes.zh-CN.md) | 独立运行，不计入预检退出码。三种声明一次升至第 5 代，两种唯一约束拒绝仍为第 4 代，五组分别保留 218 笔。 |
 | [单表](../verification/check_order_release.py#L98-L147) | 核对 7 张回执、原始和更正后的关闭快照，分别恢复到新根。两条代次链 6→7→8、8→9→10。各自追加 108 单后，独立新读者已读到 648 行，原持有者仍是完整 540 行；共享订单分别为 −501、95502 分。逐行字节及每次扫描 1004 个索引命中/未命中检查与[原基线](../verification/evidence/closed-order-snapshot.json)一致。 |
 | [两张独立快照](../verification/check_order_release.py#L150-L168) | 表头和明细分别保存，按两个顺序恢复，每次独立重开两次。4 单、7 明细、1785 分，11 个命中、10 个未命中、无孤行，逐单与[原基线](../verification/evidence/closed-order-pair.json)一致。不是跨表原子备份。 |
+| [四个静态读命令与接口替换](managed-read-authority.zh-CN.md) | 独立运行，非正式加载。每种构建各 52 个只读回调检查（含 48 个许可拒绝），另有 22 个初始化及替换检查，后者报告与原参照相同。 |
 | [命令分类](../verification/order_release_routes.zig)和内存 SELECT | 8 族、9 条路由，包括 4 种表读；维护用的 verify、snapshot、restore 不属于受管命令。另过 2 条纯内存解析、持有与重新授权单测。不是正式 CLI 读。 |
 
 正式业务读本轮执行 **0 次**。使用[已钉版的正式加载诊断](../verification/evidence/order-pilot-lifetime.json)标明宿主缺口；

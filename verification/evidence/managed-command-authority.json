@@ -1,0 +1,63 @@
+{
+  "builds": [
+    "Debug",
+    "ReleaseSafe"
+  ],
+  "common": {
+    "checked_snapshots": 52,
+    "digest": "2a92cb8392db0def0177e43952d56fd3a63cc4f5aa9dd621180f828afd544960",
+    "exact_successes": 4,
+    "expected": {
+      "checkpointed": {
+        "columns": [
+          "TOTAL"
+        ],
+        "epoch": 3,
+        "rows": [],
+        "view": "checkpointed-manifest",
+        "wal_tip": "not-read"
+      },
+      "current": {
+        "columns": [
+          "TOTAL"
+        ],
+        "epoch": 4,
+        "rows": [
+          [
+            -501
+          ]
+        ],
+        "view": "current-locked",
+        "wal_tip": "read"
+      },
+      "row": "view: checkpointed-manifest\nwal_tip: not-read\nepoch: 3\nrow_index: 2\nrow_hex: 2f0100000000000088ffffffffffffff\n",
+      "status": "view: checkpointed-manifest\nwal_tip: not-read\nrow_count: 4\nsegment_count: 2\nepoch: 3\nlocked: false\n"
+    },
+    "refused": 48
+  },
+  "formal_calls": 0,
+  "grant_sources": [
+    "caller",
+    "policy"
+  ],
+  "native_receipt": {
+    "batch": 5,
+    "epoch": 4,
+    "rows": 112
+  },
+  "pins": {
+    "db_src_tree": "4f2f7d3abfa12cc7184aed0e3a4c13987be40e5e",
+    "library_sha256": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+    "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
+    "sci": "79780b44851da24e4645309305debe830a0df9f7",
+    "sdk_names": 321
+  },
+  "required_per_source": {
+    "checkpointed": 6,
+    "current": 12,
+    "row": 4,
+    "status": 2
+  },
+  "scope": "static DB callback and SCI broker only; no formal loading",
+  "wal_bytes": 4162
+}

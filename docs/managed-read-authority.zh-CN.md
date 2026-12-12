@@ -75,3 +75,27 @@ cmp "$WORK/init.json" verification/evidence/managed-init-authority.json
 ```
 
 本轮源码与库已更新，初始化和读取对照仅这两个固定摘要变化。SCI 仍在[安装证据](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/remote.zig#L131-L140)标记隔离未执行，[正式装载](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/runtime_frontends.zig#L248-L260)必须有真实隔离证据。受管授权测试没有让该条件成立，未启动正式插件。
+
+## 四个读命令的实际静态回调：同一笔订单，两种视图
+
+这轮使用同一个[命令回调和输出断言](../verification/managed_init_authority.zig#L94-L115)。[只读夹具](../verification/managed_command_authority.zig)把带精确读取选项的命令交给 DB 的 `handle_command`，经过 `runManagedStatus`、`runManagedRow` 或 `runManagedSelect`，由 SCI 的实际 broker 核对两套独立许可。不是直接调用底层读取器。初始化、接口创建及替换在共用回调后重新核对，两种构建各 22 项，输出报告与原参照逐字节相同。
+
+先用已钉版原生库写入两段 4 笔，清单在第 3 代。另一进程再写入 108 笔，获得第 4 代 112 行回执，WAL 4,162 字节。此后只执行读命令，末尾清单和日志仍保持原样。
+
+| 命令 | 每一层需要的精确读取项 | 完整许可下的输出 | 逐项少一个许可的拒绝总数 |
+|---|---:|---|---:|
+| `status --checkpointed` | 2 | 第 3 代，4 行 2 段，未锁定 | 4 |
+| `row 2 --checkpointed` | 4 | 第 3 代的 303 号订单，−120 分，核对完整行字节 | 8 |
+| `select --checkpointed` | 6 | 第 3 代，5001 号尚不存在 | 12 |
+| `select --current` | 12 | 第 4 代，5001 号 −501 分 | 24 |
+
+[Debug 与 ReleaseSafe 各 52 项](../verification/evidence/managed-command-authority.json)：4 次成功、48 次退出码 1 且提示拒绝、无业务输出。包括查无记录的查询，缺权时也不得输出空结果冒充真缺席。每次比较调用目录、项目目录及文件状态，忽略读取时间，无变更。
+
+```sh
+python3 -B verification/check_managed_command_authority.py "$LIB" "$SCI" "$WORK" >"$WORK/command.json"
+cmp "$WORK/command.json" verification/evidence/managed-command-authority.json
+```
+
+**仍然不能发布。** [SCI 当前安装记录](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/remote.zig#L120-L143)没有可验证的强制隔离，[正式加载](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/runtime_frontends.zig#L248-L261)仍会拒绝。这里使用编译到测试单元的可信代码，真实插件加载次数为 0。下一步须由受支持宿主建立强制隔离并核实当前实例的插件身份、执行策略和目录对象，然后从正式入口重跑上表及替换拒绝；不能用单元测试结果补写正式凭据。
+
+**另一项 DB 侧限制：** [现读入口](../src/published_status.zig#L228-L254)目前只接收零索引或单一唯一 u64 键（另有行宽、列数和类型限制）。[原生建第二索引成功](first-order-indexes.zh-CN.md)不代表同一张表可用受管现读。若要支持，最小独立步骤是在受信测试中先证明同一代已授权的完整行扫描能给出与原生读相同的结果，且不读未授权的辅助索引文件；未获证明前必须返回不可用，不向旧视图降级。
