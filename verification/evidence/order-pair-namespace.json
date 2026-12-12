@@ -1,0 +1,110 @@
+{
+  "all_views_match_exact_signed_rows": true,
+  "binary_sha256": {
+    "Debug": "193a4e6583dd5ab2b6169aaa9e92af5397ac65c51ce1f92eae0e946e31c0c5d6",
+    "ReleaseSafe": "560a933c6ddbdcbbc55a0b202a7a5b2853b0767ea6712514d63bcddcbcb329c9"
+  },
+  "cases": [
+    {
+      "book": "north",
+      "first": "orders",
+      "outcome": "cancel",
+      "rows": [
+        4,
+        7
+      ],
+      "selected_generation": 0,
+      "total_cents": 1785
+    },
+    {
+      "book": "north",
+      "first": "orders",
+      "outcome": "publish",
+      "rows": [
+        5,
+        9
+      ],
+      "selected_generation": 1,
+      "total_cents": 2205
+    },
+    {
+      "book": "north",
+      "first": "details",
+      "outcome": "cancel",
+      "rows": [
+        4,
+        7
+      ],
+      "selected_generation": 0,
+      "total_cents": 1785
+    },
+    {
+      "book": "north",
+      "first": "details",
+      "outcome": "publish",
+      "rows": [
+        5,
+        9
+      ],
+      "selected_generation": 1,
+      "total_cents": 2205
+    },
+    {
+      "book": "south",
+      "first": "orders",
+      "outcome": "cancel",
+      "rows": [
+        4,
+        7
+      ],
+      "selected_generation": 0,
+      "total_cents": 1785
+    },
+    {
+      "book": "south",
+      "first": "orders",
+      "outcome": "publish",
+      "rows": [
+        5,
+        9
+      ],
+      "selected_generation": 1,
+      "total_cents": 2205
+    },
+    {
+      "book": "south",
+      "first": "details",
+      "outcome": "cancel",
+      "rows": [
+        4,
+        7
+      ],
+      "selected_generation": 0,
+      "total_cents": 1785
+    },
+    {
+      "book": "south",
+      "first": "details",
+      "outcome": "publish",
+      "rows": [
+        5,
+        9
+      ],
+      "selected_generation": 1,
+      "total_cents": 2205
+    }
+  ],
+  "durability_exercised": false,
+  "fresh_read_processes": 80,
+  "product_engine": false,
+  "raw_result_sha256": "a8fd0546c4beab5e7651022dbd75c4f583b6ea185c0943959cab8b830923cfa8",
+  "read_identity_and_bytes_unchanged": true,
+  "scope": "private fixture, serial owners and normal reopens only",
+  "sources_sha256": {
+    "verification/check_order_pair_namespace.py": "72a7d62578d1580c3978b0d38385c2a56043039ac65d88b2da5ea4bd031db4bf",
+    "verification/order_pair_namespace.zig": "978b2595103eae6af92cf5f6b21c10eb7f12a5a3fa46b645d9c10ceee763329d",
+    "verification/owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "verification_base": "6a6487b89c6db4ce8438dd1c393f0285d7b97fab",
+  "zig": "0.17.0"
+}

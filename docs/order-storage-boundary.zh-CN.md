@@ -59,3 +59,36 @@
    证据时保持未完成；正常重开不等于掉电验证。仍须满足[完整发布条件](order-sqlite-exit-gate.zh-CN.md)。
 
 以上四步目前都不是已交付的生产能力。
+
+## 进度一：全新私有目录的准备与正常重开
+
+[独立 Zig 程序](../verification/order_pair_namespace.zig)只接受固定测试命令，
+不接受数据库路径。请只由[验证驱动](../verification/check_order_pair_namespace.py)在
+自建的空目录中运行。它使用独立的 `private-order-proof.v1` 目录、测试专用类型标记和
+固定的 `*-proof` 文件，不生成旧表清单、WAL 或 SDK 可以直接使用的表，也不调用旧 SDK。
+此格式仅用于验证，不是拟议的发行格式。
+
+```sh
+# WORK 指向已存在的独立工作盘目录。Zig 0.17.0，Linux。
+for mode in ReleaseSafe Debug; do
+  zig build-exe verification/order_pair_namespace.zig --cache-dir "$WORK/zig-cache" \
+    -O "$mode" -lc -femit-bin="$WORK/order-pair-$mode"
+  python3 verification/check_order_pair_namespace.py "$WORK/order-pair-$mode" "$WORK"
+done
+```
+
+从 4 单 7 行起，一个所有者逐个运行命令，每个命令由一个全新进程正常完成。
+先写入一份候选表，再写另一份，最后准备一份候选决定。它记录前一选择的 SHA-256、
+两表的角色、版本、行数、长度和 SHA-256，以及拟议回执。直到选定前，普通读取只会
+打开 `selected.pair-proof` 所指定的旧版本。选定时只在同一目录内对根选择器做一次
+重命名。取消时将草稿另存为未选中的文件，原选择器完全不动。没有依靠两次提交。
+
+[实测记录](../verification/evidence/order-pair-namespace.json)：每种构建各跑两个账簿、
+表头先或明细先、选定或取消，共 8 组。初建、第一份候选、第二份候选、准备完成和
+最终决定五个阶段，各用两个独立新进程正常重开，共 80 次读进程。每次检查完整行值、
+两份摘要、归属、旧对象和回执；读取不改变目录对象、文件身份、修改时间或内容。
+选定时得到 5 单 9 行、2205 分；取消后仍为 4 单 7 行、1785 分。两种构建结果一致。
+
+这证明的是串行测试所有者正常关闭后，按一个根读取两份匹配影像。不做持久化屏障，
+未验证并发写者、重启恢复、设备持久性、跨进程持读回收、权限或正式数据库接入；
+不能据此升级订单发布条件 C、D、E。
