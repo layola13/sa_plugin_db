@@ -1,0 +1,135 @@
+{
+  "binary_sha256": {
+    "Debug": "c7051e6f1de4ff9df439c82a9d2aaf00dfd1707571303daa0a199dd66fd8c189",
+    "ReleaseSafe": "76f40751ba1a21c1bd3b3b131f4c128a2a69462c4f17079a8c9d24a23b8775d3"
+  },
+  "cancelled_without_receipt": 4,
+  "cases": [
+    {
+      "action": "cancel",
+      "book": "north",
+      "id": 8305,
+      "receipt": null,
+      "rows": [
+        4,
+        7
+      ]
+    },
+    {
+      "action": "select",
+      "book": "north",
+      "id": 8305,
+      "receipt": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8305
+      },
+      "rows": [
+        5,
+        9
+      ]
+    },
+    {
+      "action": "cancel",
+      "book": "north",
+      "id": 8306,
+      "receipt": null,
+      "rows": [
+        4,
+        7
+      ]
+    },
+    {
+      "action": "select",
+      "book": "north",
+      "id": 8306,
+      "receipt": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8306
+      },
+      "rows": [
+        5,
+        9
+      ]
+    },
+    {
+      "action": "cancel",
+      "book": "south",
+      "id": 8305,
+      "receipt": null,
+      "rows": [
+        4,
+        7
+      ]
+    },
+    {
+      "action": "select",
+      "book": "south",
+      "id": 8305,
+      "receipt": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8305
+      },
+      "rows": [
+        5,
+        9
+      ]
+    },
+    {
+      "action": "cancel",
+      "book": "south",
+      "id": 8306,
+      "receipt": null,
+      "rows": [
+        4,
+        7
+      ]
+    },
+    {
+      "action": "select",
+      "book": "south",
+      "id": 8306,
+      "receipt": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8306
+      },
+      "rows": [
+        5,
+        9
+      ]
+    }
+  ],
+  "durability_exercised": false,
+  "identical_confirmations_without_rewrite": 8,
+  "lookup_changes_files": false,
+  "original_receipts": 4,
+  "other_id_capacity_refusals": 8,
+  "production_engine": false,
+  "raw_result_sha256": "44854803333c40396c13e627c2a9ed37b5129a47f5c8671bced8530b94e8a7fc",
+  "regression_sha256": {
+    "backup_set": "591df68f8222ab03bc3436e3310f87798377d3827072b0270edf5868071b179f",
+    "held_pair": "c5c6db695837bdb39892b2d65640133004a45e2a79f6f88be90d550efc82cff0",
+    "pair_namespace": "a8fd0546c4beab5e7651022dbd75c4f583b6ea185c0943959cab8b830923cfa8"
+  },
+  "same_id_conflict_without_receipt": 8,
+  "scope": "one selected immutable sale per private namespace; serial writer only",
+  "sources_sha256": {
+    "verification/check_order_pair_namespace.py": "72a7d62578d1580c3978b0d38385c2a56043039ac65d88b2da5ea4bd031db4bf",
+    "verification/check_order_request_receipt.py": "0c9afd9da95ebd8c3dd2024e46f9b8240ea908d086524b7dd564142fff2a74c7",
+    "verification/order_pair_namespace.zig": "6d7a1643f3f4fc70fa92f75fcf4810948815f10fee033332bb20979e66d18f34",
+    "verification/owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "verification_base": "ced6c1a9bf28c6980ab1b2fc2e652b42e6ca9695",
+  "zig": "0.17.0"
+}
