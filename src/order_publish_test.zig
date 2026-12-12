@@ -9,7 +9,8 @@ const Owner = @import("order_directory_test.zig").Owner;
 pub const Confirmation = enum { files, owner_directories };
 const pinned = @import("pinned_wal.zig");
 const space = "private-native-order-input.v1";
-const marker = "private signed order test only\n";
+const recovery = @import("order_recovery.zig");
+const marker = recovery.marker;
 const Digest = [32]u8;
 
 fn say(bytes: []const u8) !void {
@@ -419,10 +420,7 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
 // Rehydrate one immutable, selected generation. Release all temporary
 // decoder allocations before any caller can query or prepare with the book.
 fn reopen(comptime P: type, comptime init: type, comptime Book: type, root: Dir) !*Book {
-    var scratch = std.heap.ArenaAllocator.init(t.allocator);
-    defer scratch.deinit();
-    const selected = try reader.openSelectedAt(P, init, scratch.allocator(), root);
-    return Book.fromSelected(t.allocator, &selected);
+    return recovery.openBook(P, init, Book, t.allocator, root);
 }
 
 fn describe(a: Allocator, view_data: anytype) ![]const u8 {
@@ -528,73 +526,30 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
     try say("\n");
 }
 
-// Read-only, verification-only inventory. A selected record is not an
-// acknowledgement. Never modify even the lock file; never issue a receipt.
-const StartupRow = struct {
-    generation: u64,
-    request: u64,
-    order: u64,
-    cents: i64,
-    lines: u64,
-    status: enum { historical, confirmed, visible_unconfirmed },
-};
-const Inventory = struct {
-    action: enum { stop, report_only } = .stop,
-    state: enum { unavailable, visible_unconfirmed, reconciled } = .unavailable,
-    writes_permitted: bool = false,
-    replay: bool = false,
-    database_sha: ?[64]u8 = null,
-    selected_sha: ?[64]u8 = null,
-    generation: ?u64 = null,
-    covered_through: ?u64 = null,
-    unconfirmed_cents: ?i64 = null,
-    rows: []const StartupRow = &.{},
-};
-
-fn reconcileSelection(comptime P: type, a: Allocator, root: Dir, owner: Owner, selected: anytype) !Inventory {
+// Adapt the earlier test owner's synchronous answers to the same read-only
+// inventory. Only records independently accepted by it may enter the prefix.
+fn reconcileSelection(comptime P: type, a: Allocator, root: Dir, owner: Owner, selected: anytype) !recovery.Inventory {
     const base = selected.base;
     const cutoff = (try owner.cutoff(root, base.database_sha, base.generation, base.selected_sha)) orelse return .{};
-    if (cutoff > base.generation or selected.receipts.len != base.generation or base.generation > 3) return .{};
-    const entries = try a.alloc(StartupRow, selected.receipts.len);
-    var difference: i64 = 0;
-    for (selected.receipts, entries, 1..) |r, *item, generation| {
-        if (r.generation != generation or !std.mem.eql(u8, &r.database_sha, &base.database_sha)) return .{};
+    if (cutoff == 0 or cutoff > base.generation or selected.receipts.len != base.generation or base.generation > 3) return .{};
+    var verified: [3]P.Receipt = undefined;
+    for (selected.receipts, 1..) |r, generation| {
         const picked = selected.chosen(r.request.number) orelse return .{};
-        if (!std.meta.eql(r, picked.record)) return .{};
-        const verified = try Evidence(P).verify(a, root, owner, picked);
-        const proof: Owner.State = switch (verified) {
-            .historical => .historical,
-            .unconfirmed => .unconfirmed,
-            .confirmed => .confirmed,
-        };
-        const expected: Owner.State = if (generation == 1) .historical else if (generation <= cutoff) .confirmed else .unconfirmed;
-        if (proof != expected) return .{}; // Incomplete or inconsistent evidence is not a gap of zero.
-        const cents = selected.orderCents(r.order_id) orelse return .{};
-        if (proof == .unconfirmed) difference = std.math.add(i64, difference, cents) catch return .{};
-        item.* = .{
-            .generation = r.generation,
-            .request = r.request.number,
-            .order = r.order_id,
-            .cents = cents,
-            .lines = r.lines,
-            .status = switch (proof) {
-                .historical => .historical,
-                .confirmed => .confirmed,
-                .unconfirmed => .visible_unconfirmed,
-            },
-        };
+        switch (try Evidence(P).verify(a, root, owner, picked)) {
+            .historical => if (generation == 1) {
+                verified[0] = picked.record;
+            } else return .{},
+            .confirmed => |proof| if (generation > 1 and generation <= cutoff) {
+                verified[generation - 1] = proof.chosen.record;
+            } else return .{},
+            .unconfirmed => if (generation <= cutoff) return .{},
+        }
     }
-    // Compare the frontier ordinal, not counts or the net amount of the gap.
-    return .{
-        .action = if (cutoff == base.generation) .report_only else .stop,
-        .state = if (cutoff == base.generation) .reconciled else .visible_unconfirmed,
-        .database_sha = std.fmt.bytesToHex(base.database_sha, .lower),
-        .selected_sha = std.fmt.bytesToHex(base.selected_sha, .lower),
-        .generation = base.generation,
-        .covered_through = cutoff,
-        .unconfirmed_cents = difference,
-        .rows = entries,
-    };
+    const records = verified[0..@intCast(cutoff)];
+    return recovery.reconcile(P, a, try recovery.identity(root), selected, .{
+        .root = owner.root,
+        .history = .{ .tag = .private_order_receipts_v1, .records = records, .selected_sha = records[records.len - 1].selected_sha },
+    });
 }
 
 pub fn startup(comptime P: type, comptime init: type, comptime Book: type, a: Allocator) !void {
@@ -606,4 +561,60 @@ pub fn startup(comptime P: type, comptime init: type, comptime Book: type, a: Al
     const report = try reconcileSelection(P, a, root, owner, book.read());
     try say(try json(a, report));
     try say("\n");
+}
+
+// Test adapter only. It receives one path-only DB directory capability and
+// optionally two pre-opened, read-only evidence files retained by the test
+// operator. No path from the database is used to find the evidence.
+fn inherited(name: []const u8) !?i32 {
+    const value = t.environ.getPosix(name) orelse return null;
+    const fd = try std.fmt.parseInt(i32, value, 10);
+    if (fd < 3) return error.UnknownFixture;
+    return fd;
+}
+
+fn retainedBytes(a: Allocator, fd: i32) ![]const u8 {
+    const linux = std.os.linux;
+    const flags = linux.fcntl(fd, linux.F.GETFL, 0);
+    if (linux.errno(flags) != .SUCCESS or flags & 3 != 0) return error.ExpectedReadOnlyEvidence;
+    var st: linux.Statx = undefined;
+    const rc = linux.statx(fd, "", linux.AT.EMPTY_PATH, .{ .TYPE = true, .SIZE = true }, &st);
+    if (linux.errno(rc) != .SUCCESS or !st.mask.TYPE or !st.mask.SIZE or !linux.S.ISREG(st.mode) or
+        st.size == 0 or st.size > 8192) return error.ExpectedBoundedEvidence;
+    const data = try a.alloc(u8, @intCast(st.size));
+    var pos: usize = 0;
+    while (pos < data.len) {
+        const n = linux.read(fd, data[pos..].ptr, data.len - pos);
+        switch (linux.errno(n)) {
+            .INTR => continue,
+            .SUCCESS => if (n == 0) return error.IncompleteEvidence,
+            else => return error.IncompleteEvidence,
+        }
+        pos += n;
+    }
+    return data;
+}
+
+pub fn inspectRoot(comptime P: type, comptime init: type, comptime Book: type, a: Allocator) !void {
+    const root: Dir = .{ .handle = try inherited("SA_DB_TEST_SELECTED_FD") orelse return error.NoOwnedRoot };
+    const binding = try inherited("SA_DB_TEST_BOUND_FD");
+    const sealed = try inherited("SA_DB_TEST_CONFIRMED_FD");
+    if ((binding == null) != (sealed == null)) return error.IncompleteEvidence;
+    const prefix: ?recovery.TrustedPrefix(P) = if (binding) |fd| .{
+        .root = try std.json.parseFromSliceLeaky(recovery.Id, a, try retainedBytes(a, fd), .{}),
+        .history = try std.json.parseFromSliceLeaky(reader.History(P), a, try retainedBytes(a, sealed.?), .{}),
+    } else null;
+    const Observer = struct {
+        allocator: Allocator,
+        pub fn observe(self: @This(), current: Book.View, acknowledgement: recovery.Inventory) !void {
+            const view_data = try describe(self.allocator, current);
+            const evidence = try json(self.allocator, acknowledgement);
+            try say("{\"current\":");
+            try say(view_data);
+            try say(",\"owner_evidence\":");
+            try say(evidence);
+            try say("}\n");
+        }
+    };
+    try recovery.inspect(P, init, Book, t.allocator, .private_order_publisher_v1, root, prefix, Observer{ .allocator = a });
 }

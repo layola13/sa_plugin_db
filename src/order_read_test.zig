@@ -256,8 +256,7 @@ pub fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: st
     const history_sha = history_pin orelse return .{ .tip = tip };
     const raw = try reader.read("history");
     try t.expectEqual(history_sha, digest(raw));
-    const History = struct { tag: enum { private_order_receipts_v1 }, selected_sha: Digest, records: []const P.Receipt };
-    const history = try std.json.parseFromSliceLeaky(History, a, raw, .{});
+    const history = try std.json.parseFromSliceLeaky(History(P), a, raw, .{});
     try t.expectEqual(selected, history.selected_sha);
     try t.expectEqual(tip.base.generation, history.records.len);
     var chain: [4]Snapshot(P) = undefined;
@@ -277,4 +276,8 @@ pub fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: st
         image.deinit();
     }
     return .{ .tip = tip, .parent = if (history.records.len != 0) chain[history.records.len - 1] else null, .seed = chain[0], .first = if (history.records.len >= 1) chain[1] else null, .receipts = history.records, .expected_decision = t.environ.getPosix("SA_DB_TEST_DECISION_SHA256") };
+}
+
+pub fn History(comptime P: type) type {
+    return struct { tag: enum { private_order_receipts_v1 }, selected_sha: Digest, records: []const P.Receipt };
 }

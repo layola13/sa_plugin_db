@@ -3,21 +3,11 @@
 //! its existing path-only descriptors and sends identities, never paths.
 const std = @import("std");
 const t = std.testing;
-const linux = std.os.linux;
+const recovery = @import("order_recovery.zig");
 const Dir = std.Io.Dir;
 const Digest = [32]u8;
-const Id = struct { major: u32, minor: u32, inode: u64 };
-
-fn identity(dir: Dir) !Id {
-    const flags = linux.fcntl(dir.handle, linux.F.GETFL, 0);
-    if (linux.errno(flags) != .SUCCESS or flags & (@as(usize, 1) << @bitOffsetOf(linux.O, "PATH")) == 0)
-        return error.ExpectedPathOnlyDirectory;
-    var st: linux.Statx = undefined;
-    const rc = linux.statx(dir.handle, "", linux.AT.EMPTY_PATH, .{ .TYPE = true, .INO = true }, &st);
-    if (linux.errno(rc) != .SUCCESS or !st.mask.TYPE or !st.mask.INO or !linux.S.ISDIR(st.mode))
-        return error.DirectoryIdentityUnavailable;
-    return .{ .major = st.dev_major, .minor = st.dev_minor, .inode = st.ino };
-}
+const Id = recovery.Id;
+const identity = recovery.identity;
 
 // This is the fixture owner's private, synchronous test channel, not a
 // broker or production authentication scheme. No fallback to files only.
