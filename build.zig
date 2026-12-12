@@ -127,6 +127,15 @@ pub fn build(b: *std.Build) void {
     recover.addArg(pathFromRoot(b, ".zig-cache/db-writer-recovery"));
     writer_recovery.dependOn(&recover.step);
 
+    const correction_gate = b.step("check-mixed-order-recovery", "Check indexed corrections, cancellation, writer order and recovery on private Linux tables.");
+    const correction = b.addSystemCommand(&.{ "python3", "verification/check_mixed_order_recovery.py" });
+    correction.addFileInput(b.path("verification/check_mixed_order_recovery.py"));
+    correction.addFileInput(b.path("verification/check_writer_recovery.py"));
+    correction.addFileInput(b.path("verification/check_cross_process_order_snapshots.py"));
+    correction.addFileArg(lib.getEmittedBin());
+    correction.addArg(pathFromRoot(b, ".zig-cache/db-mixed-order-recovery"));
+    correction_gate.dependOn(&correction.step);
+
     const reader_first = b.step("check-threaded-reader-start", "Check four normal readers first open, read and close distinct snapshot handles together.");
     const reader_start = b.addSystemCommand(&.{ "python3", "verification/check_threaded_reader_start.py" });
     reader_start.addFileInput(b.path("verification/check_threaded_reader_start.py"));

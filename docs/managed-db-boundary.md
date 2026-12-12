@@ -94,3 +94,24 @@ python3 verification/check_managed_csv.py "$HOST" "$HOME_DB" "$PRE_CSV" "$WORK"
 including the two schema and dispatch checks above, test real old-host refusals
 and missing entry grants. Denials check names, contents, device/inode,
 mode, link counts, mtime and ctime for the owned directory and its entries.
+
+## Correcting orders: a native action, not a new grant
+
+The paired Linux test uses the trusted native transaction ABI to **update, cancel,
+and replace** ordinary orders. It does not add those commands to the managed CLI.
+A supported managed `select --current` can reconcile the settled orders, but its
+plain-append view must refuse a pending native replacement/deletion WAL. It must
+not report a missing order or append behind a stream it cannot interpret. The
+test checks both refusals without changing the project or its leaf objects. Only
+the trusted native reader performs the checkpoint. The old reader still sees its
+original rows and unique index. See [paired results and explicit scope](../verification/evidence/mixed-order-recovery.json).
+
+```sh
+zig build -Doptimize=ReleaseSafe check-mixed-order-recovery
+python3 verification/check_mixed_order_recovery.py "$LIB" "$WORK" --host "$HOST" --home "$HOME_DB"
+python3 verification/check_mixed_order_recovery.py "$LIB" "$WORK" --host "$HOST" --home "$HOME_DB" --second-first
+```
+
+The last invocation deliberately stages the second writer first and rechecks
+the complete old snapshot before letting it publish. It does not infer physical
+lock wait time, device failure behavior, or cross-machine coordination.
