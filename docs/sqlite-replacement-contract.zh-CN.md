@@ -798,3 +798,11 @@ python3 verification/check_managed_writer_recovery.py "$SA" "$SA_PLUGINS_HOME" "
 先落盘与未先落盘的两条路径各按两种顺序验证，共四组、八次确认后退出、88 次业务号读取。每组最后由两个全新原生进程独立核对 756 行、版本 10 的顺序、金额和索引。已持有的旧快照不变。结果与前一节按回执顺序得到的整表摘要一致。仅覆盖成功回执之后的进程退出，不代表提交中断、系统崩溃、介质故障或断电测试。
 
 [实装记录](../verification/evidence/post-receipt-exit.json) · [复跑](managed-db-boundary.md#independent-process-exit-after-receipt)
+
+### 单表备份：关闭后生成快照，恢复到新目录
+
+旧版 `5bb4de1a` 把表结构文件正确复制到了新目录，但在恢复后的活动元数据里仍保存原库的 `schema_path`。本次恢复发布改用目标库刚生成的实际文件位置，不回写源库或快照。仅限受信原生 API，未给受管 CLI 新增备份、恢复或写入权限。
+
+同一张订单表在纠单前后都是 540 行，业务号 5001 的金额分别是 −501 分和 95502 分。按 5 份和 7 份订单回执核对，先完成检查点并关闭读写者，仅传递快照自身的五个文件。将版本 6、8 分别恢复到空目录，按约定发布为版本 7、9；再各写入 108 个新订单，重开为版本 8、10，均为 648 行。每个结果由两个新进程独立检查行序和索引，逐行核对原始字节。两次与旧版对照、一次独立复跑，业务结果相同。另跑五组日常授权回归。
+
+不代表在线热备、跨表恢复、覆盖已有数据库、直接接收外来备份或硬件掉电验收。[实装记录](../verification/evidence/closed-order-snapshot.json) · [复跑与范围](managed-db-boundary.md#closed-native-snapshots-in-new-owner-directories)

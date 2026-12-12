@@ -4618,7 +4618,12 @@ fn restoreSnapshotArtifacts(allocator: std.mem.Allocator, root_dir: []const u8, 
         break :blk current.epoch;
     };
 
-    var owned = try duplicateTableMeta(allocator, parsed.value);
+    // A snapshot may have been taken in a different database root. Publish
+    // the schema location we just materialized, not the source's location.
+    // Borrow both values only until duplication; keep the snapshot intact.
+    var destination = parsed.value;
+    destination.schema_path = schema_path;
+    var owned = try duplicateTableMeta(allocator, destination);
     defer owned.deinit(allocator);
     owned.epoch = std.math.add(u64, @max(current_epoch, owned.epoch), 1) catch return TableError.CursorOverflow;
     try writeMeta(allocator, root_dir, table_name, owned);

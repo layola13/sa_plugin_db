@@ -1,0 +1,243 @@
+{
+  "abi_and_facade": [
+    "db ABI symbols match: declared=321 exported_sa_db=321",
+    "db.sal facade covers db.sai: declared=321 facade_calls=321"
+  ],
+  "common_per_run": {
+    "active_schema_belongs_to_each_destination": true,
+    "byte_for_byte_row_comparison": true,
+    "db_sha256": "85d8859f87a7203dc311a043d7a94512969b0349b928fd419586571494f9fa6a",
+    "device_or_power_failure": false,
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "independent_native_reopens_per_state": 2,
+    "index_hits_and_misses_per_scan": 1004,
+    "live_copy": false,
+    "managed_maintenance": false,
+    "receipts": [
+      {
+        "batch": 1,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 2,
+        "epoch": 3,
+        "rows": 216
+      },
+      {
+        "batch": 3,
+        "epoch": 4,
+        "rows": 324
+      },
+      {
+        "batch": 4,
+        "epoch": 5,
+        "rows": 432
+      },
+      {
+        "batch": 5,
+        "epoch": 6,
+        "rows": 540
+      },
+      {
+        "batch": 1,
+        "epoch": 7,
+        "rows": 540
+      },
+      {
+        "batch": 2,
+        "epoch": 8,
+        "rows": 540
+      }
+    ],
+    "restore_to_distinct_fresh_roots": [
+      {
+        "after_new_orders": {
+          "epoch": 8,
+          "rows": 648,
+          "sha256": "8e66e0a79c99e408981cc10307aaae93a8d2a49c5a2618bc51016f8b9bd2476f",
+          "shared_cents": -501
+        },
+        "exact_rows_and_index": {
+          "epoch": 7,
+          "rows": 540,
+          "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+          "shared_cents": -501
+        },
+        "final_read": {
+          "missing_grant_refusals": 4,
+          "points": 8,
+          "unchanged": true
+        },
+        "initial_read": {
+          "missing_grant_refusals": 4,
+          "points": 8,
+          "unchanged": true
+        },
+        "new_order_receipt": {
+          "batch": 6,
+          "epoch": 8,
+          "rows": 648
+        },
+        "order_receipts": 5,
+        "package_files": 5,
+        "records": {
+          "epoch": 6,
+          "rows": 540,
+          "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+          "shared_cents": -501
+        },
+        "restored": {
+          "epoch": 7,
+          "rows": 540,
+          "segments": 1
+        },
+        "snapshot": {
+          "epoch": 6,
+          "rows": 540,
+          "segments": 1
+        }
+      },
+      {
+        "after_new_orders": {
+          "epoch": 10,
+          "rows": 648,
+          "sha256": "2dad65f07d563ae19f0928affbe04f46c8f02cf25d832f5778c138e5466e37b8",
+          "shared_cents": 95502
+        },
+        "exact_rows_and_index": {
+          "epoch": 9,
+          "rows": 540,
+          "sha256": "d007b743b0283b5f4eacc38356d1aa975ce65bf8e81bdd66a98f95df2e291a9a",
+          "shared_cents": 95502
+        },
+        "final_read": {
+          "missing_grant_refusals": 4,
+          "points": 8,
+          "unchanged": true
+        },
+        "initial_read": {
+          "missing_grant_refusals": 4,
+          "points": 8,
+          "unchanged": true
+        },
+        "new_order_receipt": {
+          "batch": 6,
+          "epoch": 10,
+          "rows": 648
+        },
+        "order_receipts": 7,
+        "package_files": 5,
+        "records": {
+          "epoch": 8,
+          "rows": 540,
+          "sha256": "d007b743b0283b5f4eacc38356d1aa975ce65bf8e81bdd66a98f95df2e291a9a",
+          "shared_cents": 95502
+        },
+        "restored": {
+          "epoch": 9,
+          "rows": 540,
+          "segments": 1
+        },
+        "snapshot": {
+          "epoch": 8,
+          "rows": 540,
+          "segments": 1
+        }
+      }
+    ],
+    "single_table": true,
+    "source_unchanged_during_restores": true
+  },
+  "description": "Linux x86-64, installed DB, ordinary closed indexed order snapshots, distinct fresh roots only",
+  "independent_runs": [
+    {
+      "old_db_records_source_not_destination": true,
+      "per_snapshot_transfer_sha256": [
+        "3e15d9352c48833adc0d28737c548df0b1f8b27bd14fd879b4826bb7e5187e87",
+        "dd1d62e1e94a9077d79899e405c9d809c0500988c3e7b702763e14c1ca462954"
+      ]
+    },
+    {
+      "old_db_records_source_not_destination": true,
+      "per_snapshot_transfer_sha256": [
+        "6df745f8c3c1879f702182331c198c657d63a4f9d65541e44d83a94ebca0c3e2",
+        "a7d420e135b1ccb5791c461546b5a9dac602fb30bdbbcb3be3245911c703cd33"
+      ]
+    },
+    {
+      "old_db_records_source_not_destination": null,
+      "per_snapshot_transfer_sha256": [
+        "5be235e6c9deb2015102caa2f249c7e535af0a92ebeb279eb101114ace52cecf",
+        "be221bd444d115f005e0aab21bd879943bd65c635ae69c0e10e5341570f02d4e"
+      ]
+    }
+  ],
+  "no_production_migration": true,
+  "prior_db_sha256": "761ac00631a7f1362633ce5737c6e26fe9e358a884b139990a3d1f1629cd0778",
+  "sci": "79780b44851da24e4645309305debe830a0df9f7",
+  "selected_release_safe_tests": [
+    "1/7 table.test.table memory root supports init ingest and snapshot reads...OK",
+    "2/7 table.test.table memory root snapshots and restores without filesystem directories...OK",
+    "3/7 table.test.WAL checkpoint counters return value snapshots for independent tables...OK",
+    "4/7 table.test.initial managed table image exactly matches a normal newly created empty catalog...OK",
+    "5/7 table.test.ordinary bound order plan exactly matches native WAL after an existing committed order batch...OK",
+    "6/7 table.test.first unique order image equals ordinary native empty key declaration at each generation...OK",
+    "7/7 table.test.bounded order batch emits exactly the native large ordinary transaction including all 64 bound rows...OK",
+    "All 7 tests passed."
+  ],
+  "separate_managed_regressions": {
+    "check_managed_create_cli.py": {
+      "created_private_new_files": 4,
+      "fresh_epoch": 2,
+      "fresh_native_rows": 256,
+      "missing_grant_cases": 12
+    },
+    "check_managed_dispatch.py": {
+      "all_refusals_preserved_owned_file_names_identity_times_and_contents": true,
+      "includes_direct_ffi_sandbox": false,
+      "managed_command_families": [
+        "init",
+        "create",
+        "ingest",
+        "insert",
+        "insert-batch",
+        "select",
+        "row",
+        "status"
+      ],
+      "refusals_before_storage": 30
+    },
+    "check_managed_unique_order_cli.py --atomic-batch": {
+      "confirmed_batch_rows": [
+        2,
+        2,
+        64
+      ],
+      "confirmed_epochs": [
+        2,
+        3,
+        4
+      ],
+      "final_complete_rows": 68,
+      "missing_index_or_key_leaf_unchanged": 2
+    },
+    "check_project_schema_cli.py": {
+      "create_replace_cases": 17,
+      "read_only_cases": 4,
+      "unchanged_denials": 15
+    },
+    "check_published_row_cli.py": {
+      "all_project_digests_unchanged": true,
+      "denied_or_not_checkpointed": 8,
+      "succeeded_rows": 4
+    }
+  },
+  "source_base": "5bb4de1a646f1891945bd9fec59606c963f268ab",
+  "source_sha256": {
+    "src/table.zig": "35dfe80ddd962594cb9c5186d0377eb46186dcbcff7a2ff26cdd90983a7f682b",
+    "verification/check_closed_order_snapshot.py": "ecaebde71bb5ab201d25afe000cd975a39c163b311b69a5a7ba1852d72225770"
+  },
+  "test_only_order_data": true,
+  "transfer_scope": "Source package digest equals the copied package digest within a run; the original schema location varies across fresh projects. No byte-identical archive claim across runs."
+}

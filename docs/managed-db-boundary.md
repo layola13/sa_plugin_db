@@ -206,3 +206,50 @@ during verification. The first writer has exited before its successor starts.
 After both writers have exited, two fresh native processes verify the complete
 table, row order and unique index. This covers a specific process lifetime
 boundary, **not** failure during commit, OS crash, lost storage, or power loss.
+
+### Closed native snapshots in new owner directories
+
+This is an installed **trusted native** contract for one indexed, two-column
+table. It does not add managed snapshot, restore or verify commands. The
+fixture never copies an active DB directory. It first closes each writer,
+uses a fresh native reader to finish the checkpoint, checks the manifest and
+empty WAL, closes the reader, and completes `sa_db_verify` and `sa_db_snapshot`
+in separate processes. Only the resulting five ordinary snapshot files
+(metadata, schema, two columns, unique index) are copied to an empty,
+test-owned destination under `.sa/db/snapshots/Orders_2026/<epoch>/`.
+
+The snapshot package remains unchanged, including its original schema
+location. A restore publishes the location of the **destination's** own
+schema in the new active metadata. DB 5bb4de1a copied the right schema bytes
+but kept the source location. Each of two paired runs uses the same package
+for old and new DBs in separate directories. Package hashes are checked
+within a transfer, not across distinct source roots.
+
+| Closed snapshot | Order receipts | Rows | Order 5001 (cents) | Fresh restore | After 108 new orders |
+|---|---:|---:|---:|---:|---:|
+| Before corrections | 5 | 540 | −501 | epoch 7 | 648 rows at epoch 8 |
+| After corrections | 7 | 540 | 95502 | epoch 9 | 648 rows at epoch 10 |
+
+The source epochs are 6 and 8. Fresh restore publishes one generation above
+the saved epoch; it is not a new order receipt. Every restored state and
+successor state gets two independent native reopens, including all 1,004
+candidate index hits/misses, plus a direct byte comparison of every row.
+Each run also checks 32 narrow managed point reads and 16 missing-grant
+refusals without changing the inspected tree. See [recorded results](../verification/evidence/closed-order-snapshot.json).
+The five ordinary regression groups below are separate from the restore fixture.
+
+```sh
+LIB="$HOME_DB/installed/db/current/libdb.so"
+python3 verification/check_closed_order_snapshot.py "$HOST" "$HOME_DB" "$WORK"
+# Optional: PRIOR is a dedicated installation of DB 5bb4de1a.
+python3 verification/check_closed_order_snapshot.py "$HOST" "$HOME_DB" "$WORK" --previous-home "$PRIOR"
+python3 verification/check_project_schema_cli.py "$HOST" "$HOME_DB" "$WORK"
+python3 verification/check_managed_create_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK"
+python3 verification/check_managed_dispatch.py "$HOST" "$HOME_DB" "$WORK"
+python3 verification/check_managed_unique_order_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK" --atomic-batch
+python3 verification/check_published_row_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK"
+```
+
+This does not establish live copy, cross-table consistency, in-place rollback
+over an active WAL, arbitrary archive import, native sandboxing, or durability
+under OS/device failure. It does not migrate a real database.
