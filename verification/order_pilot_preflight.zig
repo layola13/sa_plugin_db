@@ -7,9 +7,8 @@ const sci = @import("plugins");
 
 // Use exactly the types carried by this SCI Runtime, without exporting an
 // internal policy, copying its matcher or changing its caller defaults.
-const Host = @FieldType(sci.Runtime, "host_authorization");
-const Loaded = @typeInfo(@FieldType(@FieldType(sci.Runtime, "plugins"), "items")).pointer.child;
-const Policy = @FieldType(Loaded, "permission_policy");
+pub const Loaded = @typeInfo(@FieldType(@FieldType(sci.Runtime, "plugins"), "items")).pointer.child;
+pub const Policy = @FieldType(Loaded, "permission_policy");
 const Permission = @typeInfo(@FieldType(@FieldType(Policy, "fs_permissions"), "items")).pointer.child;
 const Op = @FieldType(Permission, "op");
 const Entry = @typeInfo(@FieldType(sci.RuntimeAuthorizationInput, "project_entries")).pointer.child;
@@ -25,14 +24,18 @@ const Setup = struct {
     caller: []const Grant,
     policy: []const Grant,
 };
-const Answer = union(enum) {
-    denied: struct { layer: Layer, grant: Grant },
-    checked: struct { intent: Intent, each_layer: usize, objects_read: usize, digest: [64]u8 },
+pub const Denied = struct { layer: Layer, grant: Grant };
+pub const Checked = struct { intent: Intent, each_layer: usize, objects_read: usize, digest: [64]u8 };
+const CheckOnly = struct {
+    pub const Result = union(enum) { denied: Denied, checked: Checked };
+    pub fn complete(_: std.mem.Allocator, _: *sci.Runtime, _: *const Policy, ready: Checked) !Result {
+        return .{ .checked = ready };
+    }
 };
 
 const marker = "private-order-pilot.identity";
 const selector = "pilot.selected";
-const selected = [_][]const u8{
+pub const selected = [_][]const u8{
     marker,                  selector,                 "pilot.g1.orders",  "pilot.g1.details",
     "pilot.g1.orders.index", "pilot.g1.details.index", "pilot.g1.receipt",
 };
@@ -78,7 +81,7 @@ fn directory(fd: i32) !linux.Statx {
     return s;
 }
 
-fn preflight(a: std.mem.Allocator, setup: Setup) !Answer {
+fn preflight(a: std.mem.Allocator, setup: Setup, comptime Next: type) !Next.Result {
     const owned = try directory(setup.fd);
     const plan = try requirements(a, setup.intent);
     var reads: std.ArrayList([]const u8) = .empty;
@@ -94,13 +97,14 @@ fn preflight(a: std.mem.Allocator, setup: Setup) !Answer {
             else => return error.OutsideFixture,
         }
     }
-    var host = try Host.init(a, .{
+    var runtime = try sci.Runtime.initWithAuthorization(a, .{
         .project_root = setup.label,
         .allow_read = reads.items,
         .allow_write = writes.items,
         .project_entries = entries.items,
     });
-    defer host.deinit(a);
+    defer runtime.deinit();
+    const host = &runtime.host_authorization;
     const bound = try directory(host.project_root_object.fd orelse return error.NoOwnedRoot);
     if (bound.dev_major != owned.dev_major or bound.dev_minor != owned.dev_minor or
         bound.mnt_id != owned.mnt_id or bound.ino != owned.ino) return error.NoOwnedRoot;
@@ -147,18 +151,20 @@ fn preflight(a: std.mem.Allocator, setup: Setup) !Answer {
         std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
         sha.update(&hash);
     }
-    return .{ .checked = .{
+    // Both policies and the checked directory are still alive for the
+    // optional compatibility check. Never hand a grant or FD to a plugin.
+    return Next.complete(a, &runtime, &policy, .{
         .intent = setup.intent,
         .each_layer = plan.len,
         .objects_read = selected.len,
         .digest = std.fmt.bytesToHex(sha.finalResult(), .lower),
-    } };
+    });
 }
 
-test "owned order preflight: explicit rights for the whole plan before reading a single leaf" {
+pub fn run(comptime opt: []const u8, comptime Next: type) !void {
     if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
     const opt_in = t.environ.getPosix("SA_DB_PILOT_TEST") orelse return error.NotEnabled;
-    if (!std.mem.eql(u8, opt_in, "preflight-v1")) return error.NotEnabled;
+    if (!std.mem.eql(u8, opt_in, opt)) return error.NotEnabled;
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -172,6 +178,10 @@ test "owned order preflight: explicit rights for the whole plan before reading a
     }
     if (n == input.len) return error.OutsideFixture;
     const setup = try std.json.parseFromSliceLeaky(Setup, a, input[0..n], .{});
-    const output = try std.json.Stringify.valueAlloc(a, try preflight(a, setup), .{});
+    const output = try std.json.Stringify.valueAlloc(a, try preflight(a, setup, Next), .{});
     try std.Io.File.stdout().writeStreamingAll(t.io, output);
+}
+
+test "owned order preflight: explicit rights for the whole plan before reading a single leaf" {
+    try run("preflight-v1", CheckOnly);
 }
