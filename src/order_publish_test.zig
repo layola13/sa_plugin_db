@@ -1,5 +1,5 @@
 //! One Linux test-only publisher. An owned, marked throwaway directory and
-//! two fixed slots, never a DB SDK path or a production durability protocol.
+//! three fixed slots, never a DB SDK path or a production durability protocol.
 const std = @import("std");
 const t = std.testing;
 const Dir = std.Io.Dir;
@@ -131,15 +131,19 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     const prior = current.receipts orelse return error.MissingHistory;
     const both = candidate.view;
     const plan = both.pending;
-    if (prior.len != 1 or prior[0].request.number != 8305 or plan.request.number != 8306 or plan.next_generation != 2)
+    const third = prior.len == 2;
+    if ((prior.len != 1 and !third) or prior[0].request.number != 8305 or
+        (third and prior[1].request.number != 8306) or
+        plan.request.number != 8305 + prior.len or plan.next_generation != prior.len + 1)
         return error.OutsideFixture;
-    const slot = try child(root, "first");
+    try plan.verify(current.lookup(plan.request.number), candidate);
+    const slot = if (third) try child(root, "next") else try child(root, "first");
     defer slot.close(t.io);
     const from = try child(slot, space);
     defer from.close(t.io);
     const seed = try child(from, "seed");
     defer seed.close(t.io);
-    const next = try make(root, "next");
+    const next = if (third) try make(root, "third") else try make(root, "next");
     defer next.close(t.io);
     const to = try make(next, space);
     defer to.close(t.io);
@@ -148,7 +152,16 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     const previous = try make(to, "first");
     defer previous.close(t.io);
     try copyPair(a, seed, older);
-    try copyPair(a, from, previous);
+    if (third) {
+        const first = try child(from, "first");
+        defer first.close(t.io);
+        try copyPair(a, first, previous);
+        const second = try make(to, "second");
+        defer second.close(t.io);
+        try copyPair(a, from, second);
+    } else {
+        try copyPair(a, from, previous);
+    }
     const orders = try writeMember(a, from, to, false, current.tip.orders, both.orders);
     const details = try writeMember(a, from, to, true, current.tip.details, both.details);
     const pair = try json(a, .{
@@ -171,8 +184,11 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
         .headers = both.orders.rows - plan.parent.orders.rows,
         .lines = both.details.rows - plan.parent.details.rows,
     };
+    var records: [3]Record = undefined;
+    for (prior, 0..) |r, i| records[i] = Record.from(r);
+    records[prior.len] = Record.from(receipt);
     const history = try json(a, .{
-        .records = [_]Record{ Record.from(prior[0]), Record.from(receipt) },
+        .records = records[0 .. prior.len + 1],
         .selected_sha = octets(selected),
         .tag = "private_order_receipts_v1",
     });
@@ -182,7 +198,7 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     const selector = try json(a, .{
         .history_sha = octets(hash(history)),
         .selected_sha = octets(selected),
-        .slot = "next",
+        .slot = if (third) @as([]const u8, "third") else "next",
         .tag = "private_order_selector_v1",
     });
     try write(root, "pending", selector);
@@ -201,15 +217,62 @@ fn response(a: Allocator, label: []const u8, receipt: anytype) !void {
     try say("\n");
 }
 
-// The two normal synchronization points let the driver observe both stale
+fn owned(a: Allocator) !Dir {
+    const root = try child(std.Io.Dir.cwd(), "owned-order-publisher.v1");
+    errdefer root.close(t.io);
+    try t.expectEqualStrings(marker, try read(a, root, "test-only"));
+    return root;
+}
+
+// Return physical signed values, not counts or values from an expected
+// ledger. Re-read the retained bytes even after another process advances.
+fn rows(a: Allocator, comptime width: usize, captured: anytype) ![][width]i64 {
+    const data = try a.alloc([width]i64, @intCast(captured.meta.row_count));
+    for (data, 0..) |*row, i| {
+        for (row, captured.columns) |*cell, column| {
+            cell.* = std.mem.readInt(i64, column.bytes[i * 8 ..][0..8], .little);
+        }
+    }
+    return data;
+}
+
+fn view(a: Allocator, inputs: anytype) ![]const u8 {
+    const records = inputs.receipts orelse return error.MissingHistory;
+    const history = try a.alloc(Record, records.len);
+    for (history, records) |*r, receipt| r.* = Record.from(receipt);
+    return json(a, .{
+        .generation = inputs.tip.base.generation,
+        .selected_sha = octets(inputs.tip.base.selected_sha),
+        .previous = history,
+        .orders = try rows(a, 2, inputs.tip.orders),
+        .details = try rows(a, 3, inputs.tip.details),
+    });
+}
+
+pub fn observe(comptime P: type, comptime init: type, a: Allocator, hold: bool) !void {
+    const root = try owned(a);
+    defer root.close(t.io);
+    const captured = try reader.openSelectedAt(P, init, a, root);
+    if (hold) {
+        try t.expectEqual(@as(u64, 2), captured.tip.base.generation);
+        try say(try view(a, captured));
+        try say("\n");
+        if (try command() != 'v') return error.ExpectedAction;
+    }
+    try say(try view(a, captured));
+    try say("\n");
+}
+
+// The normal synchronization points let the driver observe both stale
 // preparations and actual exclusive lock contention without timing sleeps.
 pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, parts: []const P.Part) !void {
     if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
-    const root = try child(std.Io.Dir.cwd(), "owned-order-publisher.v1");
+    const root = try owned(a);
     defer root.close(t.io);
-    try t.expectEqualStrings(marker, try read(a, root, "test-only"));
     const start = try reader.openSelectedAt(P, init, a, root);
-    const first = start.first orelse return error.MissingFixture;
+    // Rebuild the previously submitted request against a checked earlier
+    // snapshot. This is not the lookup that grants permission to publish.
+    const first = (if (number == 8305) start.seed else start.first) orelse return error.MissingFixture;
     const records = start.receipts orelse return error.MissingHistory;
     if (records.len == 0 or records[0].request.number != 8305) return error.OutsideFixture;
     const proof: P.Check = .{ .parent = first.base, .number = number, .prior = .checked_absent };
@@ -229,13 +292,36 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
     try say("owned\n");
     const action = try command();
     if (action == 'n') return say("cancelled\n");
-    if (action != 'c') return error.ExpectedAction;
+    if (action != 'c' and action != 'r') return error.ExpectedAction;
     const current = try reader.openSelectedAt(P, init, a, root);
     const checked = current.lookup(number);
     switch (try original.reconcile(checked)) {
         .original => |receipt| return response(a, "original ", receipt),
-        .reprepare => return say("reprepare\n"),
+        .reprepare => {
+            try say("reprepare\n");
+            // Ordinary stale submissions still stop at reprepare. Only the
+            // explicit continuation can prepare again, never reuse the old
+            // bytes. The writer stays owned throughout both checks.
+            if (action != 'r') return;
+            if (number != 8307 or current.tip.base.generation != 2 or try command() != 'c')
+                return error.ExpectedAction;
+            const latest = try reader.openSelectedAt(P, init, a, root);
+            try t.expectEqualDeep(current.tip.base, latest.tip.base);
+            const now = latest.lookup(number);
+            try t.expect(try original.reconcile(now) == .reprepare);
+            var replacement = try P.materialize(t.allocator, now, latest.tip.orders, latest.tip.details, parts);
+            defer replacement.deinit();
+            const old = original.view.pending;
+            const new = replacement.view.pending;
+            try t.expectEqualDeep(old.request, new.request);
+            try t.expect(!std.meta.eql(old.decision_sha, new.decision_sha));
+            const receipt = try publish(P, init, a, root, latest, &replacement);
+            const selected = try reader.openSelectedAt(P, init, a, root);
+            try t.expectEqualDeep(receipt, (try original.reconcile(selected.lookup(number))).original);
+            try response(a, "published ", receipt);
+        },
         .candidate_current => {
+            if (action != 'c') return error.ExpectedAction;
             var fresh = try P.materialize(t.allocator, checked, current.tip.orders, current.tip.details, parts);
             defer fresh.deinit();
             try original.view.pending.verify(checked, &fresh);

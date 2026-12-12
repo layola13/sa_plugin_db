@@ -86,7 +86,7 @@ const Reader = struct {
         const bytes = try self.read("pair");
         try t.expectEqual(pinned, digest(bytes));
         const input = try std.json.parseFromSliceLeaky(Input, self.a, bytes, .{});
-        try t.expect(input.generation <= 2);
+        try t.expect(input.generation <= 3);
         try t.expect((input.generation == 0) == (input.parent_sha == null));
         const owner = if (input.book == .north) "private-native-order-input.v1/north" else "private-native-order-input.v1/south";
         var base: P.Base = .{ .database_sha = digest(owner), .selected_sha = pinned, .generation = input.generation, .orders = undefined, .details = undefined };
@@ -180,18 +180,23 @@ fn Captured(comptime P: type) type {
 pub fn openSelectedAt(comptime P: type, comptime init: type, a: std.mem.Allocator, cwd: std.Io.Dir) !Captured(P) {
     const Selector = struct {
         tag: enum { private_order_selector_v1 },
-        slot: enum { first, next },
+        slot: enum { first, next, third },
         selected_sha: Digest,
         history_sha: Digest,
     };
     const bytes = try cwd.readFileAlloc(t.io, "selected.fixture", a, .limited(2048));
     const selected = try std.json.parseFromSliceLeaky(Selector, a, bytes, .{});
-    const slot = try cwd.openDir(t.io, if (selected.slot == .first) "first" else "next", .{ .follow_symlinks = false });
+    const slot = try cwd.openDir(t.io, @tagName(selected.slot), .{ .follow_symlinks = false });
     defer slot.close(t.io);
     const dir = try slot.openDir(t.io, "private-native-order-input.v1", .{ .follow_symlinks = false });
     defer dir.close(t.io);
     const inputs = try load(P, init, a, dir, selected.selected_sha, selected.history_sha);
-    try t.expectEqual(@as(u64, if (selected.slot == .first) 1 else 2), inputs.tip.base.generation);
+    const expected: u64 = switch (selected.slot) {
+        .first => 1,
+        .next => 2,
+        .third => 3,
+    };
+    try t.expectEqual(expected, inputs.tip.base.generation);
     return inputs;
 }
 
@@ -224,11 +229,11 @@ pub fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: st
     const history = try std.json.parseFromSliceLeaky(History, a, raw, .{});
     try t.expectEqual(selected, history.selected_sha);
     try t.expectEqual(tip.base.generation, history.records.len);
-    var chain: [3]Snapshot(P) = undefined;
+    var chain: [4]Snapshot(P) = undefined;
     chain[history.records.len] = tip;
-    inline for ([_]usize{ 1, 0 }) |i| {
+    inline for ([_]usize{ 2, 1, 0 }) |i| {
         if (history.records.len > i) {
-            const child = try dir.openDir(t.io, if (i == 0) "seed" else "first", .{ .follow_symlinks = false });
+            const child = try dir.openDir(t.io, ([_][]const u8{ "seed", "first", "second" })[i], .{ .follow_symlinks = false });
             defer child.close(t.io);
             const source = Reader{ .dir = child, .a = a };
             chain[i] = try source.readPair(P, init, chain[i + 1].parent_sha orelse return error.UnknownParent);

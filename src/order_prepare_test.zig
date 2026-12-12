@@ -602,10 +602,15 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             const a = arena.allocator();
             if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
             const mode = t.environ.getPosix("SA_DB_TEST_INPUT_MODE") orelse return error.SkipZigTest;
+            const native = @import("order_publish_test.zig");
+            if (std.mem.eql(u8, mode, "native-selected") or std.mem.eql(u8, mode, "native-held"))
+                return native.observe(P, init, a, std.mem.eql(u8, mode, "native-held"));
+            if (std.mem.eql(u8, mode, "native-8305"))
+                return native.run(P, init, a, 8305, &sale);
             if (std.mem.eql(u8, mode, "native-8306"))
-                return @import("order_publish_test.zig").run(P, init, a, 8306, &zero);
+                return native.run(P, init, a, 8306, &zero);
             if (std.mem.eql(u8, mode, "native-8307"))
-                return @import("order_publish_test.zig").run(P, init, a, 8307, &adjustment);
+                return native.run(P, init, a, 8307, &adjustment);
             const inputs = try @import("order_read_test.zig").open(P, init, a);
             const tip = inputs.tip;
             const snapshot = Fixture{ .base = tip.base, .orders = tip.orders, .details = tip.details };
