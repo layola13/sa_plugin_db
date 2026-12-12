@@ -24,6 +24,7 @@ SELECTED = {
     "native-order-input": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
     "native-order-reprepare": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9",
     "order-store-bridge": "6f27586a4913589649499772033d825c90c236e444229638658bfb6fbd475546",
+    "order-store-requests": "f3ba037594766418a19f784ebb7aec780e9301c2d13377081a0334f24c104980",
 }
 FIXTURES = {
     "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
@@ -45,6 +46,7 @@ def check(lib, sci, area):
     thread_baseline = EVIDENCE / "order-store-threads.json"
     assert sha(thread_baseline) == THREADS
     assert sha(EVIDENCE / "order-store-bridge.json") == SELECTED["order-store-bridge"]
+    assert sha(EVIDENCE / "order-store-requests.json") == SELECTED["order-store-requests"]
     outputs, threaded, selected = {}, {}, {}
     for mode in ("Debug", "ReleaseSafe"):
         exe = area / ("orders-" + mode)
@@ -75,6 +77,8 @@ def check(lib, sci, area):
             "outcomes_per_build": dict(counts), "ordinary_native_report_sha256": FIXTURES,
             "two_submitters_report_sha256": threaded,
             "private_selector_orderly_reopen": "GO",
+            "private_selector_typed_requests": "GO",
+            "file_sync_scope": "newly staged test files only, not directories or post-rename durability",
             "private_selector_reports_sha256": selected,
             "controlled_per_build": schedules["forced"],
             "shared_release_per_build": schedules["together"],

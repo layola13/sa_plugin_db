@@ -1,0 +1,81 @@
+{
+  "books": [
+    {
+      "book": "north",
+      "independent_reads": 7,
+      "line_counts": [
+        2,
+        1,
+        2
+      ],
+      "orders": [
+        7100050012,
+        12,
+        902
+      ],
+      "original_no_write": 7,
+      "publications": 2,
+      "receipt_sha256": [
+        "e557015a565c78053b447138240f61b08e5eabdb4be277bd2cddea8c7a8f926a",
+        "f3616f78858d765d2326b073a2b6a28f53812e732bdb89652d709b4f103c39d1",
+        "17c3091890e9faaa5c4364710758d6aaf5a0909fc7a9a9ced7b7572d4ac348a3"
+      ],
+      "requests": [
+        32971,
+        7,
+        20409
+      ],
+      "totals": [
+        500,
+        500,
+        363
+      ],
+      "unchanged_after_conflict_and_full": true,
+      "view_sha256": [
+        "af0525e9822150595874ff07943a1f699447cad73c862feb3b2f73d7af46b9c0",
+        "c6d1e1ccf4b2945b6bd6755be84e1681ad5a8a16d0b101f26e01a3e3561fc8b5",
+        "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1"
+      ]
+    },
+    {
+      "book": "south",
+      "independent_reads": 7,
+      "line_counts": [
+        1,
+        2,
+        1
+      ],
+      "orders": [
+        13,
+        82,
+        3
+      ],
+      "original_no_write": 7,
+      "publications": 2,
+      "receipt_sha256": [
+        "81e6792b3c2dbd9f9265b8df9aae754a862bfd65fbcd9ea60a8ce578d480a628",
+        "0d8c2e6c12a04736e9893fd0f66f3edcb453bb0cee0202c3022626a830ad8aba",
+        "cdbefada97c7e6e3f9d0bd9c1861e6cade510745911032b9749d33f4dd4d38ab"
+      ],
+      "requests": [
+        7,
+        64000000013,
+        32971
+      ],
+      "totals": [
+        400,
+        500,
+        363
+      ],
+      "unchanged_after_conflict_and_full": true,
+      "view_sha256": [
+        "9ac3367f51f5e670dcd06fa292dfa6fb95b898e0c2ea2a565680f99608d4e074",
+        "abea7d376029a5e8216c5608d337ebb968307886e77972ff066720f693db3d77",
+        "4463309744bdc130ff306c8b5512bafccfd69de63e1bdd62c5d305095e7ddd7f"
+      ]
+    }
+  ],
+  "crash_or_power_loss_tested": false,
+  "product_writer": false,
+  "retained_slots": 3
+}

@@ -118,9 +118,9 @@ cmp "$WORK/result-Debug.json" "$WORK/result-ReleaseSafe.json"
 
 | 旧入口的实际要求 | 本轮权限为什么不满足 |
 | --- | --- |
-| [选择根](../src/order_publish_test.zig#L220-L224)使用进程工作目录下的旧命名空间，[取锁](../src/order_publish_test.zig#L283-L289)使用 `PrivateOrderPair.write.lock`，且[缺锁时可创建](../src/pinned_wal.zig#L48-L65)。 | 测试根必须是已绑定对象，锁名为 `pilot.write.lock` 且只有既有对象的读写权，没有建锁权。 |
-| [写入阶段](../src/order_publish_test.zig#L130-L169)需要创建多个子目录，并在其中写入分列数据、元数据和历史。 | 这里只给五个新叶名授权，不含目录操作。新叶名也不是旧数据格式的别名。 |
-| [选择阶段](../src/order_publish_test.zig#L198-L211)先写 `pending.fixture` 再改名为 `selected.fixture`。 | 没有这两个名称的权限，也没有临时项的创建、移除权限。既有接口发布只适用于 `.sai`，不能挪用。 |
+| [选择根](https://github.com/layola13/sa_plugin_db/blob/ccb23267e07c63c89fc35cc1673fc365c2d278f3/src/order_publish_test.zig#L220-L224)使用进程工作目录下的旧命名空间，[取锁](https://github.com/layola13/sa_plugin_db/blob/ccb23267e07c63c89fc35cc1673fc365c2d278f3/src/order_publish_test.zig#L283-L289)使用 `PrivateOrderPair.write.lock`，且[缺锁时可创建](../src/pinned_wal.zig#L48-L65)。 | 测试根必须是已绑定对象，锁名为 `pilot.write.lock` 且只有既有对象的读写权，没有建锁权。 |
+| [写入阶段](https://github.com/layola13/sa_plugin_db/blob/ccb23267e07c63c89fc35cc1673fc365c2d278f3/src/order_publish_test.zig#L130-L169)需要创建多个子目录，并在其中写入分列数据、元数据和历史。 | 这里只给五个新叶名授权，不含目录操作。新叶名也不是旧数据格式的别名。 |
+| [选择阶段](https://github.com/layola13/sa_plugin_db/blob/ccb23267e07c63c89fc35cc1673fc365c2d278f3/src/order_publish_test.zig#L198-L211)先写 `pending.fixture` 再改名为 `selected.fixture`。 | 没有这两个名称的权限，也没有临时项的创建、移除权限。既有接口发布只适用于 `.sai`，不能挪用。 |
 
 因此**没有调用旧写者，没有切根**。完整清单下的 `publisher_unavailable` 是测试程序在此边界
 明确停止的结果，不是产品返回的错误码，也不是一次提交尝试。下一步须使写者只接受已绑定根并

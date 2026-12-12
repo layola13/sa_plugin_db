@@ -300,7 +300,7 @@ Linux x86-64 发行库和 321 个公开 DB 名称不变。
 
 ## 第八步：两个独立进程准备同一代，由原生测试程序取得写权后再裁定
 
-这次把第七步的发布动作从 Python 移入 [Zig 测试程序](../src/order_publish_test.zig#L130-L246)。
+这次把第七步的发布动作从 Python 移入 [Zig 测试程序](https://github.com/layola13/sa_plugin_db/blob/ccb23267e07c63c89fc35cc1673fc365c2d278f3/src/order_publish_test.zig#L130-L246)。
 [驱动](../verification/check_native_order_writer.py#L79-L145)只初始化带专用标记的
 `owned-order-publisher.v1`、安排两个正常提交者的先后次序并核对结果。不运行产品写入口。
 
@@ -341,7 +341,7 @@ done
 延续第八步。A（8306）和 B（8307）同时基于第 1 代准备；A 先取得写锁，B 观察
 到锁忙。A 提交后，B 在同一写锁下确认 8307 尚未提交、原基底已过期，**先报告
 须重备，此时整个目录状态未变**。原来止于此处的用例仍保留。本次另一路在收到
-明确的继续指令后才[重读第 2 代并重新准备](../src/order_publish_test.zig#L297-L326)，
+明确的继续指令后才[重读第 2 代并重新准备](https://github.com/layola13/sa_plugin_db/blob/ccb23267e07c63c89fc35cc1673fc365c2d278f3/src/order_publish_test.zig#L297-L326)，
 校验请求内容不变、待定决定已变化；不复用旧影像，也不把“查不到状态”当成“尚未提交”。
 
 | 观察者 | 可见代次 | 订单 / 明细 | 合计（分） | 可查原回执 |
