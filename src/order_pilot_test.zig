@@ -160,5 +160,8 @@ pub fn run(comptime P: type, comptime init: type, comptime header: []const u8, c
     if (bytes.len > 32768) return error.OutsidePlan;
     const input = try std.json.parseFromSliceLeaky(Input, a, bytes, .{});
     if (input.calls.len == 0 or input.calls.len > 24) return error.OutsidePlan;
-    try Pilot(P, init, header, detail).execute(a, input);
+    const Driver = Pilot(P, init, header, detail);
+    if (t.environ.getPosix("SA_DB_TEST_ORDER_THREADS")) |release|
+        return @import("order_store_threads_test.zig").run(P, Driver.Book, Call, Driver.stage, a, input, release);
+    try Driver.execute(a, input);
 }
