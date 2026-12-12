@@ -31514,6 +31514,8 @@ const OrderPrepare = @import("order_prepare.zig").ForIndex(struct {
     pub const lookup_pair = findU64PairInIndex;
     pub const encode_single = writeIndexEntry;
     pub const encode_pair = writeU64PairIndexEntry;
+    pub const merge_single = mergeIndexEntryBytes;
+    pub const merge_pair = mergeU64PairIndexBytes;
 });
 
 const OrderPrepareChecks = @import("order_prepare_test.zig").Suite(OrderPrepare, struct {
@@ -31529,4 +31531,7 @@ test "native order prepare: request identity, duplicate keys and zero effects" {
 }
 test "native order prepare: exact schema and selected base" {
     try OrderPrepareChecks.schema();
+}
+test "native order prepare: complete private images and reverse business keys" {
+    try OrderPrepareChecks.candidates();
 }

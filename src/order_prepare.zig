@@ -1,6 +1,7 @@
 //! Internal, pure order preparation. A trusted owner supplies an already
 //! captured immutable base, including the result of checking a request number.
-//! This module has no loader, clock, allocation, lock, publication or receipt.
+//! No loader, clock, lock, publication or receipt. The plan allocates nothing;
+//! the optional candidate owns complete copies in a caller-backed arena.
 const std = @import("std");
 const db = @import("table.zig");
 const Sha256 = std.crypto.hash.sha2.Sha256;
@@ -110,18 +111,22 @@ pub fn ForIndex(comptime ix: type) type {
             if (idx.sha256.len != 64) return error.VerifyFailed;
             try ix.check_digest(idx.sha256, input.index);
             try ix.check_blocks(idx, input.index);
-            if (pair) try ix.check_pair(input.index, version.rows, true) else try ix.check_single(input.index, version.rows, true);
+            return checkedIndex(pair, input.columns, input.index, version.rows);
+        }
+
+        fn checkedIndex(comptime pair: bool, columns: []const db.RawColumnBytes, entries: []const u8, rows: u64) !db.ReadIndexSnapshot {
+            if (pair) try ix.check_pair(entries, rows, true) else try ix.check_single(entries, rows, true);
             const index: db.ReadIndexSnapshot = .{
-                .kind = idx.kind,
-                .column_index = idx.column_index,
-                .column_index2 = idx.column_index2,
+                .kind = if (pair) "u64_pair" else "u64",
+                .column_index = 0,
+                .column_index2 = if (pair) 1 else null,
                 .unique = true,
-                .entries = input.index,
+                .entries = entries,
             };
             // Sorted index shape alone does not prove row-to-key agreement.
-            for (0..@as(usize, @intCast(version.rows))) |row| {
-                const id = key(input.columns[0].bytes, row);
-                const hit = if (pair) ix.lookup_pair(index, id, key(input.columns[1].bytes, row)) else ix.lookup_single(index, id);
+            for (0..@as(usize, @intCast(rows))) |row| {
+                const id = key(columns[0].bytes, row);
+                const hit = if (pair) ix.lookup_pair(index, id, key(columns[1].bytes, row)) else ix.lookup_single(index, id);
                 if (!hit.found or hit.row_index != row) return error.VerifyFailed;
             }
             return index;
@@ -203,6 +208,69 @@ pub fn ForIndex(comptime ix: type) type {
                 ix.encode_pair(&result.detail_index, i, .{ .key1 = h.id, .key2 = l.number, .row = base.details.rows + i });
             }
             return result;
+        }
+
+        fn Image(comptime width: usize) type {
+            return struct {
+                rows: u64,
+                columns: [width]db.RawColumnBytes,
+                index: db.ReadIndexSnapshot,
+            };
+        }
+
+        // Both complete images live in the same private allocation. No
+        // selected-generation token or permission to publish is manufactured.
+        pub const Candidate = struct {
+            owner: std.heap.ArenaAllocator,
+            base: Base,
+            request: Identity,
+            orders: Image(2),
+            details: Image(3),
+
+            pub fn deinit(self: *Candidate) void {
+                self.owner.deinit();
+                self.* = undefined;
+            }
+            pub fn orderCents(self: *const Candidate, id: u64) ?i64 {
+                const hit = ix.lookup_single(self.orders.index, id);
+                return if (hit.found) @as(i64, @bitCast(key(self.orders.columns[1].bytes, @intCast(hit.row_index)))) else null;
+            }
+            pub fn lineCents(self: *const Candidate, id: u64, line: u64) ?i64 {
+                const hit = ix.lookup_pair(self.details.index, id, line);
+                return if (hit.found) @as(i64, @bitCast(key(self.details.columns[2].bytes, @intCast(hit.row_index)))) else null;
+            }
+        };
+
+        fn assemble(comptime width: usize, a: std.mem.Allocator, old: Capture, delta: [width]db.RawColumnBytes, keys: []const u8, count: u64) !Image(width) {
+            const pair = width == 3;
+            const rows = old.meta.row_count + count; // both counts bounded by prepare
+            var columns: [width]db.RawColumnBytes = undefined;
+            for (old.columns, delta, &columns) |from, add, *out| {
+                const bytes = try a.alloc(u8, @intCast(rows * 8));
+                @memcpy(bytes[0..from.bytes.len], from.bytes);
+                @memcpy(bytes[from.bytes.len..], add.bytes);
+                out.* = .{ .bytes = bytes };
+            }
+            // Physical rows are appended. Index rows are merged by business
+            // key, preserving their physical row IDs even for reverse inserts.
+            const merged = if (pair)
+                try ix.merge_pair(a, old.index, keys, rows, true)
+            else
+                try ix.merge_single(a, old.index, keys, rows, true);
+            const checked = try checkedIndex(pair, &columns, merged, rows);
+            return .{ .rows = rows, .columns = columns, .index = checked };
+        }
+
+        // Prepare and consume in one call: no arbitrary or stale delta can
+        // be passed in independently. The caller owns one result or neither.
+        pub fn materialize(allocator: std.mem.Allocator, base: Base, orders: Capture, details: Capture, number: u64, prior: Prior, parts: []const Part) !Candidate {
+            const plan = try prepare(base, orders, details, number, prior, parts);
+            var owner = std.heap.ArenaAllocator.init(allocator);
+            errdefer owner.deinit();
+            const a = owner.allocator();
+            const head = try assemble(2, a, orders, plan.orderColumns(), &plan.order_index, 1);
+            const lines = try assemble(3, a, details, plan.detailColumns(), plan.detailIndex(), @intCast(plan.line_count));
+            return .{ .owner = owner, .base = plan.base, .request = plan.request, .orders = head, .details = lines };
         }
     };
 }

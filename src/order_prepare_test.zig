@@ -253,5 +253,98 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expectError(error.UnsupportedShape, different.plan(8305, .checked_absent, &sale));
             try t.expectEqual(before, try original.fingerprint(a));
         }
+
+        // The expected ledger uses only the fixture's independent row encoder.
+        // It never decodes a plan or asks the merge code for an expected key.
+        fn expectedLedger(reverse: bool, count: usize) Ledger {
+            var rows: Ledger = .{};
+            for (0..count) |i| {
+                if ((i == 0) == reverse) {
+                    rows.orders[rows.count] = .{ 306, 0 };
+                    rows.details[rows.lines] = .{ 306, 1, 0 };
+                    rows.lines += 1;
+                } else {
+                    rows.orders[rows.count] = .{ 305, 420 };
+                    rows.details[rows.lines] = .{ 305, 1, 500 };
+                    rows.details[rows.lines + 1] = .{ 305, 2, -80 };
+                    rows.lines += 2;
+                }
+                rows.count += 1;
+            }
+            return rows;
+        }
+        fn compareImage(expected: P.Capture, image: anytype) !void {
+            try t.expectEqual(expected.meta.row_count, image.rows);
+            for (expected.columns, image.columns) |want, have| {
+                try t.expectEqualSlices(u8, want.bytes, have.bytes);
+            }
+            try t.expectEqualSlices(u8, expected.index, image.index.entries);
+        }
+        fn checkView(a: Allocator, candidate: *const P.Candidate, ledger: Ledger) !void {
+            const independent = try Fixture.make(a, ledger);
+            try compareImage(independent.orders, candidate.orders);
+            try compareImage(independent.details, candidate.details);
+            // Distinguish a legitimate zero from a missing ID, including
+            // keys on either side of the out-of-order insertion.
+            for ([_]u64{ 300, 301, 302, 303, 304, 305, 306, 307 }) |id| {
+                var total: ?i64 = null;
+                for (ledger.orders[0..ledger.count]) |h| {
+                    if (h[0] == id) total = h[1];
+                }
+                try t.expectEqual(total, candidate.orderCents(id));
+                for (1..5) |n| {
+                    var amount: ?i64 = null;
+                    for (ledger.details[0..ledger.lines]) |l| {
+                        if (l[0] == id and l[1] == n) amount = l[2];
+                    }
+                    try t.expectEqual(amount, candidate.lineCents(id, n));
+                }
+            }
+        }
+        pub fn candidates() !void {
+            for ([_]bool{ true, false }) |reverse| {
+                var outer = std.heap.ArenaAllocator.init(t.allocator);
+                defer outer.deinit();
+                const a = outer.allocator();
+                const source = try Fixture.make(a, .{});
+                const original = try source.fingerprint(a);
+                const first_id: u64 = if (reverse) 8306 else 8305;
+                const second_id: u64 = if (reverse) 8305 else 8306;
+                const first_rows = expectedLedger(reverse, 1);
+                const final_rows = expectedLedger(reverse, 2);
+                var final = blk: {
+                    var held = try P.materialize(t.allocator, source.base, source.orders, source.details, first_id, .checked_absent, if (reverse) &zero else &sale);
+                    defer held.deinit();
+                    try t.expectEqualDeep(source.base, held.base);
+                    try t.expectEqual(first_id, held.request.number);
+                    try checkView(a, &held, first_rows);
+
+                    // Only this test provides the hypothetical next selection.
+                    // Borrow the actual materialized columns and index images,
+                    // with schema and digests from an independently made oracle.
+                    var current = try Fixture.make(a, first_rows);
+                    current.orders.columns = &held.orders.columns;
+                    current.orders.index = held.orders.index.entries;
+                    current.details.columns = &held.details.columns;
+                    current.details.index = held.details.index.entries;
+                    const before = try current.fingerprint(a);
+                    const parts: []const P.Part = if (reverse) &sale else &zero;
+                    var next = try P.materialize(t.allocator, current.base, current.orders, current.details, second_id, .checked_absent, parts);
+                    errdefer next.deinit();
+                    try t.expectEqualDeep(current.base, next.base);
+                    try t.expectEqual(second_id, next.request.number);
+                    try t.expectEqualStrings(if (reverse) sale_sha else zero_sha, &std.fmt.bytesToHex(next.request.content_sha, .lower));
+                    try checkView(a, &next, final_rows);
+                    try checkView(a, &held, first_rows);
+                    try t.expectEqual(before, try current.fingerprint(a));
+                    try t.expectEqual(original, try source.fingerprint(a));
+                    break :blk next;
+                };
+                defer final.deinit();
+                // Releasing the previous owner cannot invalidate the new view.
+                try checkView(a, &final, final_rows);
+                try t.expectEqual(original, try source.fingerprint(a));
+            }
+        }
     };
 }
