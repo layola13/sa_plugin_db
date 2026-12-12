@@ -5,7 +5,8 @@ const std = @import("std");
 const ns = "private-order-proof.v1";
 const selected = "selected.pair-proof";
 const pending = "candidate.pair-proof";
-const Command = enum { seed_north, seed_south, stage_headers, stage_details, prepare, publish, cancel, read, hold, lookup, confirm };
+const previous = "first.pair-proof";
+const Command = enum { seed_north, seed_south, stage_headers, stage_details, prepare, publish, cancel, read, hold, lookup, confirm, prepare_next };
 const Book = enum { north, south };
 const Role = enum { orders, details };
 const Tag = enum { order_test_only_v1 };
@@ -56,6 +57,24 @@ const Decision = struct {
 };
 const View = struct { root: Decision, orders: []const Header, details: []const Line };
 
+// The second selector binds the exact first selector by digest. No
+// history scan: generation 1 needs no predecessor for a sale, generation 2
+// retains the matching generation 1 decision and both of its images.
+const Selection = struct {
+    latest: View,
+    earlier: ?View = null,
+
+    fn find(self: Selection, number: u64) ?View {
+        if (self.latest.root.receipt) |r| {
+            if (r.request == number) return self.latest;
+        }
+        if (self.earlier) |first| {
+            if (first.root.receipt.?.request == number) return first;
+        }
+        return null;
+    }
+};
+
 fn Image(comptime Row: type) type {
     return struct { tag: Tag, book: Book, generation: u8, role: Role, epoch: u64, rows: []const Row };
 }
@@ -63,6 +82,7 @@ fn name(generation: u8, role: Role) ![]const u8 {
     return switch (generation) {
         0 => if (role == .orders) "zero.headers-proof" else "zero.lines-proof",
         1 => if (role == .orders) "one.headers-proof" else "one.lines-proof",
+        2 => if (role == .orders) "two.headers-proof" else "two.lines-proof",
         else => error.UnknownGeneration,
     };
 }
@@ -117,12 +137,12 @@ const Namespace = struct {
         const hs = try self.part(Header, book, generation, .orders, &orders);
         const ls = try self.part(Line, book, generation, .details, &details);
         try reconcile(hs, ls, generation);
-        const receipt: ?Receipt = if (generation == 1) .{
+        const receipt: ?Receipt = if (generation != 0) .{
             .request = request_id,
             .generation = generation,
             .id = hs[hs.len - 1].id,
             .headers = 1,
-            .lines = 2,
+            .lines = if (generation == 1) 2 else 1,
         } else null;
         const root: Decision = .{
             .tag = .order_test_only_v1,
@@ -135,7 +155,7 @@ const Namespace = struct {
         };
         return .{ .root = root, .orders = hs, .details = ls };
     }
-    fn verify(self: Namespace, bytes: []const u8) !View {
+    fn verifyOne(self: Namespace, bytes: []const u8) !View {
         const decision = try self.decode(Decision, bytes);
         const number = if (decision.receipt) |r| r.request else 0;
         const loaded = try self.pair(decision.book, decision.generation, decision.parent_sha256, number);
@@ -143,10 +163,29 @@ const Namespace = struct {
             !std.meta.eql(decision.receipt, loaded.root.receipt)) return error.NotConfirmed;
         return loaded;
     }
-    fn open(self: Namespace) !View {
-        // This is the entire normal reader. No directory scan or independent
-        // choice of latest header and latest details.
-        return self.verify(try self.read(selected));
+    fn resolve(self: Namespace, bytes: []const u8) !Selection {
+        const current = try self.verifyOne(bytes);
+        if (current.root.generation != 2) return .{ .latest = current };
+
+        const prior = try self.read(previous);
+        const parent_hash = current.root.parent_sha256 orelse return error.NoBase;
+        if (!std.mem.eql(u8, parent_hash, try self.digest(prior))) return error.WrongBase;
+        const first = try self.verifyOne(prior);
+        if (first.root.generation != 1 or first.root.book != current.root.book or
+            first.root.receipt.?.request == current.root.receipt.?.request) return error.WrongBase;
+        // An append must preserve every earlier row, including signed detail
+        // amounts; matching totals and the cardinalities alone don't suffice.
+        for (first.orders, 0..) |h, i| {
+            if (!std.meta.eql(h, current.orders[i])) return error.WrongBase;
+        }
+        for (first.details, 0..) |l, i| {
+            if (!std.meta.eql(l, current.details[i])) return error.WrongBase;
+        }
+        return .{ .latest = current, .earlier = first };
+    }
+    fn open(self: Namespace) !Selection {
+        // No directory scan or independent choice of latest tables.
+        return self.resolve(try self.read(selected));
     }
     fn respond(self: Namespace, value: anytype) !void {
         const data = try std.json.Stringify.valueAlloc(self.alloc, value, .{});
@@ -158,39 +197,39 @@ const Namespace = struct {
         // Pin a verified whole decision. The second request uses its bytes
         // to locate and validate the same images, not the current selector.
         const pin = try self.read(selected);
-        const first = try self.verify(pin);
+        const first = (try self.resolve(pin)).latest;
         try self.respond(.{ .generation = first.root.generation, .root_sha256 = try self.digest(pin), .orders = first.orders });
         var next: [1]u8 = undefined;
         if (try std.Io.File.stdin().readStreaming(self.io, &.{&next}) != 1 or next[0] != 'd')
             return error.ExpectedDetails;
-        try self.respond(try self.verify(pin));
+        try self.respond((try self.resolve(pin)).latest);
     }
     fn refused(self: Namespace, status: []const u8) !void {
         try self.respond(.{ .status = status, .receipt = @as(?Receipt, null) });
     }
-    // One selected receipt maximum. Missing is explicitly relative to
-    // this view, not permission to submit or evidence of a rollback.
+    // Only selected receipts count. Absence is relative to this view,
+    // not permission to retry or proof of a rollback.
     fn lookup(self: Namespace, number: u64) !void {
-        const selected_view = try self.open();
-        if (selected_view.root.receipt) |r| {
-            if (r.request == number) return self.respond(.{ .status = "confirmed", .receipt = r });
-        }
+        const selection = try self.open();
+        if (selection.find(number)) |matched|
+            return self.respond(.{ .status = "confirmed", .receipt = matched.root.receipt.? });
         try self.refused("no-selected-receipt");
     }
     fn confirm(self: Namespace, request: Request) !void {
         const current = try self.open();
-        if (current.root.receipt) |r| {
-            if (r.request != request.number) return self.refused("capacity-reached");
-            if (!request.matches(current)) return self.refused("request-conflict");
-            // Return the existing result without staging or publishing.
-            return self.respond(.{ .status = "confirmed", .receipt = r });
+        if (current.find(request.number)) |matched| {
+            if (!request.matches(matched)) return self.refused("request-conflict");
+            // Confirm the original result, even after another publication.
+            return self.respond(.{ .status = "confirmed", .receipt = matched.root.receipt.? });
         }
+        if (current.latest.root.generation == 2) return self.refused("capacity-reached");
         self.transition(.publish, request.number, request) catch |err| return switch (err) {
             error.NoProposal => self.refused("not-prepared"),
+            error.AlreadyComplete => self.refused("capacity-reached"),
             error.ProposalMismatch => self.refused("different-proposal"),
             else => err,
         };
-        const result = try self.open();
+        const result = (try self.open()).latest;
         if (!request.matches(result)) return error.NotConfirmed;
         try self.respond(.{ .status = "confirmed", .receipt = result.root.receipt.? });
     }
@@ -210,10 +249,36 @@ const Namespace = struct {
         const initial = try self.pair(book, 0, null, 0);
         try self.create(selected, initial.root);
     }
+    fn prepareNext(self: Namespace, base: View, before: []const u8, request_id: u64) !void {
+        // Explicit second slot for the ordinary zero-valued order. Never
+        // allocate a new slot on lookup or repeated confirmation.
+        if (base.root.generation != 1) return error.NoProposal;
+        if (base.root.receipt.?.request == request_id) return error.RequestConflict;
+        // The fixture retains all private objects, also after cancellation.
+        if (self.read(previous)) |_| {
+            return error.AlreadyPrepared;
+        } else |err| if (err != error.FileNotFound) return err;
+        const book = base.root.book;
+        const parent_digest = try self.digest(before);
+        try self.dir.writeFile(self.io, .{ .sub_path = previous, .data = before, .flags = .{ .exclusive = true } });
+        const sales = try self.alloc.alloc(Header, base.orders.len + 1);
+        @memcpy(sales[0..base.orders.len], base.orders);
+        sales[base.orders.len] = .{ .id = 306, .cents = 0 };
+        try self.stage(Header, book, 2, .orders, sales);
+        const lines = try self.alloc.alloc(Line, base.details.len + 1);
+        @memcpy(lines[0..base.details.len], base.details);
+        lines[base.details.len] = .{ .id = 306, .number = 1, .cents = 0 };
+        try self.stage(Line, book, 2, .details, lines);
+        const next = try self.pair(book, 2, parent_digest, request_id);
+        try self.create(pending, next.root);
+    }
     fn transition(self: Namespace, cmd: Command, request_id: u64, requested: ?Request) !void {
         const before = try self.read(selected);
-        const base = try self.verify(before);
-        if (base.root.generation != 0) return error.AlreadyComplete;
+        const base = (try self.resolve(before)).latest;
+        const generation = base.root.generation;
+        if (generation == 2) return error.AlreadyComplete;
+        if (cmd == .prepare_next) return self.prepareNext(base, before, request_id);
+        if (generation == 1 and cmd != .cancel and requested == null) return error.AlreadyComplete;
         const book = base.root.book;
         switch (cmd) {
             .stage_headers => {
@@ -235,11 +300,11 @@ const Namespace = struct {
             },
             .publish, .cancel => {
                 const proposal = self.read(pending) catch |err| switch (err) {
-                    error.FileNotFound => return error.NoProposal,
+                    error.FileNotFound => return if (generation == 1) error.AlreadyComplete else error.NoProposal,
                     else => return err,
                 };
-                const proposed = try self.verify(proposal);
-                if (proposed.root.book != book or proposed.root.generation != 1 or
+                const proposed = (try self.resolve(proposal)).latest;
+                if (proposed.root.book != book or proposed.root.generation != generation + 1 or
                     !std.mem.eql(u8, proposed.root.parent_sha256 orelse return error.NoBase, try self.digest(before)))
                     return error.WrongBase;
                 if (requested) |request| {
@@ -260,8 +325,13 @@ fn samePart(a: Part, b: Part) bool {
         a.bytes == b.bytes and std.mem.eql(u8, a.sha256, b.sha256);
 }
 fn reconcile(hs: []const Header, ls: []const Line, generation: u8) !void {
-    if (hs.len != 4 + @as(usize, generation) or ls.len != 7 + 2 * @as(usize, generation))
-        return error.WrongSize;
+    const count_lines: usize = switch (generation) {
+        0 => 7,
+        1 => 9,
+        2 => 10,
+        else => return error.UnknownGeneration,
+    };
+    if (hs.len != 4 + @as(usize, generation) or ls.len != count_lines) return error.WrongSize;
     var matched: usize = 0;
     for (hs, 0..) |h, pos| {
         if (h.id != 301 + pos) return error.WrongOrder;
@@ -289,7 +359,7 @@ pub fn main(init: std.process.Init) !void {
     if (args.len < 2) return error.ExpectedOneFixtureCommand;
     const cmd = std.meta.stringToEnum(Command, args[1]) orelse return error.UnknownFixtureCommand;
     const valid = switch (cmd) {
-        .lookup => args.len == 3,
+        .lookup, .prepare_next => args.len == 3,
         .confirm => args.len == 6 or args.len == 7,
         .prepare => args.len == 2 or args.len == 3,
         else => args.len == 2,
@@ -321,8 +391,10 @@ pub fn main(init: std.process.Init) !void {
         owner.transition(cmd, number, null) catch |err| return switch (err) {
             error.NoProposal => owner.refused("not-prepared"),
             error.AlreadyComplete => owner.refused("already-selected"),
+            error.RequestConflict => owner.refused("request-conflict"),
+            error.AlreadyPrepared => owner.refused("slot-used"),
             else => err,
         };
     }
-    try owner.respond(try owner.open());
+    try owner.respond((try owner.open()).latest);
 }

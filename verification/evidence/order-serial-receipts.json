@@ -1,0 +1,215 @@
+{
+  "binary_sha256": {
+    "Debug": "238aaa407a5c4bdd07990b56de6a3cf42d23dbdfc6a92e49998da1a52c659461",
+    "ReleaseSafe": "8861ce6e351b894103101a7720b748b8e9928e5b2c594b081a7976c50b38d37e"
+  },
+  "cases": [
+    {
+      "book": "north",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8305
+      },
+      "rows": [
+        5,
+        9
+      ],
+      "second": null,
+      "second_action": "rollback",
+      "second_request": 8306,
+      "visible_generation": 1
+    },
+    {
+      "book": "north",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8305
+      },
+      "rows": [
+        6,
+        10
+      ],
+      "second": {
+        "generation": 2,
+        "headers": 1,
+        "id": 306,
+        "lines": 1,
+        "request": 8306
+      },
+      "second_action": "commit",
+      "second_request": 8306,
+      "visible_generation": 2
+    },
+    {
+      "book": "north",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8306
+      },
+      "rows": [
+        5,
+        9
+      ],
+      "second": null,
+      "second_action": "rollback",
+      "second_request": 8305,
+      "visible_generation": 1
+    },
+    {
+      "book": "north",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8306
+      },
+      "rows": [
+        6,
+        10
+      ],
+      "second": {
+        "generation": 2,
+        "headers": 1,
+        "id": 306,
+        "lines": 1,
+        "request": 8305
+      },
+      "second_action": "commit",
+      "second_request": 8305,
+      "visible_generation": 2
+    },
+    {
+      "book": "south",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8305
+      },
+      "rows": [
+        5,
+        9
+      ],
+      "second": null,
+      "second_action": "rollback",
+      "second_request": 8306,
+      "visible_generation": 1
+    },
+    {
+      "book": "south",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8305
+      },
+      "rows": [
+        6,
+        10
+      ],
+      "second": {
+        "generation": 2,
+        "headers": 1,
+        "id": 306,
+        "lines": 1,
+        "request": 8306
+      },
+      "second_action": "commit",
+      "second_request": 8306,
+      "visible_generation": 2
+    },
+    {
+      "book": "south",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8306
+      },
+      "rows": [
+        5,
+        9
+      ],
+      "second": null,
+      "second_action": "rollback",
+      "second_request": 8305,
+      "visible_generation": 1
+    },
+    {
+      "book": "south",
+      "cents": 2205,
+      "first": {
+        "generation": 1,
+        "headers": 1,
+        "id": 305,
+        "lines": 2,
+        "request": 8306
+      },
+      "rows": [
+        6,
+        10
+      ],
+      "second": {
+        "generation": 2,
+        "headers": 1,
+        "id": 306,
+        "lines": 1,
+        "request": 8305
+      },
+      "second_action": "commit",
+      "second_request": 8305,
+      "visible_generation": 2
+    }
+  ],
+  "confirmed_replays_without_write": 24,
+  "durability_exercised": false,
+  "fresh_complete_views": 16,
+  "held_readers": 16,
+  "logical_compare_fields": [
+    "headers",
+    "lines",
+    "total_cents"
+  ],
+  "logical_reference_rerun": false,
+  "logical_reference_sha256": "0d9f58cd93d91dc953d34d771b3bc09770d42da5b1c2bedebe90139e77bb0b84",
+  "original_receipt_lookups": 16,
+  "production_engine": false,
+  "raw_result_sha256": "25d55f5b603206f6e5a9d4d94c64415fc22f67172ad78394fe4b6fc7842f3f60",
+  "regression_sha256": {
+    "backup_set": "591df68f8222ab03bc3436e3310f87798377d3827072b0270edf5868071b179f",
+    "held_pair": "c5c6db695837bdb39892b2d65640133004a45e2a79f6f88be90d550efc82cff0",
+    "pair_namespace": "a8fd0546c4beab5e7651022dbd75c4f583b6ea185c0943959cab8b830923cfa8",
+    "request_receipt": "44854803333c40396c13e627c2a9ed37b5129a47f5c8671bced8530b94e8a7fc"
+  },
+  "scope": "two serial slots, immutable sales, private namespace",
+  "sources_sha256": {
+    "verification/check_order_held_pair.py": "5d7080e9fc9e9a8c880997ff808ad12fb9e4e1ca766813f58e326fa2466d578a",
+    "verification/check_order_pair_namespace.py": "72a7d62578d1580c3978b0d38385c2a56043039ac65d88b2da5ea4bd031db4bf",
+    "verification/check_order_request_receipt.py": "0c9afd9da95ebd8c3dd2024e46f9b8240ea908d086524b7dd564142fff2a74c7",
+    "verification/check_order_serial_receipts.py": "de872355578ebc8da626aeaf55287f97d9b623d0552500265b68c08c4fd7ab0b",
+    "verification/order_pair_namespace.zig": "960e4b48ff501c95474de9b3d4619102d019f6e1231060d7a5bbf7336561707e",
+    "verification/owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "verification_base": "121f93a9c2eba71f84347554fc82990ae5542528",
+  "zig": "0.17.0"
+}
