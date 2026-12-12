@@ -54,3 +54,36 @@
 精确结果和零写入；分别少一项调用方或清单读权均不得交付数据。再检查旧宿主、旧制品、无可用后端
 和新实例各自的准入结果。双表只有在另行通过[正式选择器及读协议评审](order-pilot-shipment.zh-CN.md)
 后才可测试，不把本机 SDK 或工作区结果算成正式成功。
+
+## 另行验证：一次性只读消息，不是隔离启动器
+
+[测试驱动](../verification/check_order_companion.py)仅在自建测试根复用逐对象读者，
+取得与[旧账本演练](order-restore-cutoff.zh-CN.md)两份第一代内容摘要分别相同的视图。
+[独立 Zig 解码器](../verification/order_companion_wire.zig)只处理一单两行，不接受路径、SQL、目录句柄或授权设置。
+它从空的专用工作目录启动，调用方只传标准管道，不加载插件。**进程分离不是隔离证明**，
+没有启用新的 SCI 命令、授予产品权限、分配正式操作号或替代正式加载。正式运行仍阻塞。
+
+* 双方先交换 24 字节的测试版本标识和本次随机值。旧版在此结束，业务数据发送量为零。
+  通过时才发送 32 字节关联摘要和 240 字节固定正文：库、选择器和原回执三个 32 字节标识，
+  两个小端 64 位业务号，再加 128 字节列及索引。摘要绑定本次随机值和正文，不能用来认证进程。
+* 解码器检查单号、行号、两个索引、位置和有符号合计，成功只回 96 字节。驱动逐字节对照独立的业务输入。
+  morning 是请求 1229、订单 9573777015、850−163=687 分；evening 是请求 99071、订单 930017、950−163=787 分。
+* Debug、ReleaseSafe 各自重新生成两本账，共 4 次精确应答、4 次旧版本拒绝。
+  分别在两层少给选择器或第一代五个对象之一的读取权，共 48 次在交付前拒绝。
+  两种构建的结果相同，验证前后文件树一致。只验证消息和已有测试读者；并未实现可信启动、证明验证或持久备份。
+
+用[已有两个测试程序](order-pilot-selection.zh-CN.md#单独复跑)，在同一专用工作盘运行：
+
+```sh
+set -eu
+: "${WORK:?}"
+for mode in Debug ReleaseSafe; do
+  zig test -O "$mode" --cache-dir "$WORK/wire-cache" verification/order_companion_wire.zig \
+    --test-filter 'owned companion schema:' --test-no-exec -femit-bin="$WORK/wire-$mode"
+  python3 -B verification/check_order_companion.py "$WORK/read-$mode" "$WORK/flat-$mode" \
+    "$WORK/wire-$mode" "$WORK" >"$WORK/wire-$mode.json"
+done
+cmp "$WORK/wire-Debug.json" "$WORK/wire-ReleaseSafe.json"
+```
+
+报告 SHA-256 为 `8d7fd5b308e3411f3679fbfbf5be190dd2f01ab888e491ac1c9b395795be8204`。
