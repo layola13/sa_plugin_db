@@ -1,0 +1,106 @@
+{
+  "baseline": "native-order-plan.json",
+  "equivalent_request_permutations": {
+    "sale_8305": 6,
+    "zero_8306": 2
+  },
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "484e45c22cc92fe8feded4d0b97a5d4169ae22fe",
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "equal_to_baseline_and_previous_build_bytes": true,
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    }
+  },
+  "modes": {
+    "Debug": {
+      "test_log_sha256": "fc4cfd7ae5267e3f816b1ff84d91ae86162532994de36bb505aa55d5f59b4902",
+      "tests": [
+        "1/5 table.test.native order prepare: 48 schedules, signed column and index deltas...OK",
+        "2/5 table.test.native order prepare: request identity, duplicate keys and zero effects...OK",
+        "3/5 table.test.native order prepare: exact schema and selected base...OK",
+        "4/5 table.test.native order prepare: complete private images and reverse business keys...OK",
+        "5/5 table.test.native order prepare: one pending decision for a checked pair...OK"
+      ]
+    },
+    "ReleaseSafe": {
+      "test_log_sha256": "fc4cfd7ae5267e3f816b1ff84d91ae86162532994de36bb505aa55d5f59b4902",
+      "tests": [
+        "1/5 table.test.native order prepare: 48 schedules, signed column and index deltas...OK",
+        "2/5 table.test.native order prepare: request identity, duplicate keys and zero effects...OK",
+        "3/5 table.test.native order prepare: exact schema and selected base...OK",
+        "4/5 table.test.native order prepare: complete private images and reverse business keys...OK",
+        "5/5 table.test.native order prepare: one pending decision for a checked pair...OK"
+      ]
+    }
+  },
+  "observation_contract": {
+    "checked_absent": "eligible for pending decision only",
+    "known_changed": "RequestConflict",
+    "known_same": "MatchingRequest",
+    "unavailable": "ReceiptUnavailable",
+    "uncertain": "ReceiptUncertain",
+    "unverified": "UnverifiedReceipt"
+  },
+  "previous": "9ff4c784f75adebf75c4441e0e7f651e0b93f8be",
+  "production_claim": false,
+  "revalidation_outcomes": {
+    "different_request_number_in_check": "DifferentRequest",
+    "later_selected_root_or_separate_database": "StaleParent",
+    "other_valid_candidate_with_different_details_or_number": "CandidateMismatch"
+  },
+  "scope": "Private no-I/O binding. Selected parent and request check supplied by a trusted fixture. Neither publication, lookup nor a receipt.",
+  "source_sha256": {
+    "src/order_prepare.zig": "13cce74c4e523675c3bab4067da6431a4ed5ae7a32fb0bc3bc50e5d6437e779d",
+    "src/order_prepare_test.zig": "1d90a25f91f5ca7aa99f98c00870b8788fb6764c4c60ca8dff03d22a5a3a4a93",
+    "src/table.zig": "1b696e98324d1e54d7fad5b15f43ba528a41c1662ec1628235ce5263db525735",
+    "verification/check_pending_order_vectors.py": "d533b535264de3059590d6007a12a524ef91c47738a2636a105e83efc725abdd"
+  },
+  "vectors": {
+    "renumbered": {
+      "details": "1183a6b0661c1168b645c97fcb8b2e27e7b371c46775cadb4f44f0bfe3b33812",
+      "orders": "370fb5130e4459564a9e57bb768db63fa3ae299dd18656ac233233891e171204",
+      "pending": "d4bc5a251526e06872e0f79c63cb9bec845518c74d7adb82b190dbaf26030d97",
+      "request": "832fa20ee89d0f2e2836efc7b48e67e9a733c2f19d3eb88fd6924cf1c5af3c1a"
+    },
+    "sale": {
+      "details": "1183a6b0661c1168b645c97fcb8b2e27e7b371c46775cadb4f44f0bfe3b33812",
+      "orders": "370fb5130e4459564a9e57bb768db63fa3ae299dd18656ac233233891e171204",
+      "pending": "219a19e782887d858bd1229b1e5fbc4b56a71d4a6eb6f0de6c67e643fcd61218",
+      "request": "832fa20ee89d0f2e2836efc7b48e67e9a733c2f19d3eb88fd6924cf1c5af3c1a"
+    },
+    "split": {
+      "details": "61d04c747f0ebbbcbdf16742c71d964bda366b92462e6e478b3988a3144a6c6f",
+      "orders": "370fb5130e4459564a9e57bb768db63fa3ae299dd18656ac233233891e171204",
+      "pending": "4c4427572978a8be9fbd4c6e6f48c65510d185645eb15eee5b75999143eef334",
+      "request": "f76dec9d8c5d477bcb0f5beb61a279c64b6b02f7e1555e150876a8010df4e6de"
+    },
+    "zero": {
+      "details": "3469ad58f94cb03c677f5e29ab638faa093d640cd3fa785216b85c43ff3885c9",
+      "orders": "cc31d0a07fcb94b1dde216005a0a716dafdb32e00f6709910db583da0ccc60a5",
+      "pending": "b44040b2ac9ff02643ac0d6cbd3d413fcbc698337e9fd461fb003c3c4db08d25",
+      "request": "a032e399d5d4e834b6d1a05eb948c853925cadfe100591b57ad2eaa1eef89ac1"
+    }
+  },
+  "x86_32_rebuilt": false,
+  "zig": "0.17.0"
+}
