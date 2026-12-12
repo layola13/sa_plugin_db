@@ -79,18 +79,23 @@ class Ledger:
         self.confirmed[expected["request"]["number"]] = expected
 
     def classify(self, writer, root, expected):
-        number = expected["request"]["number"]
-        assert event(writer, "receipt", root) == dict(request=number, generation=expected["generation"],
-                                                     receipt=digest(encode(expected)).hex())
-        # Reply to a digest comparison only. The native process must hand
-        # back its own exact record, never a copy provided by this owner.
-        prior = self.confirmed.get(number)
-        if self.seed == expected:
+        def token(record):
+            return dict(request=record["request"]["number"], generation=record["generation"],
+                        receipt=digest(encode(record)).hex())
+
+        probe = event(writer, "receipt", root)
+        # The decision depends only on the submitted proof and this owner's
+        # own records. No records travel to the native process. The optional
+        # business oracle below checks the probe, never supplies the answer.
+        prior = self.confirmed.get(probe["request"])
+        if probe == token(self.seed):
             advance(writer, b"h")
-        elif prior == expected:
+        elif prior is not None and probe == token(prior):
             advance(writer, b"c")
         else:
             advance(writer, b"u")
+        if expected is not None:
+            assert probe == token(expected)
 
 
 def confirmed(stack, writer, root, path, before, receipt, owner, observe):
@@ -153,10 +158,7 @@ def confirmed(stack, writer, root, path, before, receipt, owner, observe):
                           selector_sha256=checksum, original_receipt_sha256=digest(encode(receipt)).hex())
 
 
-def trial(exe, area, book, *, observe=None):
-    events = []
-    owner = Ledger()
-
+def submitter(owner, events, observe=None):
     def checkpoint(phase, history):
         if observe:
             observe(phase, history, submit)
@@ -193,6 +195,14 @@ def trial(exe, area, book, *, observe=None):
         assert label.decode() == status and (json.loads(reply) if reply else None) == wanted
         return [json.loads(raw) for raw in rest]
 
+    return submit
+
+
+def trial(exe, area, book, *, observe=None, owner=None):
+    events = []
+    if owner is None:
+        owner = Ledger()
+    submit = submitter(owner, events, observe)
     book_report = exercise(exe, area, book, submit=submit, preseed_status="historical")
     assert len(owner.confirmed) == 2
     assert [row["generation"] for row in events] == [2, 3]
