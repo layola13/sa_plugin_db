@@ -1,6 +1,6 @@
 # 受管订单读取：一项许可都不能少
 
-**本次新证据是源级只读测试，不是正式宿主验收。** Linux x86-64，DB [368475e0 的 src](https://github.com/layola13/sa_plugin_db/tree/368475e0359a7ce82fb752a6bc86a0cdee8ec6f6/src)，SCI [79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。发行库只用来准备并复读核对本次普通订单。读测试不装载插件、不编辑包、不开启开发模式，也不为正式沙箱作证。
+**本次新证据是源级只读测试，不是正式宿主验收。** Linux x86-64，DB [11c6ecda 的 src](https://github.com/layola13/sa_plugin_db/tree/11c6ecda18a7343a6d77ec0e88007d557244d695/src)，SCI [79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。发行库只用来准备并复读核对本次普通订单。读测试不装载插件、不编辑包、不开启开发模式，也不为正式沙箱作证。
 
 ## 哪些入口实际可达
 
