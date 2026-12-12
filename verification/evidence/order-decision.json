@@ -1,0 +1,42 @@
+{
+  "books": [
+    {
+      "book": "north",
+      "evidence": {
+        "changed_detail": "conflict",
+        "files_only": "chosen",
+        "fresh_query": "confirmed",
+        "fresh_retry": "original",
+        "new_id_on_cutoff": "unconfirmed",
+        "record_sha256": "f3616f78858d765d2326b073a2b6a28f53812e732bdb89652d709b4f103c39d1",
+        "request": 7,
+        "seed_cutoff": "unconfirmed",
+        "unchanged_before_owner_advance": true
+      },
+      "final_generation": 3,
+      "final_view_sha256": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1",
+      "unique_new_selections": 2
+    },
+    {
+      "book": "south",
+      "evidence": {
+        "changed_detail": "conflict",
+        "files_only": "chosen",
+        "fresh_query": "confirmed",
+        "fresh_retry": "original",
+        "new_id_on_cutoff": "unconfirmed",
+        "record_sha256": "0d8c2e6c12a04736e9893fd0f66f3edcb453bb0cee0202c3022626a830ad8aba",
+        "request": 64000000013,
+        "seed_cutoff": "unconfirmed",
+        "unchanged_before_owner_advance": true
+      },
+      "final_generation": 3,
+      "final_view_sha256": "4463309744bdc130ff306c8b5512bafccfd69de63e1bdd62c5d305095e7ddd7f",
+      "unique_new_selections": 2
+    }
+  ],
+  "client_evidence_used": false,
+  "hardware_durability": false,
+  "owner_confirmed_initial_replies": 4,
+  "product_route": false
+}

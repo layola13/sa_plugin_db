@@ -1,6 +1,6 @@
 {
   "artifacts": {
-    "db_src_tree": "9d43c3f0194685647cc157f76bb773a38fc9839c",
+    "db_src_tree": "6ad7072331463e55a0edacb962964d10ac073bd6",
     "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
     "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
     "sci": "79780b44851da24e4645309305debe830a0df9f7",
@@ -40,6 +40,8 @@
     "Debug": {
       "native-order-input": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
       "native-order-reprepare": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9",
+      "native-order-writer": "229a36476a587102edaeaee45e214ff204fcd1f46b84bfac22b091f8922e255a",
+      "order-decision": "9db0084bf533319a371ba3b11e79b1ff6d256c8138adbf3a6a0edc81245e0680",
       "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
       "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
       "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
@@ -51,6 +53,8 @@
     "ReleaseSafe": {
       "native-order-input": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
       "native-order-reprepare": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9",
+      "native-order-writer": "229a36476a587102edaeaee45e214ff204fcd1f46b84bfac22b091f8922e255a",
+      "order-decision": "9db0084bf533319a371ba3b11e79b1ff6d256c8138adbf3a6a0edc81245e0680",
       "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
       "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
       "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
@@ -61,6 +65,7 @@
     }
   },
   "private_selector_typed_requests": "GO",
+  "private_typed_owner": "GO",
   "receipt_scope": "trusted fixture owner only; live record or explicit closed v1 cutoff",
   "release_cutover": "NO-GO",
   "shared_release_per_build": 48,

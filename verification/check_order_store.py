@@ -30,6 +30,8 @@ SELECTED = {
     "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
     "order-startup": "0508b9d6d7384fafd977020a273dcd367f78756480279a6b196a7021d15fb2ce",
     "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
+    "order-decision": "9db0084bf533319a371ba3b11e79b1ff6d256c8138adbf3a6a0edc81245e0680",
+    "native-order-writer": "229a36476a587102edaeaee45e214ff204fcd1f46b84bfac22b091f8922e255a",
 }
 FIXTURES = {
     "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
@@ -57,12 +59,24 @@ def check(lib, sci, area):
     assert sha(EVIDENCE / "order-owner-archive.json") == SELECTED["order-owner-archive"]
     assert sha(EVIDENCE / "order-startup.json") == SELECTED["order-startup"]
     assert sha(EVIDENCE / "order-delivery.json") == SELECTED["order-delivery"]
+    assert sha(EVIDENCE / "order-decision.json") == SELECTED["order-decision"]
     outputs, threaded, selected = {}, {}, {}
     for mode in ("Debug", "ReleaseSafe"):
         exe = area / ("orders-" + mode)
-        subprocess.run(["zig", "test", "-O", mode, "--cache-dir", area / "cache",
-                        "--dep", "sio", "-Mroot=src/table.zig", "-Msio=" + str(sci / "src/sa_io.zig"),
-                        "-lc", "--test-filter", "native order input:", "--test-no-exec",
+        cmd = ["zig", "test", "-O", mode, "--cache-dir", area / "cache",
+               "--dep", "sio", "-Mroot=src/table.zig", "-Msio=" + str(sci / "src/sa_io.zig"),
+               "-lc", "--test-filter"]
+        unit = subprocess.run([*cmd, "native order prepare:"], cwd=REPO, text=True, timeout=600,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if unit.returncode:
+            raise RuntimeError(unit.stdout)
+        # A successful empty filter would not establish the candidate contract.
+        assert "All 6 tests passed." in unit.stdout and all(
+            any(("native order prepare: " + title) in line and line.endswith("...OK")
+                for line in unit.stdout.splitlines())
+            for title in ("48 schedules", "request identity", "exact schema", "complete private images",
+                          "one pending decision", "reconcile retained receipts")), unit.stdout
+        subprocess.run([*cmd, "native order input:", "--test-no-exec",
                         "-femit-bin=" + str(exe)], cwd=REPO, check=True, timeout=600)
         data = report("native-order-pilot", exe, area)
         outputs[mode] = sha256(data).hexdigest()
@@ -94,6 +108,7 @@ def check(lib, sci, area):
             "private_owner_orderly_reopen": "GO",
             "private_read_only_startup": "GO",
             "private_client_delivery": "GO",
+            "private_typed_owner": "GO",
             "startup_writes_or_replays": False,
             "receipt_scope": "trusted fixture owner only; live record or explicit closed v1 cutoff",
             "directory_sync_scope": "store-confirmed only, trusted fixture owner, ordinary returns",
