@@ -1,0 +1,309 @@
+{
+  "candidate": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+  "candidate_intervening_calls": 0,
+  "cases": {
+    "batch": {
+      "create_status": 0,
+      "current": {
+        "original": {
+          "epoch": 5,
+          "misses": [
+            999,
+            91001
+          ],
+          "rows_and_hits": 218,
+          "sha256": "2bd0c149bff39df8cad390369a06afe6f42f3a0b4f0b8caa5e9da91856a77db0",
+          "sum_cents": 1308
+        },
+        "pair_hits": 218,
+        "selected_indexes": [
+          "u64",
+          "i64",
+          "u64_i64_pair"
+        ],
+        "signed_hits": 218,
+        "verified": [
+          218,
+          2,
+          5,
+          0
+        ]
+      },
+      "held": {
+        "epoch": 2,
+        "misses": [
+          1001,
+          3001
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "independent_reopens": 2,
+      "output": [
+        218,
+        2,
+        5,
+        0
+      ],
+      "prior_wal_bytes": 8324,
+      "repeat_without_change": true,
+      "repeated_amounts": 0,
+      "rows_accepted": [
+        {
+          "batch": 1,
+          "epoch": 3,
+          "rows": 110
+        },
+        {
+          "batch": 3,
+          "epoch": 4,
+          "rows": 218
+        }
+      ]
+    },
+    "batch_conflict": {
+      "create_status": 9,
+      "current": {
+        "original": {
+          "epoch": 4,
+          "misses": [
+            999,
+            91001
+          ],
+          "rows_and_hits": 218,
+          "sha256": "751179c02d346c45d0ed7d8742e5219afce5e71a3d4a02f0e37ea147a47a824e",
+          "sum_cents": 1308
+        },
+        "pair_hits": 0,
+        "selected_indexes": [
+          "u64"
+        ],
+        "signed_hits": 0,
+        "verified": [
+          218,
+          2,
+          4,
+          0
+        ]
+      },
+      "held": {
+        "epoch": 2,
+        "misses": [
+          1001,
+          3001
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "independent_reopens": 2,
+      "output": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "prior_wal_bytes": 8324,
+      "repeat_without_change": true,
+      "repeated_amounts": 8,
+      "rows_accepted": [
+        {
+          "batch": 1,
+          "epoch": 3,
+          "rows": 110
+        },
+        {
+          "batch": 2,
+          "epoch": 4,
+          "rows": 218
+        }
+      ]
+    },
+    "pair": {
+      "create_status": 0,
+      "current": {
+        "original": {
+          "epoch": 5,
+          "misses": [
+            999,
+            91001
+          ],
+          "rows_and_hits": 218,
+          "sha256": "751179c02d346c45d0ed7d8742e5219afce5e71a3d4a02f0e37ea147a47a824e",
+          "sum_cents": 1308
+        },
+        "pair_hits": 218,
+        "selected_indexes": [
+          "u64",
+          "u64_i64_pair"
+        ],
+        "signed_hits": 0,
+        "verified": [
+          218,
+          2,
+          5,
+          0
+        ]
+      },
+      "held": {
+        "epoch": 2,
+        "misses": [
+          1001,
+          3001
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "independent_reopens": 2,
+      "output": [
+        218,
+        2,
+        5,
+        0
+      ],
+      "prior_wal_bytes": 8324,
+      "repeat_without_change": true,
+      "repeated_amounts": 8,
+      "rows_accepted": [
+        {
+          "batch": 1,
+          "epoch": 3,
+          "rows": 110
+        },
+        {
+          "batch": 2,
+          "epoch": 4,
+          "rows": 218
+        }
+      ]
+    },
+    "signed": {
+      "create_status": 0,
+      "current": {
+        "original": {
+          "epoch": 5,
+          "misses": [
+            999,
+            91001
+          ],
+          "rows_and_hits": 218,
+          "sha256": "2bd0c149bff39df8cad390369a06afe6f42f3a0b4f0b8caa5e9da91856a77db0",
+          "sum_cents": 1308
+        },
+        "pair_hits": 0,
+        "selected_indexes": [
+          "u64",
+          "i64"
+        ],
+        "signed_hits": 218,
+        "verified": [
+          218,
+          2,
+          5,
+          0
+        ]
+      },
+      "held": {
+        "epoch": 2,
+        "misses": [
+          1001,
+          3001
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "independent_reopens": 2,
+      "output": [
+        218,
+        2,
+        5,
+        0
+      ],
+      "prior_wal_bytes": 8324,
+      "repeat_without_change": true,
+      "repeated_amounts": 0,
+      "rows_accepted": [
+        {
+          "batch": 1,
+          "epoch": 3,
+          "rows": 110
+        },
+        {
+          "batch": 3,
+          "epoch": 4,
+          "rows": 218
+        }
+      ]
+    },
+    "signed_conflict": {
+      "create_status": 9,
+      "current": {
+        "original": {
+          "epoch": 4,
+          "misses": [
+            999,
+            91001
+          ],
+          "rows_and_hits": 218,
+          "sha256": "751179c02d346c45d0ed7d8742e5219afce5e71a3d4a02f0e37ea147a47a824e",
+          "sum_cents": 1308
+        },
+        "pair_hits": 0,
+        "selected_indexes": [
+          "u64"
+        ],
+        "signed_hits": 0,
+        "verified": [
+          218,
+          2,
+          4,
+          0
+        ]
+      },
+      "held": {
+        "epoch": 2,
+        "misses": [
+          1001,
+          3001
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "independent_reopens": 2,
+      "output": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "prior_wal_bytes": 8324,
+      "repeat_without_change": true,
+      "repeated_amounts": 8,
+      "rows_accepted": [
+        {
+          "batch": 1,
+          "epoch": 3,
+          "rows": 110
+        },
+        {
+          "batch": 2,
+          "epoch": 4,
+          "rows": 218
+        }
+      ]
+    }
+  },
+  "control": "8499697f3016c6d7be959071eb9c4d7bd939d20935981a85c37e12683b90f000",
+  "control_intervening_read": true,
+  "receipt_order": [
+    "rows",
+    "segments",
+    "epoch",
+    "locked"
+  ],
+  "scope": "normal single table; refusal may fold earlier accepted WAL"
+}

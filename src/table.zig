@@ -3809,13 +3809,18 @@ fn makeIndexMetaFromRequest(allocator: std.mem.Allocator, request: CreateIndexRe
     };
 }
 
-fn createIndexesForTableLocked(
+pub fn createIndexes(
     allocator: std.mem.Allocator,
     root_dir: []const u8,
     table_name: []const u8,
-    meta: *TableMeta,
     requests: []const CreateIndexRequest,
 ) TableError!TableInfo {
+    var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
+    defer write_lock.release();
+
+    var owned = try loadManifestCommitBase(allocator, root_dir, table_name, &write_lock);
+    defer owned.deinit(allocator);
+    const meta = &owned;
     if (meta.locked) return TableError.Locked;
     if (requests.len == 0) return tableInfo(meta.*);
 
@@ -3857,21 +3862,7 @@ fn createIndexesForTableLocked(
         try rebuildIndexAt(allocator, root_dir, meta, idx);
     }
     try writeMeta(allocator, root_dir, table_name, meta.*);
-    return tableInfo(meta.*);
-}
-
-pub fn createIndexes(
-    allocator: std.mem.Allocator,
-    root_dir: []const u8,
-    table_name: []const u8,
-    requests: []const CreateIndexRequest,
-) TableError!TableInfo {
-    var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
-    defer write_lock.release();
-
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    defer meta.deinit(allocator);
-    return createIndexesForTableLocked(allocator, root_dir, table_name, &meta, requests);
+    return confirmedManifestWrite(&write_lock, owned);
 }
 
 fn emptyDictMeta() DictMeta {
@@ -6373,9 +6364,9 @@ fn ingestRawColumnsUnlocked(
     return appendRawColumnsWithLoadedMeta(allocator, root_dir, table_name, &meta, row_count, columns);
 }
 
-// Direct column imports and compaction publish a manifest instead of
-// appending to the row log. Never base a publication on an older head
-// while an acknowledged row transaction is still in that log.
+// Column imports, index creation and compaction replace the manifest.
+// Never build a new head on a stale manifest while an acknowledged
+// row transaction is still in the log.
 fn loadManifestCommitBase(
     allocator: std.mem.Allocator,
     root_dir: []const u8,
@@ -12165,17 +12156,12 @@ pub fn createU64Index(
     column_index: usize,
     unique: bool,
 ) TableError!TableInfo {
-    var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
-    defer write_lock.release();
-
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    defer meta.deinit(allocator);
     const request = [_]CreateIndexRequest{.{
         .kind = .u64,
         .column_index = column_index,
         .unique = unique,
     }};
-    return createIndexesForTableLocked(allocator, root_dir, table_name, &meta, &request);
+    return createIndexes(allocator, root_dir, table_name, &request);
 }
 
 pub fn createI64Index(
@@ -12185,17 +12171,12 @@ pub fn createI64Index(
     column_index: usize,
     unique: bool,
 ) TableError!TableInfo {
-    var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
-    defer write_lock.release();
-
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    defer meta.deinit(allocator);
     const request = [_]CreateIndexRequest{.{
         .kind = .i64,
         .column_index = column_index,
         .unique = unique,
     }};
-    return createIndexesForTableLocked(allocator, root_dir, table_name, &meta, &request);
+    return createIndexes(allocator, root_dir, table_name, &request);
 }
 
 pub fn createU32Index(
@@ -12226,11 +12207,6 @@ fn createSmallIntegerIndex(
     unique: bool,
     kind: SingleIndexKind,
 ) TableError!TableInfo {
-    var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
-    defer write_lock.release();
-
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    defer meta.deinit(allocator);
     const request_kind: CreateIndexKind = switch (kind) {
         .u8 => .u8,
         .i8 => .i8,
@@ -12248,7 +12224,7 @@ fn createSmallIntegerIndex(
         .column_index = column_index,
         .unique = unique,
     }};
-    return createIndexesForTableLocked(allocator, root_dir, table_name, &meta, &request);
+    return createIndexes(allocator, root_dir, table_name, &request);
 }
 
 pub fn createU8Index(
@@ -12319,18 +12295,13 @@ pub fn createU64PairIndex(
     column_index2: usize,
     unique: bool,
 ) TableError!TableInfo {
-    var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
-    defer write_lock.release();
-
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    defer meta.deinit(allocator);
     const request = [_]CreateIndexRequest{.{
         .kind = .u64_pair,
         .column_index = column_index,
         .column_index2 = column_index2,
         .unique = unique,
     }};
-    return createIndexesForTableLocked(allocator, root_dir, table_name, &meta, &request);
+    return createIndexes(allocator, root_dir, table_name, &request);
 }
 
 pub fn createU64I64PairIndex(
@@ -12341,18 +12312,13 @@ pub fn createU64I64PairIndex(
     column_index2: usize,
     unique: bool,
 ) TableError!TableInfo {
-    var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
-    defer write_lock.release();
-
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
-    defer meta.deinit(allocator);
     const request = [_]CreateIndexRequest{.{
         .kind = .u64_i64_pair,
         .column_index = column_index,
         .column_index2 = column_index2,
         .unique = unique,
     }};
-    return createIndexesForTableLocked(allocator, root_dir, table_name, &meta, &request);
+    return createIndexes(allocator, root_dir, table_name, &request);
 }
 
 pub fn createBlobEqIndex(

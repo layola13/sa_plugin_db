@@ -2515,6 +2515,7 @@ pub export fn sa_db_create_u64_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2534,6 +2535,7 @@ pub export fn sa_db_create_i64_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2553,6 +2555,7 @@ pub export fn sa_db_create_u32_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2572,6 +2575,7 @@ pub export fn sa_db_create_i32_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2591,6 +2595,7 @@ pub export fn sa_db_create_u8_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2610,6 +2615,7 @@ pub export fn sa_db_create_i8_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2629,6 +2635,7 @@ pub export fn sa_db_create_u16_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2648,6 +2655,7 @@ pub export fn sa_db_create_i16_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2667,6 +2675,7 @@ pub export fn sa_db_create_f32_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2686,6 +2695,7 @@ pub export fn sa_db_create_f64_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2706,6 +2716,7 @@ pub export fn sa_db_create_u64_pair_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2727,6 +2738,7 @@ pub export fn sa_db_create_u64_i64_pair_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (column_index > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2749,6 +2761,7 @@ pub export fn sa_db_create_blob_eq_index(
     unique: u32,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2770,6 +2783,7 @@ pub export fn sa_db_create_blob_token_index(
     store_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2791,6 +2805,7 @@ pub export fn sa_db_create_blob_prefix_index(
     store_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2812,6 +2827,7 @@ pub export fn sa_db_create_blob_contains_index(
     store_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const store_name = requiredBytes(store_ptr, store_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
@@ -2832,6 +2848,7 @@ pub export fn sa_db_create_indexes(
     requests_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    if (!clearMutationReceipt(out_info)) return SA_DB_ERR_INVALID_ARGUMENT;
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const requests_in = inputCreateIndexRequests(requests_ptr, requests_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
