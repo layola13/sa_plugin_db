@@ -1,0 +1,87 @@
+{
+  "agreed_views": {
+    "4-accept-A": {
+      "cancelled_keys_absent": 4,
+      "independent_reopens": 2,
+      "receipt": [
+        6,
+        2,
+        3,
+        0
+      ],
+      "staged_files_per_session": 0,
+      "view": {
+        "epoch": 3,
+        "rows_and_hits": 6,
+        "sha256": "78c074342437780f12ac62f800014bf26ddee583eeb4e6381638056eb419b70f",
+        "sum_cents": 1200
+      }
+    },
+    "4-accept-B": {
+      "cancelled_keys_absent": 4,
+      "independent_reopens": 2,
+      "receipt": [
+        6,
+        2,
+        3,
+        0
+      ],
+      "staged_files_per_session": 0,
+      "view": {
+        "epoch": 3,
+        "rows_and_hits": 6,
+        "sha256": "dd98892e0b6ef49052ad0cab4b75ea46282bbae47f40df4606dd606aebdc3e93",
+        "sum_cents": 1200
+      }
+    },
+    "8193-accept-A": {
+      "cancelled_keys_absent": 8193,
+      "independent_reopens": 2,
+      "receipt": [
+        8195,
+        2,
+        3,
+        0
+      ],
+      "staged_files_per_session": 2,
+      "view": {
+        "epoch": 3,
+        "rows_and_hits": 8195,
+        "sha256": "c7b35303a8b3719cb72d52550e9e72015bf5f46d7b20ecf16cf90b41a057faa1",
+        "sum_cents": 16119562
+      }
+    },
+    "8193-accept-B": {
+      "cancelled_keys_absent": 8193,
+      "independent_reopens": 2,
+      "receipt": [
+        8195,
+        2,
+        3,
+        0
+      ],
+      "staged_files_per_session": 2,
+      "view": {
+        "epoch": 3,
+        "rows_and_hits": 8195,
+        "sha256": "a30a1c0564f04a31c285ff90e82a1ed20a16cfca691ca143431bb2a3f7e42cab",
+        "sum_cents": 70739562
+      }
+    }
+  },
+  "library": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+  "new_books": 12,
+  "power_failure_tested": false,
+  "receipt_fields": [
+    "rows",
+    "segments",
+    "epoch",
+    "locked"
+  ],
+  "schedules": [
+    "cancel-first",
+    "commit-first",
+    "together"
+  ],
+  "scope": "Linux native SDK; one cancellation and one commit per book"
+}
