@@ -5197,10 +5197,60 @@ fn scanUnsafeRemoveArtifactsAndRecovery(
     }
 }
 
-fn cleanupPendingTxMarkers(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8) TableError!void {
+/// Linux durable recovery only, while the exclusive table lock is held.
+/// A pending marker is negative evidence: removing it alone can promote the
+/// uncommitted version on the NEXT recovery. Keep the bytes, but first move
+/// that version out of the candidate namespace. Never touch segment data.
+fn retireHeldPending(a: std.mem.Allocator, lock: *const TableWriteLock, name: []const u8, epoch: u64, recovered: u64) TableError!void {
+    const pinned = @import("pinned_wal.zig");
+    const linux = std.os.linux;
+    const dir = (lock.receipt_dir orelse return error.StorageUnavailable).fd();
+    const pending = try pinned.openCatalog(dir, name, .{ .tx_pending = epoch }) orelse return error.StorageUnavailable;
+    defer pending.close();
+    if (pending.object.size > 1024 * 1024) return error.VerifyFailed;
+    const bytes = try pending.read(a, dir);
+    defer a.free(bytes);
+    var parsed = std.json.parseFromSlice(TxPendingMarker, a, bytes, .{}) catch |err| return mapJsonError(err);
+    defer parsed.deinit();
+    const marker = parsed.value;
+    if (!std.mem.eql(u8, marker.magic, "sa-db-tx-pending") or marker.version != 1 or
+        !std.mem.eql(u8, marker.table_name, name) or marker.target_epoch != epoch or
+        epoch == 0 or marker.previous_epoch != epoch - 1) return error.VerifyFailed;
+
+    if (try pinned.openCatalog(dir, name, .{ .tx_commit = epoch })) |commit| {
+        defer commit.close();
+        // A commit marker takes precedence. Never move its version aside.
+        if (epoch > recovered or !commit.isCurrent(dir)) return error.VerifyFailed;
+    } else if (try pinned.openCatalog(dir, name, .{ .meta_epoch = epoch })) |version| {
+        defer version.close();
+        if (epoch <= recovered) return error.VerifyFailed;
+        const raw = try version.read(a, dir);
+        defer a.free(raw);
+        var candidate = try parseTableMeta(a, raw);
+        defer candidate.deinit();
+        if (candidate.value.epoch != epoch or !std.mem.eql(u8, candidate.value.table_name, name)) return error.VerifyFailed;
+
+        // Generated, single-component names relative to the lock directory.
+        // Keep any previous evidence on collisions. No pathname fallback.
+        var buf: [256]u8 = undefined;
+        const retired = std.fmt.bufPrintSentinel(&buf, "{s}.tx.{d}.unpublished.{d}", .{ name, epoch, version.object.id.ino }, 0) catch return error.StorageUnavailable;
+        if (!pending.isCurrent(dir) or !version.isCurrent(dir)) return error.StorageUnavailable;
+        const from = version.leaf[0..version.len :0];
+        if (linux.errno(linux.renameat2(dir, from.ptr, dir, retired.ptr, .{ .NOREPLACE = true })) != .SUCCESS)
+            return error.StorageUnavailable;
+    }
+    // If the previous recovery stopped after rename, the original may
+    // already be absent. In either case order this barrier before unlink.
+    if (!lock.confirmDirectoryReceipt() or !pending.isCurrent(dir)) return error.StorageUnavailable;
+    const leaf = pending.leaf[0..pending.len :0];
+    if (linux.errno(linux.unlinkat(dir, leaf.ptr, 0)) != .SUCCESS or !lock.confirmDirectoryReceipt())
+        return error.StorageUnavailable;
+}
+
+fn cleanupPendingTxMarkers(allocator: std.mem.Allocator, root_dir: []const u8, table_name: []const u8, lock: *const TableWriteLock, recovered: u64) TableError!void {
     const dir_path = rootPrefix(root_dir);
-    var dir = sio.cwd().openDir(if (dir_path.len == 0) "." else dir_path, .{ .iterate = true }) catch |err| return mapFileError(err);
-    defer dir.close();
+    var dir = lock.receipt_dir orelse (sio.cwd().openDir(if (dir_path.len == 0) "." else dir_path, .{ .iterate = true }) catch |err| return mapFileError(err));
+    defer if (lock.receipt_dir == null) dir.close();
 
     const prefix = try allocPrintPath(allocator, "{s}.tx.", .{table_name});
     defer allocator.free(prefix);
@@ -5212,7 +5262,16 @@ fn cleanupPendingTxMarkers(allocator: std.mem.Allocator, root_dir: []const u8, t
         if (!std.mem.endsWith(u8, entry.name, suffix)) continue;
         const epoch_text = entry.name[prefix.len .. entry.name.len - suffix.len];
         if (epoch_text.len == 0) continue;
-        _ = std.fmt.parseInt(u64, epoch_text, 10) catch continue;
+        const epoch = std.fmt.parseInt(u64, epoch_text, 10) catch continue;
+        if (comptime builtin.os.tag == .linux) {
+            if (lock.requiresDirectoryReceipt()) {
+                const canonical = try txPendingMarkerName(allocator, table_name, epoch);
+                defer allocator.free(canonical);
+                if (!std.mem.eql(u8, entry.name, canonical)) continue;
+                try retireHeldPending(allocator, lock, table_name, epoch, recovered);
+                continue;
+            }
+        }
         const path = try activePath(allocator, root_dir, entry.name);
         defer allocator.free(path);
         try deleteIfExists(path);
@@ -22879,7 +22938,7 @@ pub fn recoverTable(
 
     const recovered = best orelse return TableError.VerifyFailed;
     try writeMeta(allocator, root_dir, table_name, recovered);
-    try cleanupPendingTxMarkers(allocator, root_dir, table_name);
+    try cleanupPendingTxMarkers(allocator, root_dir, table_name, &write_lock, recovered.epoch);
     return tableInfo(recovered);
 }
 
@@ -29428,6 +29487,14 @@ test "table recover ignores incomplete transaction meta and cleans pending marke
     const pending_path = try txPendingMarkerPath(std.testing.allocator, ".", table_name, target_epoch);
     defer std.testing.allocator.free(pending_path);
     try std.testing.expect(!fileExists(pending_path));
+    if (comptime builtin.os.tag == .linux) {
+        const version = try tableVersionedMetaPath(std.testing.allocator, ".", table_name, target_epoch);
+        defer std.testing.allocator.free(version);
+        try std.testing.expect(!fileExists(version));
+        const second = try recoverTable(std.testing.allocator, ".", table_name);
+        try std.testing.expectEqual(recovered.epoch, second.epoch);
+        try std.testing.expectEqual(recovered.row_count, second.row_count);
+    }
 }
 
 test "table remove clears stale versioned files before reuse" {

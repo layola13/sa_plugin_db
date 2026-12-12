@@ -407,7 +407,7 @@ pub fn openOverlayWal(dir: i32, table_name: []const u8) error{StorageUnavailable
 
 // File names are constructed by this module. No caller-provided relative
 // path is accepted by the catalog entrypoint.
-pub const CatalogKind = union(enum) { manifest, meta_epoch: u64, schema_source };
+pub const CatalogKind = union(enum) { manifest, meta_epoch: u64, schema_source, tx_pending: u64, tx_commit: u64 };
 pub const HeldCatalog = struct {
     object: HeldOverlayWal,
     leaf: [192]u8,
@@ -433,6 +433,8 @@ pub fn openCatalog(dir: i32, table_name: []const u8, kind: CatalogKind) error{St
         .manifest => std.fmt.bufPrintSentinel(&name, "{s}.manifest", .{table_name}, 0),
         .meta_epoch => |epoch| std.fmt.bufPrintSentinel(&name, "{s}.meta.{d}", .{ table_name, epoch }, 0),
         .schema_source => std.fmt.bufPrintSentinel(&name, "{s}.sadb-schema", .{table_name}, 0),
+        .tx_pending => |epoch| std.fmt.bufPrintSentinel(&name, "{s}.tx.{d}.pending", .{ table_name, epoch }, 0),
+        .tx_commit => |epoch| std.fmt.bufPrintSentinel(&name, "{s}.tx.{d}.commit", .{ table_name, epoch }, 0),
     } catch return error.StorageUnavailable;
     const held = try openReadLeaf(dir, leaf.ptr) orelse return null;
     return .{ .object = held, .leaf = name, .len = leaf.len, .maximum = if (kind == .manifest) 1024 * 1024 else 16 * 1024 * 1024 };
