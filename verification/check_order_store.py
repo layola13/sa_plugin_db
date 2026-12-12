@@ -1,8 +1,8 @@
-"""One go/no-go decision for the private in-process order store only.
+"""One go/no-go decision for the private order store and its selected test fixtures.
 
 Inputs are a previously built, pinned release library, its SCI checkout,
 and disposable local work space. No DB path, product loader or migration.
-Process exit 0 applies ONLY to this opt-in memory experiment.
+Process exit 0 applies ONLY to the opt-in memory and normal private reopen tests.
 """
 import argparse
 from collections import Counter
@@ -20,6 +20,11 @@ from check_order_release import EVIDENCE, REPO, inventory, sha
 
 PILOT = "48dd49bdf2ea08ee18ba7068e256e16ca8c170a5f8e81a691b7c26d3298bacc1"
 THREADS = "1ca4ac06483787a3771543e3c7fa4cad0ebab9cb49bef8e8afa8b4adccc92d01"
+SELECTED = {
+    "native-order-input": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+    "native-order-reprepare": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9",
+    "order-store-bridge": "6f27586a4913589649499772033d825c90c236e444229638658bfb6fbd475546",
+}
 FIXTURES = {
     "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
     "native-corrected-restore": "db8c7d226f36e185bfaddf9143fbe5d6fdc47b5faa6ea466d5742cdac4821cd6",
@@ -39,7 +44,8 @@ def check(lib, sci, area):
     original = json.loads(baseline.read_bytes())
     thread_baseline = EVIDENCE / "order-store-threads.json"
     assert sha(thread_baseline) == THREADS
-    outputs, threaded = {}, {}
+    assert sha(EVIDENCE / "order-store-bridge.json") == SELECTED["order-store-bridge"]
+    outputs, threaded, selected = {}, {}, {}
     for mode in ("Debug", "ReleaseSafe"):
         exe = area / ("orders-" + mode)
         subprocess.run(["zig", "test", "-O", mode, "--cache-dir", area / "cache",
@@ -57,6 +63,8 @@ def check(lib, sci, area):
         assert parallel == thread_baseline.read_bytes(), mode
         threaded[mode] = sha256(parallel).hexdigest()
         schedules = json.loads(parallel)
+        selected[mode] = {name: sha256(report(name, exe, area)).hexdigest() for name in SELECTED}
+        assert selected[mode] == SELECTED, mode
     for name, digest in FIXTURES.items():
         path = EVIDENCE / (name + ".json")
         assert sha(path) == digest, name
@@ -66,6 +74,8 @@ def check(lib, sci, area):
             "artifacts": artifacts, "memory_report_sha256": outputs,
             "outcomes_per_build": dict(counts), "ordinary_native_report_sha256": FIXTURES,
             "two_submitters_report_sha256": threaded,
+            "private_selector_orderly_reopen": "GO",
+            "private_selector_reports_sha256": selected,
             "controlled_per_build": schedules["forced"],
             "shared_release_per_build": schedules["together"],
             "durability_tested": False, "formal_managed_reads_executed": 0}

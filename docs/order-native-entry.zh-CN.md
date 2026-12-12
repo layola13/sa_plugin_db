@@ -1,7 +1,7 @@
 # 订单双表：从私有验证转入原生 DB 的决定
 
 **进度：** 原生准备器已接入内部验证，[第九步](#第九步让不同请求从新基底重做并验证三份原回执)已在私有目录走完三代正常业务。
-[非生产试点](order-native-pilot.zh-CN.md)仅验过内存状态与专用测试根的一项准入，不是产品写入口。下文按阶段保留当时的决定和结论。
+[非生产试点](order-native-pilot.zh-CN.md)已能从[私有选择器正常重开](order-native-pilot.zh-CN.md#私有选择器重开后如何继续)同一份双表和回执，不是产品写入口。下文按阶段保留当时的决定和结论。
 
 ## 起点：先接原生双表准备器，不开新 CLI
 
@@ -263,7 +263,7 @@ done
 生成，提交组的第 2 代两份列数据和两份索引则直接取自[原生候选](../src/order_prepare_test.zig#L548-L596)，
 不由预期答案生成。旧 `private-order-proof.v1` 只存行和短回执，本次不改它或混读两种格式。
 
-1. [原生读者](../src/order_read_test.zig#L178-L198)只读一次 `selected.fixture`，
+1. [原生读者](../src/order_read_test.zig#L210-L232)只读一次 `selected.fixture`，
    据此定位固定槽位及其双表与历史摘要，不再由调用者传入当前根。每次调用独立进程，
    对照整份列、两份索引、原始回执与签账金额。
 2. [验证驱动](../verification/check_native_order_handoff.py#L80-L137)接收候选，
