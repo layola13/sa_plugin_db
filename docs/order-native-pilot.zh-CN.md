@@ -1,6 +1,6 @@
 # 订单原生试点：先去掉固定请求号，不开放产品入口
 
-**A、B 的纯内存验收已通过，独立存储试点未启用。** [实测及复跑](#首次执行动态请求的-ab-内存验收)
+**A、B 只验收内存状态，C 已验证测试根和单个就绪标志，未接入存储事务。** [实测及复跑](#首次执行动态请求的-ab-内存验收)
 
 最初的限制： [已验证的三代交接](order-native-entry.zh-CN.md#第九步让不同请求从新基底重做并验证三份原回执)
 证明正常顺序下可以重备一次。它不能证明任意订单能用：
@@ -98,5 +98,48 @@ ReleaseSafe、Debug 合计 68 次，并非 68 笔写入。结果逐字节一致�
 与上一版相同，纯内存原六组各 6/6。Linux x86-64 发行库、321 个 DB 名称与门面、
 宿主、许可及声明文件未变；没有重编 32 位。
 
-下一项是 **C：先确认独立试验域的合法来源与对象身份**。在此之前不写入磁盘试点。
+本阶段的前置条件是 **C：先确认独立试验域的合法来源与对象身份**。在此之前不写入磁盘试点。
 B 仍需在独立试验域重验，D、E 均未作为存储合同验收。
+
+## C：仅验证独立测试根与一个明确的新目录项
+
+本节**没有写入数据库**。在 Linux 创建全新专用测试目录，另设一个无关的调用者目录。
+[驱动](../verification/check_order_pilot_root.py#L30-L83)作为测试所有者保留打开的根目录对象，
+交给子进程的是继承的描述符、预期设备号与 inode、独立的标识文件读取授权和明确的测试策略，
+不传入数据库路径。标识文件不能代替授权，环境开关也不能授予权限。
+
+[独立 Zig 目标](../verification/order_pilot_root.zig#L53-L119)先核对选用状态、库类型、根、
+读写授权和指定目录项的创建权。创建权使用配套
+[SCI 的精确目录项集合](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/project_entry_grants.zig#L5-L33)。
+核对根身份和标识对象内容后，只能独占新建 `private-order-pilot.ready`，不能替换旧项。
+成功时核对新文件的完整内容、根身份、此前已有文件和调用者目录。这里的根及读写授权来自
+**可信测试驱动**，不是产品宿主签发；旧库和默认库是按声明的类型拒绝，没有尝试打开或识别真实库。
+
+| 每本测试账、每种构建各一次 | 结果 |
+| --- | --- |
+| 选用并具备本次操作所需权限 | 仅新建一个就绪标志，不写业务表 |
+| 未选用 / 未交根对象 | 分别返回 `not_enabled` / `no_root` |
+| 缺少标识读取 / 目标写入授权 | 分别返回 `no_read` / `no_write` |
+| 没有创建权 / 仅获准创建另一项 | 均返回 `no_create` |
+| 声明为旧库 / 默认库 | 均返回 `unsupported_store` |
+
+[实际核验](../verification/evidence/order-pilot-root.json)：两本测试账、两种构建共 36 例，
+4 次允许、32 次拒绝。拒绝前后逐个对象核对名称、设备号、inode、模式、链接数、
+mtime、ctime 和内容摘要，包含父目录、专属根与调用者目录，不计 atime；没有变化。
+两种构建输出完全相同。另用独立项目缓存重编，Linux x86-64 库逐字节不变，
+321 个 DB 接口、门面、默认配置、许可证和声明文件未变。
+
+```sh
+# SCI 指向上述配套源码；WORK 是独立的测试工作目录。
+for mode in ReleaseSafe Debug; do
+  zig test -O "$mode" --cache-dir "$WORK/cache" --dep entry_grants \
+    -Mroot=verification/order_pilot_root.zig \
+    -Mentry_grants="$SCI/src/plugins/project_entry_grants.zig" \
+    --test-filter 'owned order pilot:' --test-no-exec -femit-bin="$WORK/owned-$mode"
+  python3 verification/check_order_pilot_root.py "$WORK/owned-$mode" "$WORK"
+done
+```
+
+**未关闭的边界。** 本次 C 仅覆盖测试根和该就绪标志。不授予订单数据、选择器替换、
+删除或备份权限。[既有产品操作](../src/plugin_api.zig#L45-L66)也不提供此双表试点的整根授权。
+在每个所需对象和动作有独立的合法来源之前，不接持久化试点。D、E 尚未作为存储合同验收。

@@ -1,0 +1,101 @@
+{
+  "additional_unchanged_sha256": {
+    "LICENSE": "9568a2b155e66ac3e0ba1fd80b52b827b9460e6cf6f233125e7cbca8e206ddc3",
+    "NOTICE": "369b2d06db22fa4bc22b8b44b9b97d967aad744d72143f666876009161a57238",
+    "src/order_prepare.zig": "8dd692476ce0362ae1d28caa13c2137951a2e0be158bdc2d8b1b6fabceca4bfd",
+    "src/table.zig": "72273040c7ddaf3f91123d2a9e66e823b093711f5cfdde1841655c385493f955"
+  },
+  "database_writes": 0,
+  "durability_proven": false,
+  "entry_set": {
+    "blob": "87153d49cd8c33114059a26d380986ff4c453910",
+    "file": "src/plugins/project_entry_grants.zig",
+    "sha256": "182d7527ac9049c30c6e1956a6456b1ac673f56ae81de70ee1ee94f32fe873b9"
+  },
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "66ca00cbfe99322fdd738020d11a377e168a4afe",
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "mode_reports": {
+    "Debug": {
+      "report_sha256": "557dbf4867342032a1cbeb8ef663b1accfb54bf41dfdcda8aba472909a3ae479",
+      "test_sha256": "cfe23d14cb8ddcffbb3895e6bda451deb46034c7f93786ab6797151eea51d979"
+    },
+    "ReleaseSafe": {
+      "report_sha256": "557dbf4867342032a1cbeb8ef663b1accfb54bf41dfdcda8aba472909a3ae479",
+      "test_sha256": "910f33fc3c5d0b09f0d0460cf18a2dfa082ee4e913962e4216f2e1adfe536252"
+    }
+  },
+  "per_mode": {
+    "books": [
+      "evening",
+      "morning"
+    ],
+    "cases": 18,
+    "per_book_actual": {
+      "allow": "created",
+      "default_store": "unsupported_store",
+      "legacy": "unsupported_store",
+      "no_descriptor": "no_root",
+      "no_entry_creation": "no_create",
+      "no_marker_read": "no_read",
+      "no_payload_write": "no_write",
+      "not_selected": "not_enabled",
+      "summary_only": "no_create"
+    },
+    "readiness_creations": 2,
+    "readiness_sha256": {
+      "evening": "299abc5b51d3135975f1cb7f6c235f79d5d04479a993b950c6d72d6fdeaac05d",
+      "morning": "8ed208b00e82a8ca8b2eb2cb02aa95504585bc9eae37e21e384acc7c59e4e01f"
+    },
+    "unchanged_refusals": 16
+  },
+  "previous": "3aa5c1c6f6f9c55ff9b1409f0f314048f029163c",
+  "production_claim": false,
+  "real_store_format_detection": false,
+  "scope": "Single readiness leaf in fresh test-owned directories. Driver supplies pre-opened Linux root, marker identity, declared read/write rights and fixture kind. Exact create membership uses pinned SCI Set. No product broker, transaction, root discovery or default connection.",
+  "snapshots_exclude": [
+    "atime"
+  ],
+  "snapshots_include": [
+    "root",
+    "parent",
+    "caller",
+    "all entries",
+    "device",
+    "inode",
+    "mode",
+    "links",
+    "mtime_ns",
+    "ctime_ns",
+    "content_sha256"
+  ],
+  "sources_sha256": {
+    "verification/check_order_pilot_root.py": "412fc13cda4b37e713faa6d0b504723d7b93140850ba98a85d3232b59ed973de",
+    "verification/order_pilot_root.zig": "ef016b4718b7fcd8b2410a395de1ce9ce36eace58232f5df2f29481d068382fe"
+  },
+  "x86_32_rebuilt": false
+}
