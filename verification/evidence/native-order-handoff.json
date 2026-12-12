@@ -1,0 +1,145 @@
+{
+  "baseline": "native-order-plan.json",
+  "canonical_candidate_bytes_from_native_encoder": true,
+  "cases_per_mode": [
+    {
+      "book": "north",
+      "cancelled": true,
+      "new_receipt_decision": null,
+      "old_input_unchanged": true,
+      "original_receipt_generations": [
+        1
+      ],
+      "reads_and_retries_unchanged": true,
+      "reopens": 2,
+      "rows": [
+        5,
+        9
+      ],
+      "same_submit_retries": 0,
+      "selected_sha256": "5ce9900f1cd0750fa4870fe0712969112e760d983c31554a6e864d369a37d1b3",
+      "selector_switches": 0,
+      "total_cents": 2205
+    },
+    {
+      "book": "north",
+      "cancelled": false,
+      "new_receipt_decision": "12a92cc8a04b4c7e6c00bfe1373c7491b45ada33c7057282c35f1d050cd520d3",
+      "old_input_unchanged": true,
+      "original_receipt_generations": [
+        1,
+        2
+      ],
+      "reads_and_retries_unchanged": true,
+      "reopens": 2,
+      "rows": [
+        6,
+        10
+      ],
+      "same_submit_retries": 2,
+      "selected_sha256": "97d0875d42ecbd96397c401cf9ff56f51b16d1c5ed9bd78b8fbc333eb6d7eb8f",
+      "selector_switches": 1,
+      "total_cents": 2205
+    },
+    {
+      "book": "south",
+      "cancelled": true,
+      "new_receipt_decision": null,
+      "old_input_unchanged": true,
+      "original_receipt_generations": [
+        1
+      ],
+      "reads_and_retries_unchanged": true,
+      "reopens": 2,
+      "rows": [
+        5,
+        9
+      ],
+      "same_submit_retries": 0,
+      "selected_sha256": "e6a29fd2416543587720ae50b107c2a97747769208958e39fa3ce9a96dba66d1",
+      "selector_switches": 0,
+      "total_cents": 2205
+    },
+    {
+      "book": "south",
+      "cancelled": false,
+      "new_receipt_decision": "1f3b740e25afbed8b24a2471418ef9aed8379f32df3f641dd5853f97da8aae81",
+      "old_input_unchanged": true,
+      "original_receipt_generations": [
+        1,
+        2
+      ],
+      "reads_and_retries_unchanged": true,
+      "reopens": 2,
+      "rows": [
+        6,
+        10
+      ],
+      "same_submit_retries": 2,
+      "selected_sha256": "75ec018b2f58e9814f8b83e47c5bbb6f8db10dd10bc12f61bf049a7395d45543",
+      "selector_switches": 1,
+      "total_cents": 2205
+    }
+  ],
+  "fixture": "private-native-order-input.v1",
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "455e0af1fb6264458acf614e654a158130fba632",
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "mode_reports": {
+    "Debug": {
+      "handoff_report_sha256": "ba5e2bf95f1f0416e651a2390fe2b715d95660ff18e4ef351c02cd33b2e7bfe4",
+      "prior_read_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "reader_sha256": "636089ba214ea6e7686526d8e2f397efa0eaebcc241bc3201f1c9e0ba26572df"
+    },
+    "ReleaseSafe": {
+      "handoff_report_sha256": "ba5e2bf95f1f0416e651a2390fe2b715d95660ff18e4ef351c02cd33b2e7bfe4",
+      "prior_read_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "reader_sha256": "614cfeb680cda9cf2799ecdcd9c1b18ed71de33b3db6005403635712bd801da8"
+    }
+  },
+  "per_mode_derived_from_asserted_cases": {
+    "cancelled_before_staging": 2,
+    "independent_final_reopens": 8,
+    "published": 2,
+    "same_submit_retries": 4
+  },
+  "previous": "1d332299f2565bf551aa65fbcdc9936c29b42df1",
+  "production_claim": false,
+  "read_snapshots_exclude": "atime",
+  "regression_fixture_report_matches": "native-order-history.json",
+  "scope": "Single serial test driver writes only a fresh private namespace. One selector rename after both native images and original receipts. No product writer, synchronization, migration, crash or durability test.",
+  "source_sha256": {
+    "src/order_prepare_test.zig": "e97b3079e18d4eacbc23a19585c1c7eae8521707f8f34d39bb8b91017964c15a",
+    "src/order_read_test.zig": "a57912cc78d9ad7a67d9e45527a000c013b60044846688b458ee70a531a7d6e6",
+    "verification/check_native_order_handoff.py": "2a47f1d7bb0c2cf247e8ba145b5be5b75ff5bd5442701c0bc13284230d59d5ba"
+  },
+  "x86_32_rebuilt": false
+}
