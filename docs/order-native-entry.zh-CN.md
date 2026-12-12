@@ -116,19 +116,19 @@ ReleaseSafe、Debug 各 4/4；此前的 48 条增量轨迹仍通过，完整归�
 
 ## 第三步进展：一份待定决议绑定整对影像，仍未提交
 
-[准备入口](../src/order_prepare.zig#L361-L377)将两表完整列、两份唯一索引和一份待定决议
+[准备入口](https://github.com/layola13/sa_plugin_db/blob/484e45c22cc92fe8feded4d0b97a5d4169ae22fe/src/order_prepare.zig#L361-L377)将两表完整列、两份唯一索引和一份待定决议
 放在同一个只读视图内，随候选一起释放。决议不是存储格式、授权凭据或成功回执。
 没有单表决议、写盘或选择根的函数。核对接口接收**完整候选**，不是两个可任选的表号。
 
-[查证结果](../src/order_prepare.zig#L44-L66)由受信调用方提供，包含父代、请求号及状态。
-初次准备和[复核](../src/order_prepare.zig#L308-L319)均要求已经明确查无该请求号：
+[查证结果](https://github.com/layola13/sa_plugin_db/blob/484e45c22cc92fe8feded4d0b97a5d4169ae22fe/src/order_prepare.zig#L44-L66)由受信调用方提供，包含父代、请求号及状态。
+初次准备和[复核](https://github.com/layola13/sa_plugin_db/blob/484e45c22cc92fe8feded4d0b97a5d4169ae22fe/src/order_prepare.zig#L308-L319)均要求已经明确查无该请求号：
 未查、不能查、结局不确定分别返回 `UnverifiedReceipt`、`ReceiptUnavailable`、
 `ReceiptUncertain`。已登记的同号同内容返回 `MatchingRequest`，同号不同内容返回
 `RequestConflict`，均不再生成候选。**没有实现查证服务**，这些结果只表明怎样消费
 查证结果，不能证明外部提交成功。复核还区分父代已变或换库（`StaleParent`）、
 查证号不同（`DifferentRequest`）和整对候选不符（`CandidateMismatch`）。
 
-[摘要规则](../src/order_prepare.zig#L240-L306)：SHA-256，域名后跟一个零字节，
+[摘要规则](https://github.com/layola13/sa_plugin_db/blob/484e45c22cc92fe8feded4d0b97a5d4169ae22fe/src/order_prepare.zig#L240-L306)：SHA-256，域名后跟一个零字节，
 数值为 8 字节小端，摘要为原始 32 字节。
 
 1. 订单与明细的域名分别是 `sa-db.order-head-image.v1`、`sa-db.order-line-image.v1`。
@@ -150,7 +150,7 @@ ReleaseSafe、Debug 各 5/5。可用 `python3 verification/check_pending_order_v
 321 个公开 DB 名称未变。没有重编 32 位，没有接入宿主授权、持久化或产品分发。
 **真实根的捕获、写者协调、回执查证及同步发布仍是未交付的前置条件。**
 
-### 下一项验收：同根出发的两个请求应如何判定
+### 第三步留下的验收：同根出发的两个请求应如何判定
 
 本次 `verify` 只判断旧候选能否沿用：基底改变先返回 `StaleParent`。当前 `known`
 只携带原请求身份，不含真实回执，**不能据此向业务方报成功或要求重试**。以后应将
@@ -162,3 +162,61 @@ ReleaseSafe、Debug 各 5/5。可用 `python3 verification/check_pending_order_v
 | 同号不同内容已登记 | 明确冲突，不复用旧候选。 |
 | 另一号推进了根，本号已明确查无 | 旧候选仍过期；只有绑定新根的查证和两表再准备才能得到新候选。 |
 | 未查证、不可查或结局未定 | 保持相应状态，不当作查无，不自动重试。 |
+
+## 第四步：先查业务请求，再决定是否能沿用旧候选
+
+[重试分类](../src/order_prepare.zig#L361-L383)消费受信调用方给出的完整历史回执，
+不会把旧候选的过期直接当作业务失败。[测试](../src/order_prepare_test.zig#L444-L522)
+从同一基底准备普通订单，查证与读者视图均由夹具提供：
+
+* 同库同号同内容已确认：在第 1 代及第 2 代查 8305，均原样交还第 1 代的凭据，
+  包括原代次、原根和决议摘要、请求身份、订单号及两表新增条数。金额拆分不同则冲突。
+* 另一请求推进了基底且 8306 明确查无：只返回 `reprepare`。调用方另从新基底准备，
+  原来的 5 单 8 明细仍可读，新候选是 6 单 10 明细。即使两次决议不同，收到第 2 代
+  对同一 8306 的历史回执后，原候选也能识别并原样返回这份回执。
+* 同基底且查无，仍须整对复核才是 `candidate_current`。这不代表已提交。
+  身份相同但没有完整回执，只能阻止重复生成，重试查证返回 `IncompleteReceipt`。
+  未查、不可查、结局未定仍分别处理。不自动提交，不从当前代次合成业务回执。
+
+这里**不读取历史链**，也不声称已验证某份回执属于生产历史；其真实性与查证的新鲜度
+由调用方负责。第三步留下的验收在这一层有了判定逻辑，尚缺真实历史服务。
+
+## 第五步：独立进程按一个已核对的输入打开两张原生表
+
+[独立驱动](../verification/check_native_order_input.py)在给定工作盘新建一次性
+`private-native-order-input.v1`，每个输入 12 个固定的 `.fixture` 文件，仅含合成数据。
+它不接收现成数据库路径。两本账使用[原有独立样本](../verification/check_order_pair_namespace.py)：
+北账 301/304 为 1200/705 分，南账为 1100/805 分。两账总额相同，但逐单金额不同。
+
+[只读适配器](../src/order_read_test.zig)仅在指定的 Linux 测试运行器中启用，先核对由驱动
+单独给出的整对输入摘要，然后以同一个目录句柄读取两表的模式、元数据、列和索引。
+每个文件名是编译期常量，不根据元数据中的路径开文件。两张表均复用原生
+`parseOwnedTableMeta` 及模式编译器；物理模式文件保持私有后缀，逻辑模式名使用真实表名
+和 `.sadb-schema` 后缀。未改模式解析器。输入中只有测试的完备请求号列表，
+**不是历史回执索引**，只用来为本次普通新请求确认未登记。
+
+| 每本账各自独立给出的输入 | 只在内存中准备 | 预期完整候选 |
+| --- | --- | --- |
+| 第 0 代：4 单 7 明细，1785 分 | 8305，订单 305，500−80 分 | 5 单 9 明细，2205 分 |
+| 第 1 代：5 单 9 明细，2205 分 | 8306，订单 306，0 分 | 6 单 10 明细，2205 分 |
+
+[核对](../src/order_prepare_test.zig#L524-L543)在目录句柄关闭后调用原生候选流程，
+按独立答案比对每列和两份索引的全部字节、单键与复合键查询及完整待定决议摘要。
+每组用两个新进程分别打开；比对读前、每次读后的目录与文件名、设备号、inode、模式、
+链接数、mtime、ctime 和文件内容摘要，不含 atime。**两代是相互独立的只读输入，
+第 1 代不是从第 0 代发布或恢复出来的。** 没有存储切换、产品根授权、写盘或掉电保证。
+
+```sh
+# 与上文相同的 Linux、工作盘和配套源码。另跑上文的纯内存过滤器。
+for mode in ReleaseSafe Debug; do
+  zig test -O "$mode" --cache-dir "$WORK/cache" --dep sio -Mroot=src/table.zig \
+    -Msio=../sci/src/sa_io.zig -lc --test-filter 'native order input:' \
+    --test-no-exec -femit-bin="$WORK/read-$mode"
+  python3 verification/check_native_order_input.py "$WORK/read-$mode" "$WORK"
+done
+```
+
+[核对记录](../verification/evidence/native-order-read.json)：ReleaseSafe、Debug 各有
+4 组 × 2 进程，合计 16 次打开；两个构建的结果完全相同。两节各自复跑纯内存测试，
+两种构建各 6/6。两节各用新项目缓存独立重编 Linux x86-64 发行路径，库逐字节未变，
+321 个 DB 名称与声明、门面一致，SCI、入口、权限和产品格式未改。未重编 32 位。

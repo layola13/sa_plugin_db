@@ -1,0 +1,150 @@
+{
+  "baseline": "native-order-plan.json",
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "previous": "0e2e38a7d1bf2e461ef5572f044fc3da559c7aa2",
+  "production_claim": false,
+  "read_only": {
+    "cases_per_mode": [
+      {
+        "book": "north",
+        "candidate_sha256": "31154d2ffff3060f8c522eb238130715e1001eae10822bf97acba4ce509fb4c8",
+        "exact_input_state_unchanged": true,
+        "fresh_reads": 2,
+        "input_generation": 0,
+        "input_sha256": "ef0d752ab73fd3d4bf628d03cae7301618412d688dba1acd7d87962211c9b349",
+        "observed_request": 8305
+      },
+      {
+        "book": "north",
+        "candidate_sha256": "dac3a78c39ba7c1f708b63d4bc6519ec614355dbd67f4a3244196f341a8ade59",
+        "exact_input_state_unchanged": true,
+        "fresh_reads": 2,
+        "input_generation": 1,
+        "input_sha256": "8a454400723cff7bc0b5c2b8a0f557dbd24605bbe1fb023e4c26b14ec002cc73",
+        "observed_request": 8306
+      },
+      {
+        "book": "south",
+        "candidate_sha256": "7e68d5a9843a256acef4c4878b839f6c38f966c038b338b9d5cca097171f822f",
+        "exact_input_state_unchanged": true,
+        "fresh_reads": 2,
+        "input_generation": 0,
+        "input_sha256": "f69da16dac23ccdb6cea072baabb1b50a721dec9b4975ed3f9f06d8d3bf29c4f",
+        "observed_request": 8305
+      },
+      {
+        "book": "south",
+        "candidate_sha256": "a2c8a52a3eabd27a2038d9a8cd096e8301ad82939c041a0398796d736f72b65d",
+        "exact_input_state_unchanged": true,
+        "fresh_reads": 2,
+        "input_generation": 1,
+        "input_sha256": "05b5eb08bd613ed338457b9532e903bbfee9cc7a2c9b7221dc3a910673123fe5",
+        "observed_request": 8306
+      }
+    ],
+    "commit": "7710fbb5998b1123fbc29a2b073341a17a9b79c8",
+    "exact_tree_snapshots_exclude": "atime",
+    "executions": {
+      "Debug": {
+        "fresh_reads": 8,
+        "input_report_sha256": "19a0dd7bd01753ec26b6bf37410bf94a8e639773fa517f852ee794134455f133",
+        "reader_sha256": "165addaff666e9bbe2fd73ba61d17cf8db6bf4f695520d722d0ac3617b9ae39d"
+      },
+      "ReleaseSafe": {
+        "fresh_reads": 8,
+        "input_report_sha256": "19a0dd7bd01753ec26b6bf37410bf94a8e639773fa517f852ee794134455f133",
+        "reader_sha256": "b7b75dac15035afbd097fa0ceac7ef5ef090234c2ba0a63c55e39fffd47bb0a2"
+      }
+    },
+    "fixture": "private-native-order-input.v1",
+    "fresh_cache": true,
+    "fresh_reads": 16,
+    "inputs_are_independent_not_published": true,
+    "modes": {
+      "Debug": {
+        "passed": 6,
+        "test_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c"
+      },
+      "ReleaseSafe": {
+        "passed": 6,
+        "test_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c"
+      }
+    },
+    "source_sha256": {
+      "src/order_prepare_test.zig": "52f3348faa64fc6f87e34ca8b3c92564d4f3662d295574cf78e26c50aa8366df",
+      "src/order_read_test.zig": "1adf12c3abfcfa4cf6f969aa9488aa210655383492debd0eb1128d34d99199e2",
+      "src/table.zig": "72273040c7ddaf3f91123d2a9e66e823b093711f5cfdde1841655c385493f955",
+      "verification/check_native_order_input.py": "8af6e79b0cdd1662f8c9c03489ddff62e1fabbd57fd58090fce64a7009b2caab"
+    },
+    "unchanged_library": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd"
+  },
+  "retry": {
+    "commit": "68114881a5188b359d6b24f06fe008f1d4cca61c",
+    "fresh_cache": true,
+    "modes": {
+      "Debug": {
+        "passed": 6,
+        "test_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c"
+      },
+      "ReleaseSafe": {
+        "passed": 6,
+        "test_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c"
+      }
+    },
+    "other_request": {
+      "fresh_absence": "reprepare",
+      "held_rows": [
+        5,
+        8
+      ],
+      "number": 8306,
+      "original_rebased_receipt_recognized": true,
+      "rebased_rows": [
+        6,
+        10
+      ]
+    },
+    "source_sha256": {
+      "src/order_prepare.zig": "8dd692476ce0362ae1d28caa13c2137951a2e0be158bdc2d8b1b6fabceca4bfd",
+      "src/order_prepare_test.zig": "820c4d4a00fa726038da33b0a1009381f868ede1d0682483336ec8ec30c9d2b3",
+      "src/table.zig": "d00d6369c5c5e96a38559b8119530bcff69ed1d9f78bcedbf26cb2783471898a"
+    },
+    "supplied_receipt": {
+      "different_split": "RequestConflict",
+      "fresh_view_generations": [
+        1,
+        2
+      ],
+      "identity_without_receipt": "IncompleteReceipt",
+      "original_generation": 1,
+      "request": 8305,
+      "returned_exact_receipt": true
+    },
+    "unchanged_library": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd"
+  },
+  "scope": "Trusted, supplied receipt classification and a read-only native test input. No receipt store, persistence, publication, production authorization or migration.",
+  "x86_32_rebuilt": false
+}
