@@ -165,3 +165,27 @@ python3 verification/check_managed_writer_recovery.py "$HOST" "$HOME_DB" "$WORK"
 
 No model simulates a failed device or tests actual power loss. A rejected
 partial capture cannot certify absence of an order or authorize its retry.
+
+### Original orders already checkpointed
+
+Use the **same installed runtime** (DB c9ea6952 and SCI 79780b44), changing
+only the timing of the first checkpoint:
+
+```sh
+python3 verification/check_current_order_handoff.py "$HOST" "$HOME_DB" "$WORK" --checkpoint-seeds --hold six-first
+python3 verification/check_current_order_handoff.py "$HOST" "$HOME_DB" "$WORK" --checkpoint-seeds --hold seven-first
+python3 verification/check_current_order_handoff.py "$HOST" "$HOME_DB" "$WORK" --checkpoint-seeds
+```
+
+The seeds are now physically published at epoch 8. Keep that reader open
+through both real writers. An edit to an existing indexed row no longer meets
+the append-only unique-index conditions in `canAcknowledgeUniqueRowsViaWal`.
+The writers publish the table directly: **epoch 10 and zero WAL bytes** before
+the first managed read of 6104. No fresh native open, recovery or checkpoint
+intervenes after the edits. A held snapshot still sees the original 756 orders.
+The new reader also sees 756, with the corrected amounts, cancellations and
+replacements. Compare results by last receipt, not process start order.
+[Both paths and full-row digests](../verification/evidence/current-checkpointed-orders.json)
+agree in each order. This validates the existing synchronous path; it does
+**not** add a decoder for WAL edits addressing physical rows, make unavailable
+equivalent to a miss, or expand any grant.

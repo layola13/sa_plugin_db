@@ -1,8 +1,8 @@
-"""Linux private order table: two new writers correct two earlier pending receipts.
+"""Linux: two writers correct earlier receipts, either pending or checkpointed.
 
-Read only the real installed service through the ordinary narrow SELECT grants.
-No managed mutation is needed to reconcile the orders. Native completion and
-two independent reopens are separate from the pre-checkpoint checks.
+The same business oracle covers both schedules. Verify whether publication
+left a pending WAL before claiming a pre-checkpoint read. No managed mutation
+is needed to reconcile orders; fresh native readers run after the current read.
 """
 import argparse
 import hashlib
@@ -20,7 +20,7 @@ from check_writer_recovery import COUNT, TX_BYTES, digest, orders, run
 from owned_project_state import snapshot
 
 HERE = Path(__file__).resolve()
-KEYS = (5001, 7001, 7104, 7105, 7108, 7205, 7208, 6001, 6104, 6108, 17001)
+KEYS = (6104, 5001, 7001, 7104, 7105, 7108, 7205, 7208, 6001, 6108, 17001)
 ROWS = TOTAL + COUNT * 2
 
 
@@ -52,19 +52,10 @@ def business_orders(receipts):
     return state
 
 
-def current(host, home, project, state, previous=None, before_fold=False):
+def current(host, home, project, state, previous=None, before_fold=False, *, check_grants=False):
     baseline = snapshot(project)
     omit, column = narrow_read(project)
     results = {}
-    if before_fold:
-        for name in (WAL, column):
-            for key in (6104, 7105, 17001):
-                fail = request(host, home, project, key, omit_reads=(*omit, name))
-                assert fail.returncode == 1 and not fail.stdout and "access denied" in fail.stderr.lower(), fail
-                assert snapshot(project) == baseline
-        write = request(host, home, project, 17001, -19)
-        assert write.returncode == 1 and not write.stdout and "unsupported managed INSERT" in write.stderr
-        assert snapshot(project) == baseline
     for key in KEYS:
         if previous:
             prior = request(host, previous, project, key, omit_reads=omit)
@@ -76,6 +67,17 @@ def current(host, home, project, state, previous=None, before_fold=False):
         assert (view["epoch"], view["view"], view["wal_tip"]) == (10, "current-locked", "read")
         assert view["rows"] == ([[key, state[key]]] if key in state else []), (key, state.get(key), view)
         results[str(key)] = view["rows"]
+        assert snapshot(project) == baseline
+    if before_fold or check_grants:
+        for name in (WAL, column):
+            for key in (6104, 7105, 17001):
+                fail = request(host, home, project, key, omit_reads=(*omit, name))
+                assert fail.returncode == 1 and not fail.stdout and "access denied" in fail.stderr.lower(), fail
+                assert snapshot(project) == baseline
+    if before_fold:
+        # Only the mixed pending WAL rejects this otherwise valid append.
+        write = request(host, home, project, 17001, -19)
+        assert write.returncode == 1 and not write.stdout and "unsupported managed INSERT" in write.stderr
         assert snapshot(project) == baseline
     return results
 
@@ -100,13 +102,73 @@ def partial_controls(host, home, project, area, prefix, full, last):
     return cuts
 
 
-def verify(host, home, lib, area, previous, handoff):
-    root = area / "orders"
+def initialize(lib, root):
     root.mkdir()
     init(lib, root)
     for b in range(1, 6):
         assert run(lib, root, "commit", b) == {"batch": b, "epoch": b + 1, "rows": b * COUNT}
     assert child(lib, root, "scan") == expected([])
+
+
+def seed(lib, root):
+    seeds = [run(lib, root, "commit", b) for b in (7, 6)]
+    assert seeds == [{"batch": 7, "epoch": 7, "rows": TOTAL + COUNT}, {"batch": 6, "epoch": 8, "rows": ROWS}]
+    assert (root / WAL).stat().st_size == 2 * TX_BYTES
+    return seeds
+
+
+def correct(host, home, root, handoff, retained):
+    def worker(role, b):
+        return [sys.executable, str(HERE), str(host), str(home), str(root), "--worker", role, str(b)]
+
+    ids = (6, 7) if handoff != "six-first" else (7, 6)
+    receipts = publish_pair(ids, worker, retained if handoff else None)
+    assert [(r["epoch"], r["rows"]) for r in receipts] == [(9, ROWS), (10, ROWS)]
+    retained()
+    return receipts
+
+
+def verify_checkpointed(host, home, lib, area, handoff):
+    root = area / "settled"
+    initialize(lib, root)
+    seeds = seed(lib, root)
+    original = {"epoch": 8, "rows": ROWS, "shared_cents": -501,
+                "sha256": digest(pair for b in (1, 2, 3, 4, 5, 7, 6) for pair in orders(b))}
+    # The single extra native open is intentional. The old reader now sees
+    # *all* original orders, including the ones that will be cancelled.
+    assert child(lib, root, "scan") == original
+    assert json.loads((root / MANIFEST).read_bytes())["epoch"] == 8 and not (root / WAL).read_bytes()
+    db = Native(lib, root)
+    with db.reader() as h:
+        def retained():
+            assert scan(db, h) == original
+
+        retained()
+        receipts = correct(host, home, root, handoff, retained)
+        # No native reopen or maintenance between the writers and the first
+        # managed SELECT. Existing unique-index changes publish synchronously;
+        # a pending WAL here would require a different test, not a waiver.
+        physical_epoch = json.loads((root / MANIFEST).read_bytes())["epoch"]
+        wal_bytes = (root / WAL).stat().st_size
+        assert (physical_epoch, wal_bytes) == (10, 0), (physical_epoch, wal_bytes)
+        state = business_orders(receipts)
+        observed = current(host, home, root, state, check_grants=True)
+        retained()
+        want = {"epoch": 10, "rows": ROWS, "sha256": digest(state.items()), "shared_cents": state[5001]}
+        for _ in range(2):
+            assert child(lib, root, "scan") == want
+        assert observed == current(host, home, root, state)
+        retained()
+    return {"seed_receipts": seeds, "edit_receipts": receipts, "retained": original,
+            "physical_epoch_before_first_select": physical_epoch, "wal_bytes_before_first_select": wal_bytes,
+            "immediate_equal_after_reopens": observed, "two_native_reopens": want,
+            "shared_key_6104_cents": state[6104], "narrow_missing_read_denials": 6,
+            "objects_unchanged_on_reads_and_denials": True, "pending_physical_edit_wal_tested": False}
+
+
+def verify(host, home, lib, area, previous, handoff):
+    root = area / "orders"
+    initialize(lib, root)
     db = Native(lib, root)
     with db.reader() as h:
         initial = scan(db, h)
@@ -115,18 +177,9 @@ def verify(host, home, lib, area, previous, handoff):
         def retained():
             assert scan(db, h) == initial
 
-        seeds = [run(lib, root, "commit", b) for b in (7, 6)]
-        assert seeds == [{"batch": 7, "epoch": 7, "rows": TOTAL + COUNT}, {"batch": 6, "epoch": 8, "rows": ROWS}]
+        seeds = seed(lib, root)
         prefix = (root / WAL).read_bytes()
-        assert len(prefix) == 2 * TX_BYTES
-
-        def worker(role, b):
-            return [sys.executable, str(HERE), str(host), str(home), str(root), "--worker", role, str(b)]
-
-        ids = (6, 7) if handoff != "six-first" else (7, 6)
-        receipts = publish_pair(ids, worker, retained if handoff else None)
-        assert [(r["epoch"], r["rows"]) for r in receipts] == [(9, ROWS), (10, ROWS)]
-        retained()
+        receipts = correct(host, home, root, handoff, retained)
         state = business_orders(receipts)
         full = (root / WAL).read_bytes()
         assert json.loads((root / MANIFEST).read_bytes())["epoch"] == 6
@@ -162,7 +215,9 @@ def main():
     for key in ("host", "home", "work"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
-    parser.add_argument("--previous-home", type=Path, help="installed DB 34a18ef1 on the same paired host")
+    lane = parser.add_mutually_exclusive_group()
+    lane.add_argument("--previous-home", type=Path, help="installed DB 34a18ef1 on the same paired host")
+    lane.add_argument("--checkpoint-seeds", action="store_true", help="settle the original orders before edits")
     parser.add_argument("--hold", choices=["six-first", "seven-first"])
     args = parser.parse_args()
     host, home = args.host.resolve(strict=True), args.home.resolve(strict=True)
@@ -177,7 +232,10 @@ def main():
         previous = args.previous_home.resolve(strict=True) if args.previous_home else None
         args.work.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=args.work.resolve(), prefix="owned-handoff-") as d:
-            result = verify(host, home, lib, Path(d), previous, args.hold)
+            if args.checkpoint_seeds:
+                result = verify_checkpointed(host, home, lib, Path(d), args.hold)
+            else:
+                result = verify(host, home, lib, Path(d), previous, args.hold)
         result.update(host_sha256=sha(host), db_sha256=sha(lib), held_leader=args.hold,
                       prior_sha256=sha(previous / "installed/db/current/libdb.so") if previous else None)
     print(json.dumps(result, sort_keys=True), flush=True)

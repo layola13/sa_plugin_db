@@ -782,3 +782,11 @@ python3 verification/check_managed_writer_recovery.py "$SA" "$SA_PLUGINS_HOME" "
 另用本次实装库跑两轮双进程写入，共四份确认回执。两个独立新读进程均验得 432 行、版本 5，逐行核对顺序、金额、索引。正常重开及有限前缀模型不代表设备故障或真实掉电测试。未增加托管写授权，未切换默认数据库。
 
 [实装回执和摘要](../verification/evidence/current-order-handoff.json) · [回放步骤](managed-db-boundary.md#reading-an-earlier-writers-pending-order)
+
+### P0-B：先做检查点的原订单，纠正后能否马上查到
+
+对同一实装 DB `c9ea6952` 与 SCI `79780b44`，只改变种子订单的检查点时机。先将全部 756 单落入版本 8，持有这份旧读快照，再让两个进程纠单。两个写者返回版本 9、10 的回执后，尚未有新原生读者打开数据库，物理清单已经是 **10，WAL 为 0 字节**。这是唯一索引已有行的同步发布路径，不是现读器重放“修改物理行的 WAL”。无需改变写权限或放宽日志校验。
+
+首次受管查询直接核对共享订单 6104。两种指定顺序及同时起步，每轮 11 个业务号与两个新进程重开后一致，六次缺授权拒绝和正常读取均未改变对象。旧读者仍看到未纠正的 756 单。与上一节未先做检查点的结果按最后回执比较，业务结果和整表摘要分别相同。仅新增验收，不改运行时代码。
+
+[实装证据](../verification/evidence/current-checkpointed-orders.json) · [复跑](managed-db-boundary.md#original-orders-already-checkpointed)

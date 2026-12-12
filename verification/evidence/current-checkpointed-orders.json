@@ -1,0 +1,256 @@
+{
+  "by_final_receipt": {
+    "6": {
+      "answers": {
+        "17001": [],
+        "5001": [
+          [
+            5001,
+            -501
+          ]
+        ],
+        "6001": [
+          [
+            6001,
+            -60001
+          ]
+        ],
+        "6104": [
+          [
+            6104,
+            -60104
+          ]
+        ],
+        "6108": [
+          [
+            6108,
+            -60108
+          ]
+        ],
+        "7001": [
+          [
+            7001,
+            -70001
+          ]
+        ],
+        "7104": [
+          [
+            7104,
+            -70104
+          ]
+        ],
+        "7105": [],
+        "7108": [],
+        "7205": [
+          [
+            7205,
+            21315
+          ]
+        ],
+        "7208": [
+          [
+            7208,
+            21324
+          ]
+        ]
+      },
+      "shared_key_6104_cents": -60104,
+      "two_fresh_scans": {
+        "epoch": 10,
+        "rows": 756,
+        "sha256": "40ba1f8a478f9223d359bc418f4435401bac2763fd06d24eae4a8504fa5643a1",
+        "shared_cents": -501
+      }
+    },
+    "7": {
+      "answers": {
+        "17001": [],
+        "5001": [
+          [
+            5001,
+            -501
+          ]
+        ],
+        "6001": [
+          [
+            6001,
+            -60001
+          ]
+        ],
+        "6104": [
+          [
+            6104,
+            77104
+          ]
+        ],
+        "6108": [
+          [
+            6108,
+            -60108
+          ]
+        ],
+        "7001": [
+          [
+            7001,
+            -70001
+          ]
+        ],
+        "7104": [
+          [
+            7104,
+            -70104
+          ]
+        ],
+        "7105": [],
+        "7108": [],
+        "7205": [
+          [
+            7205,
+            21315
+          ]
+        ],
+        "7208": [
+          [
+            7208,
+            21324
+          ]
+        ]
+      },
+      "shared_key_6104_cents": 77104,
+      "two_fresh_scans": {
+        "epoch": 10,
+        "rows": 756,
+        "sha256": "039b14d34b3ac31c6b13a727748095c9eff393f3ca0c163e64b53032abbc64f3",
+        "shared_cents": -501
+      }
+    }
+  },
+  "cases": {
+    "pending": {
+      "seven-first": {
+        "last_batch": "6",
+        "physical_epoch": 6,
+        "receipts": [
+          {
+            "batch": 7,
+            "epoch": 9,
+            "rows": 756
+          },
+          {
+            "batch": 6,
+            "epoch": 10,
+            "rows": 756
+          }
+        ],
+        "retained_sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "wal_bytes": 16774
+      },
+      "simultaneous": {
+        "last_batch": "7",
+        "physical_epoch": 6,
+        "receipts": [
+          {
+            "batch": 6,
+            "epoch": 9,
+            "rows": 756
+          },
+          {
+            "batch": 7,
+            "epoch": 10,
+            "rows": 756
+          }
+        ],
+        "retained_sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "wal_bytes": 16774
+      },
+      "six-first": {
+        "last_batch": "7",
+        "physical_epoch": 6,
+        "receipts": [
+          {
+            "batch": 6,
+            "epoch": 9,
+            "rows": 756
+          },
+          {
+            "batch": 7,
+            "epoch": 10,
+            "rows": 756
+          }
+        ],
+        "retained_sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "wal_bytes": 16774
+      }
+    },
+    "settled": {
+      "seven-first": {
+        "last_batch": "6",
+        "physical_epoch": 10,
+        "receipts": [
+          {
+            "batch": 7,
+            "epoch": 9,
+            "rows": 756
+          },
+          {
+            "batch": 6,
+            "epoch": 10,
+            "rows": 756
+          }
+        ],
+        "retained_sha256": "ec1a58874a8de95e783cce4785c36b60f081939b1ea48e3559766ef50bcf19e3",
+        "wal_bytes": 0
+      },
+      "simultaneous": {
+        "last_batch": "6",
+        "physical_epoch": 10,
+        "receipts": [
+          {
+            "batch": 7,
+            "epoch": 9,
+            "rows": 756
+          },
+          {
+            "batch": 6,
+            "epoch": 10,
+            "rows": 756
+          }
+        ],
+        "retained_sha256": "ec1a58874a8de95e783cce4785c36b60f081939b1ea48e3559766ef50bcf19e3",
+        "wal_bytes": 0
+      },
+      "six-first": {
+        "last_batch": "7",
+        "physical_epoch": 10,
+        "receipts": [
+          {
+            "batch": 6,
+            "epoch": 9,
+            "rows": 756
+          },
+          {
+            "batch": 7,
+            "epoch": 10,
+            "rows": 756
+          }
+        ],
+        "retained_sha256": "ec1a58874a8de95e783cce4785c36b60f081939b1ea48e3559766ef50bcf19e3",
+        "wal_bytes": 0
+      }
+    }
+  },
+  "db_sha256": "f97f8426653c96e1f77ef75cf87d68e02873ececd78c878c1a5f047cec46782e",
+  "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+  "managed_first_business_key": 6104,
+  "paired_sci": "79780b44851da24e4645309305debe830a0df9f7",
+  "per_case": {
+    "denials": 6,
+    "observed_keys_before_and_after_reopens": 11,
+    "old_reader_rechecked": true,
+    "unchanged_on_read_and_denial": true
+  },
+  "reads_only_grants": true,
+  "runtime_db": "c9ea69523b9b37f54af984bfcb24740696e5479f",
+  "scope": "Linux x86_64. Checkpointed unique orders use full synchronous publication, not a WAL of physical-row edits. No engine, authority, default or hardware assertion.",
+  "test_sha256": "700c5d5f37e423fa91624c05a2a3be0db36ebae8731a3742f95a1fb29cb6dce7"
+}
