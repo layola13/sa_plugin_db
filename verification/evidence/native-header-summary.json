@@ -1,0 +1,160 @@
+{
+  "captures_per_borrowed_reader": 2,
+  "comparisons": {
+    "north": {
+      "accepted_sha256": "ef19f499de2233553fcf0d5a5aa93e5a5d4701033622b8a2a0504fba4dfb97ef",
+      "compared_against": "south",
+      "no_values_or_no_ledger": {
+        "amounts": null,
+        "net_delta_cents": null,
+        "status": "unverified"
+      },
+      "other_book_control": {
+        "amounts": [
+          {
+            "accepted_cents": 1100,
+            "delta_cents": -100,
+            "observed_cents": 1200,
+            "order": 301
+          },
+          {
+            "accepted_cents": 0,
+            "delta_cents": 0,
+            "observed_cents": 0,
+            "order": 302
+          },
+          {
+            "accepted_cents": -120,
+            "delta_cents": 0,
+            "observed_cents": -120,
+            "order": 303
+          },
+          {
+            "accepted_cents": 805,
+            "delta_cents": 100,
+            "observed_cents": 705,
+            "order": 304
+          }
+        ],
+        "header_epoch": 3,
+        "net_delta_cents": 0,
+        "status": "stopped"
+      },
+      "same_cutoff": {
+        "amounts": [
+          {
+            "accepted_cents": 1200,
+            "delta_cents": 0,
+            "observed_cents": 1200,
+            "order": 301
+          },
+          {
+            "accepted_cents": 0,
+            "delta_cents": 0,
+            "observed_cents": 0,
+            "order": 302
+          },
+          {
+            "accepted_cents": -120,
+            "delta_cents": 0,
+            "observed_cents": -120,
+            "order": 303
+          },
+          {
+            "accepted_cents": 705,
+            "delta_cents": 0,
+            "observed_cents": 705,
+            "order": 304
+          }
+        ],
+        "header_epoch": 3,
+        "net_delta_cents": 0,
+        "status": "matched"
+      }
+    },
+    "south": {
+      "accepted_sha256": "2747cf8191e7bcfec8389a34d91f57078ccb0e6596c0d7c3cb68ea7594d1a4b7",
+      "compared_against": "north",
+      "no_values_or_no_ledger": {
+        "amounts": null,
+        "net_delta_cents": null,
+        "status": "unverified"
+      },
+      "other_book_control": {
+        "amounts": [
+          {
+            "accepted_cents": 1200,
+            "delta_cents": 100,
+            "observed_cents": 1100,
+            "order": 301
+          },
+          {
+            "accepted_cents": 0,
+            "delta_cents": 0,
+            "observed_cents": 0,
+            "order": 302
+          },
+          {
+            "accepted_cents": -120,
+            "delta_cents": 0,
+            "observed_cents": -120,
+            "order": 303
+          },
+          {
+            "accepted_cents": 705,
+            "delta_cents": -100,
+            "observed_cents": 805,
+            "order": 304
+          }
+        ],
+        "header_epoch": 3,
+        "net_delta_cents": 0,
+        "status": "stopped"
+      },
+      "same_cutoff": {
+        "amounts": [
+          {
+            "accepted_cents": 1100,
+            "delta_cents": 0,
+            "observed_cents": 1100,
+            "order": 301
+          },
+          {
+            "accepted_cents": 0,
+            "delta_cents": 0,
+            "observed_cents": 0,
+            "order": 302
+          },
+          {
+            "accepted_cents": -120,
+            "delta_cents": 0,
+            "observed_cents": -120,
+            "order": 303
+          },
+          {
+            "accepted_cents": 805,
+            "delta_cents": 0,
+            "observed_cents": 805,
+            "order": 304
+          }
+        ],
+        "header_epoch": 3,
+        "net_delta_cents": 0,
+        "status": "matched"
+      }
+    }
+  },
+  "detail_rows_checked": false,
+  "formal_cli_exercised": false,
+  "held_phase_files_unchanged": true,
+  "latest_or_replay_allowed": false,
+  "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "processes_per_table": 2,
+  "scope": "synthetic header only; accepted minus held view",
+  "shared_checkpoint_fields": {
+    "epoch": 3,
+    "locked": false,
+    "rows": 4,
+    "segments": 2
+  }
+}
