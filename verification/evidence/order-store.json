@@ -1,7 +1,7 @@
 {
   "artifacts": {
-    "db_src_tree": "b2a5ce478e0b925a122ac1c30cd0933240e07a3d",
-    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "db_src_tree": "5d636c87d2773d3f71214b4b9776c3866cbfb684",
+    "library_sha256": "f894497397b11edc2dc8a4c95378c48c20ba56a4a8d7c62a9e0e9028bb194bf4",
     "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
     "sci": "79780b44851da24e4645309305debe830a0df9f7",
     "sdk_names": 321
@@ -17,8 +17,8 @@
     "ReleaseSafe": "48dd49bdf2ea08ee18ba7068e256e16ca8c170a5f8e81a691b7c26d3298bacc1"
   },
   "ordinary_native_report_sha256": {
-    "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
-    "native-corrected-restore": "db8c7d226f36e185bfaddf9143fbe5d6fdc47b5faa6ea466d5742cdac4821cd6"
+    "first-native-snapshot": "6ee1ca62ca5e38ce52b4db72b671f2529beaabaf2dac2c784fb8bb555aed8d7e",
+    "native-corrected-restore": "06180d64edb1ea2b213fab3f3fb6135649d016d17e13392e9873db591c379a37"
   },
   "outcomes_per_build": {
     "accepted": 6,

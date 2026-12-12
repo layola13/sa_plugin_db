@@ -1,15 +1,15 @@
 # 订单发布预检：原生结果匹配，正式受管读仍阻塞
 
-**重新核对：** [私有确认类型分离](order-native-pilot.zh-CN.md#私有文件域的确认类型)落地后，发行库字节、名称和普通恢复结果未变。预检退出 **3**，不是发版成功码。
-[预检脚本](../verification/check_order_release.py)限定 [DB 1b8f869f 的 src](https://github.com/layola13/sa_plugin_db/tree/1b8f869f551acaecbd33218461f9040290a2a498/src)
+**重新核对：** [列事务修复](column-order-receipts.zh-CN.md)改动了实际引擎。库本身已变化，导出集合和普通恢复结果未变。预检退出 **3**，不是发版成功码。
+[预检脚本](../verification/check_order_release.py)限定 [DB 7006e9bf 的 src](https://github.com/layola13/sa_plugin_db/tree/7006e9bfe7578da1797c3c6e7b52ac0d3f2c7f69/src)
 及 [SCI 79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。
 Linux x86-64、Zig 0.17.0、ReleaseSafe 新构建 5/5；发布库与[基线](../verification/evidence/order-pilot-authority.json)
-逐字节相同，321 个 SDK 名称与接口及门面一致。仅原生测试加载这个库，未安装或启动插件。
+的摘要分别为 `f8944973…`、`199bbe83…`，321 个 SDK 名称与接口及门面一致，另有两个既有描述符。仅原生测试加载这个库，未安装或启动插件。
 
 | 本次实际执行 | 每轮结果 |
 |---|---|
-| [单表](../verification/check_order_release.py#L94-L143) | 核对 7 张回执、原始和更正后的关闭快照，分别恢复到新根。两条代次链 6→7→8、8→9→10。各自追加 108 单后，独立新读者已读到 648 行，原持有者仍是完整 540 行；共享订单分别为 −501、95502 分。逐行字节及每次扫描 1004 个索引命中/未命中检查与[原基线](../verification/evidence/closed-order-snapshot.json)一致。 |
-| [两张独立快照](../verification/check_order_release.py#L146-L164) | 表头和明细分别保存，按两个顺序恢复，每次独立重开两次。4 单、7 明细、1785 分，11 个命中、10 个未命中、无孤行，逐单与[原基线](../verification/evidence/closed-order-pair.json)一致。不是跨表原子备份。 |
+| [单表](../verification/check_order_release.py#L98-L147) | 核对 7 张回执、原始和更正后的关闭快照，分别恢复到新根。两条代次链 6→7→8、8→9→10。各自追加 108 单后，独立新读者已读到 648 行，原持有者仍是完整 540 行；共享订单分别为 −501、95502 分。逐行字节及每次扫描 1004 个索引命中/未命中检查与[原基线](../verification/evidence/closed-order-snapshot.json)一致。 |
+| [两张独立快照](../verification/check_order_release.py#L150-L168) | 表头和明细分别保存，按两个顺序恢复，每次独立重开两次。4 单、7 明细、1785 分，11 个命中、10 个未命中、无孤行，逐单与[原基线](../verification/evidence/closed-order-pair.json)一致。不是跨表原子备份。 |
 | [命令分类](../verification/order_release_routes.zig)和内存 SELECT | 8 族、9 条路由，包括 4 种表读；维护用的 verify、snapshot、restore 不属于受管命令。另过 2 条纯内存解析、持有与重新授权单测。不是正式 CLI 读。 |
 
 正式业务读本轮执行 **0 次**。使用[已钉版的正式加载诊断](../verification/evidence/order-pilot-lifetime.json)标明宿主缺口；
@@ -25,7 +25,7 @@ zig build -j2 -Doptimize=ReleaseSafe -Dsa-repo-root="$SCI" --cache-dir "$WORK/bu
 python3 -B verification/check_order_release.py "$WORK/release/lib/libdb.so" "$SCI" "$WORK"
 ```
 
-与[旧版](https://github.com/layola13/sa_plugin_db/blob/855090341153afae8868616fb743406b38c53b4e/docs/order-release-preflight.zh-CN.md)对照，输出只有 DB 源码树摘要变化。旧版两轮 JSON 的 SHA-256：`43fc880aae25c8757fd890845996f9a7ce15be861225355eaf1f438c042a1142`。
+与[旧版](https://github.com/layola13/sa_plugin_db/blob/855090341153afae8868616fb743406b38c53b4e/docs/order-release-preflight.zh-CN.md)对照，原生业务结果没变；本轮新源码树和新库摘要均已记录。旧版两轮 JSON 的 SHA-256：`43fc880aae25c8757fd890845996f9a7ce15be861225355eaf1f438c042a1142`。
 仅串行版 JSON SHA-256：`123bb6a17e0b6488299dd689edabc57e22fd6c264b097d1555d2a56ea26a7f9f`。
 加入内部并发试验后，发布预检 JSON SHA-256：`23d713508a53f2d8836c617f52f44107e6c73f54ea6321dfce998ded6c0dc641`。
 [接入原有私有选择器](order-native-pilot.zh-CN.md#私有选择器重开后如何继续)后，发布预检 JSON SHA-256：`bc17bed7e95827a3de7c6c63f47432b344253652017ec3bc41d100a421b952dd`。
@@ -37,3 +37,5 @@ python3 -B verification/check_order_release.py "$WORK/release/lib/libdb.so" "$SC
 本轮变动含内部 `src/order_prepare.zig` 的返回类型；旧对照中其余十份受检文件与发行库逐字节相同。
 仅“记录完整、原生匹配且正式阻塞”返回 3，其他异常需独立查明。制品或源树变动须重新核准基线，不自动接受。
 范围不含全 SDK 行为、设备掉电、现场数据库或迁移。
+
+加入独占列暂存和持锁确认后，发布预检 JSON SHA-256：`5b3aebcef9a4140cf6cf5f0001644cf5e79eecb014894de6b35fdeeb4afbb914`。

@@ -1,6 +1,6 @@
 # 受管订单读取：一项许可都不能少
 
-**本次新证据是源级只读测试，不是正式宿主验收。** Linux x86-64，DB [1b8f869f 的 src](https://github.com/layola13/sa_plugin_db/tree/1b8f869f551acaecbd33218461f9040290a2a498/src)，SCI [79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。发行库只用来准备并复读核对本次普通订单。读测试不装载插件、不编辑包、不开启开发模式，也不为正式沙箱作证。
+**本次新证据是源级只读测试，不是正式宿主验收。** Linux x86-64，DB [7006e9bf 的 src](https://github.com/layola13/sa_plugin_db/tree/7006e9bfe7578da1797c3c6e7b52ac0d3f2c7f69/src)，SCI [79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。发行库只用来准备并复读核对本次普通订单。读测试不装载插件、不编辑包、不开启开发模式，也不为正式沙箱作证。
 
 ## 哪些入口实际可达
 
@@ -73,3 +73,5 @@ cmp "$WORK/result.json" verification/evidence/managed-read-authority.json
 python3 -B verification/check_managed_init_authority.py "$LIB" "$SCI" "$WORK" >"$WORK/init.json"
 cmp "$WORK/init.json" verification/evidence/managed-init-authority.json
 ```
+
+本轮源码与库已更新，初始化和读取对照仅这两个固定摘要变化。SCI 仍在[安装证据](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/remote.zig#L131-L140)标记隔离未执行，[正式装载](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/runtime_frontends.zig#L248-L260)必须有真实隔离证据。受管授权测试没有让该条件成立，未启动正式插件。

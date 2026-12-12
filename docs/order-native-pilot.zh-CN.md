@@ -170,7 +170,7 @@ python3 -B verification/check_order_store.py "${WORK:?}/release/lib/libdb.so" "$
 
 | [命令](../verification/check_order_store.py)结果 | 可以做什么 |
 |---|---|
-| 退出 0，[报告](../verification/evidence/order-store.json)中十项内部检查均为 `GO`，含 `private_typed_owner` 和 `private_one_root_recovery`，且 `startup_writes_or_replays=false` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。发布库、321 个 SDK 名称与两个描述符、首份单表快照和更正双表的隔离恢复均匹配既有记录。 |
+| 退出 0，[报告](../verification/evidence/order-store.json)中十项内部检查均为 `GO`，含 `private_typed_owner` 和 `private_one_root_recovery`，且 `startup_writes_or_replays=false` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。[列事务生产代码](column-order-receipts.zh-CN.md)已变。新库保留 321 个 SDK 名称与两个描述符；首份单表快照和更正双表的隔离恢复报告仅库摘要变化，旧对照单独保留。 |
 | 未生成完整报告、退出非零或证据不同 | 停止内部放行，按源树、库、原回执、两套索引和恢复记录分别查明，不自动替换基线。 |
 | 上述任何结果 | **产品均为 NO-GO**。不改默认库或权限。磁盘选择的对象授权、同步确认、重开及正式受管执行仍须分别验收。 |
 
