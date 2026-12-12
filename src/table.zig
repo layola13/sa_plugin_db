@@ -31498,3 +31498,35 @@ test "bounded order batch emits exactly the native large ordinary transaction in
     binds[63*8+1]=-1;
     try std.testing.expectError(error.BoundAppendUnsupported,prepareNamedBoundBatch(a,name,initial.manifest,initial.meta,"",&names,&binds,"ID",64));
 }
+
+// Internal dual-table preparation. Bind only the existing in-memory index
+// primitives; neither a root path nor a publishing API is part of this seam.
+const OrderPrepare = @import("order_prepare.zig").ForIndex(struct {
+    pub const single_width = INDEX_RECORD_BYTES;
+    pub const pair_width = U64_PAIR_INDEX_RECORD_BYTES;
+    pub const has_single = hasUniqueU64Index;
+    pub const has_pair = hasUniqueU64PairIndex;
+    pub const check_digest = validateOptionalSha256;
+    pub const check_blocks = validateIndexBlockHashes;
+    pub const check_single = validateIndexBytesShape;
+    pub const check_pair = validateU64PairIndexBytesShape;
+    pub const lookup_single = findU64InIndex;
+    pub const lookup_pair = findU64PairInIndex;
+    pub const encode_single = writeIndexEntry;
+    pub const encode_pair = writeU64PairIndexEntry;
+});
+
+const OrderPrepareChecks = @import("order_prepare_test.zig").Suite(OrderPrepare, struct {
+    pub const compile = buildInitialMetaFromSchemaSource;
+    pub const make_index = makeIndexMetaFromRequest;
+});
+
+test "native order prepare: 48 schedules, signed column and index deltas" {
+    try OrderPrepareChecks.schedules();
+}
+test "native order prepare: request identity, duplicate keys and zero effects" {
+    try OrderPrepareChecks.requests();
+}
+test "native order prepare: exact schema and selected base" {
+    try OrderPrepareChecks.schema();
+}
