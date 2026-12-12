@@ -19,6 +19,7 @@ from check_order_release import EVIDENCE, REPO, inventory, sha
 
 
 PILOT = "48dd49bdf2ea08ee18ba7068e256e16ca8c170a5f8e81a691b7c26d3298bacc1"
+THREADS = "1ca4ac06483787a3771543e3c7fa4cad0ebab9cb49bef8e8afa8b4adccc92d01"
 FIXTURES = {
     "first-native-snapshot": "80b8304726c4f10781c6059856d48a1268b03f16d4a10c9dbf6971ec7fc93fe6",
     "native-corrected-restore": "db8c7d226f36e185bfaddf9143fbe5d6fdc47b5faa6ea466d5742cdac4821cd6",
@@ -36,7 +37,9 @@ def check(lib, sci, area):
     baseline = EVIDENCE / "native-order-pilot.json"
     assert sha(baseline) == "fc25edcbe4f5c179fd578ecb6ba87c2814d4f53ae1ef030514c25e46bc0b024c"
     original = json.loads(baseline.read_bytes())
-    outputs = {}
+    thread_baseline = EVIDENCE / "order-store-threads.json"
+    assert sha(thread_baseline) == THREADS
+    outputs, threaded = {}, {}
     for mode in ("Debug", "ReleaseSafe"):
         exe = area / ("orders-" + mode)
         subprocess.run(["zig", "test", "-O", mode, "--cache-dir", area / "cache",
@@ -50,6 +53,10 @@ def check(lib, sci, area):
         assert cases == original["cases_per_mode"]
         counts = Counter(v for case in cases for v in case["outcomes"])
         assert counts == original["outcomes_per_mode"]
+        parallel = report("order-store-threads", exe, area)
+        assert parallel == thread_baseline.read_bytes(), mode
+        threaded[mode] = sha256(parallel).hexdigest()
+        schedules = json.loads(parallel)
     for name, digest in FIXTURES.items():
         path = EVIDENCE / (name + ".json")
         assert sha(path) == digest, name
@@ -58,7 +65,10 @@ def check(lib, sci, area):
     return {"internal_memory_store": "GO", "release_cutover": "NO-GO",
             "artifacts": artifacts, "memory_report_sha256": outputs,
             "outcomes_per_build": dict(counts), "ordinary_native_report_sha256": FIXTURES,
-            "durability_or_parallel_schedule_tested": False, "formal_managed_reads_executed": 0}
+            "two_submitters_report_sha256": threaded,
+            "controlled_per_build": schedules["forced"],
+            "shared_release_per_build": schedules["together"],
+            "durability_tested": False, "formal_managed_reads_executed": 0}
 
 
 def main():

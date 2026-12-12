@@ -1,12 +1,13 @@
 {
   "artifacts": {
-    "db_src_tree": "12b8cdc10724052399df732c6e56c52733a3b400",
+    "db_src_tree": "8b1879cb0a38d0af65f84e39f989df3bcb0752e2",
     "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
     "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
     "sci": "79780b44851da24e4645309305debe830a0df9f7",
     "sdk_names": 321
   },
-  "durability_or_parallel_schedule_tested": false,
+  "controlled_per_build": 6,
+  "durability_tested": false,
   "formal_managed_reads_executed": 0,
   "internal_memory_store": "GO",
   "memory_report_sha256": {
@@ -27,5 +28,10 @@
     "unavailable": 4,
     "uncertain": 4
   },
-  "release_cutover": "NO-GO"
+  "release_cutover": "NO-GO",
+  "shared_release_per_build": 48,
+  "two_submitters_report_sha256": {
+    "Debug": "1ca4ac06483787a3771543e3c7fa4cad0ebab9cb49bef8e8afa8b4adccc92d01",
+    "ReleaseSafe": "1ca4ac06483787a3771543e3c7fa4cad0ebab9cb49bef8e8afa8b4adccc92d01"
+  }
 }

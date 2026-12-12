@@ -1,0 +1,45 @@
+{
+  "classes": {
+    "conflict": {
+      "forced_outcome_sha256": [
+        "a3dca5adc894aa7b439bf7e0e67204565543f5a1f79adc5fffc84284beb84b76",
+        "bfa738524e7b947f3be9c81b10ac0c856174f7bc1a0dd29fd1878d563eb6caea"
+      ],
+      "generations": [
+        0,
+        1,
+        1
+      ],
+      "input_sha256": "df74cecec9ba4df82984455e6510889f838988067d87b2a8f3e9842df024f24a"
+    },
+    "distinct": {
+      "forced_outcome_sha256": [
+        "4f6e2b3220c0b247e9e7ee4fba512bed4018c4551fda26b34f8b7971cb1b05d1",
+        "b5fa18700fc51e936b999568a4afcc1e51cf5c0b8f7904f7d1753d7d71beb951"
+      ],
+      "generations": [
+        0,
+        1,
+        2
+      ],
+      "input_sha256": "ba67433f798d2d54d3af60df86ecae3671990bb52b24135bb9f14e807b332655"
+    },
+    "same": {
+      "forced_outcome_sha256": [
+        "ec4fab9a3995994db6e8d068874bef672544e35d2af00cacdd497f2938d328eb",
+        "200b9829921833fcba6f40669ff5120c67bd633fc3d83b0b977b8954ae69f66c"
+      ],
+      "generations": [
+        0,
+        1,
+        1
+      ],
+      "input_sha256": "a551ce99c9a63a7d4e96d6489b94b965dd0dd23a592e72b59846c6e21d9aa7ee"
+    }
+  },
+  "forced": 6,
+  "independent_reader": true,
+  "owned_allocations_at_close": 0,
+  "scope": "Threaded internal memory only. No durability or release activation.",
+  "together": 48
+}
