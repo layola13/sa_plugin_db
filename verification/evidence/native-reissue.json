@@ -1,0 +1,244 @@
+{
+  "activation_allowed": false,
+  "cases": [
+    {
+      "application_receipt_sha256": {
+        "OrderLines_2026": "7a9037fe68bd48769706a9c05cf8e0d60a42db577a6909f96da697b9c66f12e4",
+        "Orders_2026": "d914b6121f56811289bf67b75d55f1aca6cc205331278a078052da38a60d642f"
+      },
+      "current": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "index_hits": 11,
+        "index_misses": 13,
+        "orders": {
+          "302": {
+            "cents": 0,
+            "details": {
+              "1": 0
+            }
+          },
+          "303": {
+            "cents": -120,
+            "details": {
+              "1": -120
+            }
+          },
+          "304": {
+            "cents": 705,
+            "details": {
+              "1": 400,
+              "2": 300,
+              "3": 5
+            }
+          },
+          "306": {
+            "cents": 1200,
+            "details": {
+              "1": 1500,
+              "2": -300
+            }
+          }
+        }
+      },
+      "current_minus_historical_cents": {
+        "301": -1200,
+        "306": 1200
+      },
+      "held_reader_preserved": true,
+      "historical": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "index_hits": 11,
+        "index_misses": 13,
+        "orders": {
+          "301": {
+            "cents": 1200,
+            "details": {
+              "1": 1500,
+              "2": -300
+            }
+          },
+          "302": {
+            "cents": 0,
+            "details": {
+              "1": 0
+            }
+          },
+          "303": {
+            "cents": -120,
+            "details": {
+              "1": -120
+            }
+          },
+          "304": {
+            "cents": 705,
+            "details": {
+              "1": 400,
+              "2": 300,
+              "3": 5
+            }
+          }
+        }
+      },
+      "independent_reopens_per_root": 2,
+      "net_cents": 0,
+      "older_copy_against_later_receipts": "stopped",
+      "publication_sequence": [
+        "Orders_2026",
+        "OrderLines_2026"
+      ],
+      "reissued_copy": "matched-to-supplied-cutoff-only",
+      "request_sha256": "c39e0836905c0f42ae9d678dfee77089b02ecd34b4e68a0a9030046fa9f300f0",
+      "restored_epochs": {
+        "OrderLines_2026": 6,
+        "Orders_2026": 5
+      },
+      "restored_indexes": {
+        "OrderLines_2026": {
+          "epoch": 6,
+          "installed_index": "OrderLines_2026.idx.u64_pair.0.1.5.dat",
+          "package_index": "OrderLines_2026.idx.u64_pair.0.1.5.dat",
+          "same_bytes": true,
+          "schema_local": true
+        },
+        "Orders_2026": {
+          "epoch": 5,
+          "installed_index": "Orders_2026.idx.u64.0.5.dat",
+          "package_index": "Orders_2026.idx.u64.0.4.dat",
+          "same_bytes": true,
+          "schema_local": true
+        }
+      },
+      "unchanged_source_and_archives": true
+    },
+    {
+      "application_receipt_sha256": {
+        "OrderLines_2026": "e446ec01882682b34a329a1c0b2eade6f575afc9ae2548ebb96ba70bc694719f",
+        "Orders_2026": "e2a3b8f115f7209ba01f15ea9f8fa4c645d9ce8b7ac3ae733ca1632ba0c8a5d0"
+      },
+      "current": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "index_hits": 11,
+        "index_misses": 13,
+        "orders": {
+          "302": {
+            "cents": 0,
+            "details": {
+              "1": 0
+            }
+          },
+          "303": {
+            "cents": -120,
+            "details": {
+              "1": -120
+            }
+          },
+          "304": {
+            "cents": 705,
+            "details": {
+              "1": 400,
+              "2": 300,
+              "3": 5
+            }
+          },
+          "306": {
+            "cents": 1200,
+            "details": {
+              "1": 1500,
+              "2": -300
+            }
+          }
+        }
+      },
+      "current_minus_historical_cents": {
+        "301": -1200,
+        "306": 1200
+      },
+      "held_reader_preserved": true,
+      "historical": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "index_hits": 11,
+        "index_misses": 13,
+        "orders": {
+          "301": {
+            "cents": 1200,
+            "details": {
+              "1": 1500,
+              "2": -300
+            }
+          },
+          "302": {
+            "cents": 0,
+            "details": {
+              "1": 0
+            }
+          },
+          "303": {
+            "cents": -120,
+            "details": {
+              "1": -120
+            }
+          },
+          "304": {
+            "cents": 705,
+            "details": {
+              "1": 400,
+              "2": 300,
+              "3": 5
+            }
+          }
+        }
+      },
+      "independent_reopens_per_root": 2,
+      "net_cents": 0,
+      "older_copy_against_later_receipts": "stopped",
+      "publication_sequence": [
+        "OrderLines_2026",
+        "Orders_2026"
+      ],
+      "reissued_copy": "matched-to-supplied-cutoff-only",
+      "request_sha256": "f470f1f67062bedeaf8f9baadb0798885abc0723eb307334716249b85d030452",
+      "restored_epochs": {
+        "OrderLines_2026": 6,
+        "Orders_2026": 5
+      },
+      "restored_indexes": {
+        "OrderLines_2026": {
+          "epoch": 6,
+          "installed_index": "OrderLines_2026.idx.u64_pair.0.1.5.dat",
+          "package_index": "OrderLines_2026.idx.u64_pair.0.1.5.dat",
+          "same_bytes": true,
+          "schema_local": true
+        },
+        "Orders_2026": {
+          "epoch": 5,
+          "installed_index": "Orders_2026.idx.u64.0.5.dat",
+          "package_index": "Orders_2026.idx.u64.0.4.dat",
+          "same_bytes": true,
+          "schema_local": true
+        }
+      },
+      "unchanged_source_and_archives": true
+    }
+  ],
+  "cross_table_atomicity": false,
+  "native_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "physical_erasure_proven": false,
+  "product_verifier_coverage": false,
+  "replay_allowed": false
+}
