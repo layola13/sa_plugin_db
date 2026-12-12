@@ -520,5 +520,26 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expectEqual(one_before, try one.fingerprint(a));
             try t.expectEqual(before, try initial.fingerprint(a));
         }
+
+        pub fn readFixture() !void {
+            var arena = std.heap.ArenaAllocator.init(t.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const inputs = try @import("order_read_test.zig").open(P, init, a);
+            const proof = inputs.observation;
+            const parts: []const P.Part = if (proof.parent.generation == 0) &sale else &zero;
+            var candidate = try P.materialize(t.allocator, proof, inputs.orders, inputs.details, parts);
+            defer candidate.deinit();
+            try candidate.view.pending.verify(proof, &candidate);
+            try digestEqual(inputs.expected_decision, candidate.view.pending.decision_sha);
+            var expected = expectedLedger(false, @intCast(proof.parent.generation + 1));
+            if (inputs.south) {
+                expected.orders[0][1] -= 100;
+                expected.orders[3][1] += 100;
+                expected.details[0][2] -= 100;
+                expected.details[5][2] += 100;
+            }
+            try checkView(a, &candidate, expected);
+        }
     };
 }

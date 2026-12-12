@@ -31521,6 +31521,7 @@ const OrderPrepare = @import("order_prepare.zig").ForIndex(struct {
 const OrderPrepareChecks = @import("order_prepare_test.zig").Suite(OrderPrepare, struct {
     pub const compile = buildInitialMetaFromSchemaSource;
     pub const make_index = makeIndexMetaFromRequest;
+    pub const parse_meta = parseOwnedTableMeta;
 });
 
 test "native order prepare: 48 schedules, signed column and index deltas" {
@@ -31540,4 +31541,7 @@ test "native order prepare: one pending decision for a checked pair" {
 }
 test "native order prepare: reconcile retained receipts independently of candidate reuse" {
     try OrderPrepareChecks.reconcile();
+}
+test "native order input: open one explicit private pair with fixed columns" {
+    try OrderPrepareChecks.readFixture();
 }
