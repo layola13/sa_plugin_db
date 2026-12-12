@@ -55,13 +55,13 @@ class Archived(Ledger):
         super().remember(expected)
 
 
-def write_book(exe, area, book, *, rows_for=ledger):
+def write_book(exe, area, book, *, rows_for=ledger, receive=None):
     with ExitStack() as stack:
         parent = hold(stack, area)
         os.mkdir(ARCHIVE, 0o700, dir_fd=parent)
         folder = hold(stack, ARCHIVE, parent)
         os.fsync(parent)
-        synced, ordinary = trial(exe, area / "source", book, owner=Archived(folder), rows_for=rows_for)
+        synced, ordinary = trial(exe, area / "source", book, owner=Archived(folder), rows_for=rows_for, receive=receive)
         assert len(synced["stages"]) == 2
     return ordinary
 

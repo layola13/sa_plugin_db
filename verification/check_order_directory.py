@@ -158,7 +158,7 @@ def confirmed(stack, writer, root, path, before, receipt, owner, observe):
                           selector_sha256=checksum, original_receipt_sha256=digest(encode(receipt)).hex())
 
 
-def submitter(owner, events, observe=None):
+def submitter(owner, events, observe=None, *, receive=None):
     def checkpoint(phase, history):
         if observe:
             observe(phase, history, submit)
@@ -185,11 +185,13 @@ def submitter(owner, events, observe=None):
                     events.append(report)
                 elif status in ("historical", "confirmed", "original", "unconfirmed"):
                     owner.classify(writer, root, expected)
+                # Optional client process reads only the real initial publication reply.
+                captured = receive(writer.stdout) if receive is not None and status == "published" else b""
                 output, errors = writer.communicate()
                 assert writer.returncode == 0 and b"All 1 tests passed." in errors, errors
             assert snapshot(path) == state
             assert os.path.samestat(path.stat(), os.fstat(root))
-        line, *rest = output.splitlines()
+        line, *rest = (captured + output).splitlines()
         label, _, reply = line.partition(b" ")
         wanted = None if status == "unconfirmed" else expected
         assert label.decode() == status and (json.loads(reply) if reply else None) == wanted
@@ -198,11 +200,11 @@ def submitter(owner, events, observe=None):
     return submit
 
 
-def trial(exe, area, book, *, observe=None, owner=None, rows_for=ledger):
+def trial(exe, area, book, *, observe=None, owner=None, rows_for=ledger, receive=None):
     events = []
     if owner is None:
         owner = Ledger()
-    submit = submitter(owner, events, observe)
+    submit = submitter(owner, events, observe, receive=receive)
     book_report = exercise(exe, area, book, submit=submit, preseed_status="historical", rows_for=rows_for)
     assert len(owner.confirmed) == 2
     assert [row["generation"] for row in events] == [2, 3]
