@@ -170,7 +170,7 @@ python3 -B verification/check_order_store.py "${WORK:?}/release/lib/libdb.so" "$
 
 | [命令](../verification/check_order_store.py)结果 | 可以做什么 |
 |---|---|
-| 退出 0，[报告](../verification/evidence/order-store.json)中九项内部检查均为 `GO`，含 `private_typed_owner`，且 `startup_writes_or_replays=false` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。发布库、321 个 SDK 名称与两个描述符、首份单表快照和更正双表的隔离恢复均匹配既有记录。 |
+| 退出 0，[报告](../verification/evidence/order-store.json)中十项内部检查均为 `GO`，含 `private_typed_owner` 和 `private_one_root_recovery`，且 `startup_writes_or_replays=false` | 继续**同一内部试验**。每个构建两组串行共 34 次操作，只有 6 次新选根；并发另验 54 次。Debug、ReleaseSafe 逐字节匹配原独立参照。发布库、321 个 SDK 名称与两个描述符、首份单表快照和更正双表的隔离恢复均匹配既有记录。 |
 | 未生成完整报告、退出非零或证据不同 | 停止内部放行，按源树、库、原回执、两套索引和恢复记录分别查明，不自动替换基线。 |
 | 上述任何结果 | **产品均为 NO-GO**。不改默认库或权限。磁盘选择的对象授权、同步确认、重开及正式受管执行仍须分别验收。 |
 
@@ -209,9 +209,9 @@ python3 -B verification/check_order_store.py "${WORK:?}/release/lib/libdb.so" "$
 拒绝为“回执不可用”；即使表和历史完整，外给摘要也不能代替实际被选中的根。
 
 [Store](../src/order_store.zig#L153-L197)接管验证后的末代候选并复制所有原回执。
-[重开函数](../src/order_publish_test.zig#L421-L427)先释放解码暂存，再交给调用方读、查原回执和准备新单。
+[重开函数](../src/order_recovery.zig#L35-L44)先释放解码暂存，再交给调用方读、查原回执和准备新单。
 这条路径不推算内存根摘要，使用原选择器的真实摘要；导入实例调用内存选择会被拒绝。
-它只能[借出整对候选](../src/order_store.zig#L262-L274)，由[原发布器](../src/order_publish_test.zig#L476-L530)
+它只能[借出整对候选](../src/order_store.zig#L262-L274)，由[原发布器](../src/order_publish_test.zig#L474-L528)
 在同一个写锁内重查当前选择和请求历史，用原有方式更新一次选择器。旧 Store 仍读旧账，
 新 Store 需从选择器重新取得完整视图。
 以下仅文件对照的重提结果是 `chosen`，表示可比对原记录，不证明已确认。
@@ -230,9 +230,9 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 ### 动态单号和原回执
 
-[测试入口](../src/order_prepare_test.zig#L610-L630)的 `store-submit` 只接收一份[有界订单](../src/order_pilot_test.zig#L25-L41)：
+[测试入口](../src/order_prepare_test.zig#L610-L632)的 `store-submit` 只接收一份[有界订单](../src/order_pilot_test.zig#L25-L41)：
 请求号、业务单号、总分和一至两条明细。不能指定目录、槽位、代次或摘要。
-[发布器](../src/order_publish_test.zig#L144-L169)按已核对的代次选槽，不按请求号排序。
+[发布器](../src/order_publish_test.zig#L145-L170)按已核对的代次选槽，不按请求号排序。
 磁盘仍是原有试验域、两本测试账和三个槽位，不能借此扩容或接入个人数据。
 上节的固定单号及其专用交接驱动只作回归对照。
 
@@ -252,9 +252,9 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 ### 文件同步的边界
 
-私有发布器对[每个新文件](../src/order_publish_test.zig#L47-L66)独占创建，
+私有发布器对[每个新文件](../src/order_publish_test.zig#L48-L67)独占创建，
 写完后在同一文件句柄上等 `File.sync` 成功，再关闭。先复核整组数据和回执，
-再同步待选描述符；[唯一一次改名](../src/order_publish_test.zig#L218-L241)前复核当前基底并核对成功次数：
+再同步待选描述符；[唯一一次改名](../src/order_publish_test.zig#L219-L242)前复核当前基底并核对成功次数：
 历史每代（含种子）12 个文件，新影像 12 个、完整回执历史 1 个、待选描述符 1 个。
 第 2、3 代分别为 38、50 次。只计本次新写文件，不含预置数据和原锁。
 
@@ -273,12 +273,12 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 1. [夹具所有者](../verification/check_order_directory.py#L171-L215)先打开自己创建、标记并可读的目录，
    这个句柄一直保留至发布进程正常返回，不传给写者。
-   [写者](../src/order_directory_test.zig#L11-L88)核对用于本次确认的句柄均为 Linux `O_PATH`，
+   [写者](../src/order_recovery.zig#L14-L26)核对用于本次确认的句柄均为 Linux `O_PATH`，
    只上报每个对象的设备主次号、inode 和固定阶段信息。不会让写者列目录，
    也不从写者接收路径。根和各层新目录须与所有者实际持有的对象逐一匹配。
 2. 每个新文件同步且关闭后，所有者[核对待选内容和原回执](../verification/check_order_directory.py#L106-L166)，
    从历史子目录开始，依次同步双表目录、槽位目录和原根目录。这时选中的仍是旧版本。
-3. 写者只[改名一次](../src/order_publish_test.zig#L227-L241)。所有者核对选中文件的设备号、
+3. 写者只[改名一次](../src/order_publish_test.zig#L228-L242)。所有者核对选中文件的设备号、
    inode 和内容与之前待选的文件一致，再对最初持有的根目录执行一次 `fsync`。
    写者收到目录同步确认后重开整组，再核对完整回执摘要才回复 `published`。改名后的确认若不可得，
    写者按状态未知处理，不回退到仅文件确认，也不应自行重放。
@@ -311,7 +311,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 [独立记录](../verification/check_order_directory.py#L55-L103)绑定实际测试根与该账的预置历史，
 只在[原根同步后](../verification/check_order_directory.py#L151-L165)登记本次核对过的完整回执。
-[原生查询与重提](../src/order_publish_test.zig#L244-L303)必须先从当前选择重建本地记录，
+[原生查询与重提](../src/order_publish_test.zig#L249-L304)必须先从当前选择重建本地记录，
 再按请求号、代次和整份回执的摘要取得裁定。测试所有者不向原生进程返回回执内容。
 
 [两种构建](../verification/evidence/order-reply-boundary.json)每种各 4 次发布、12 个观察点。
@@ -358,8 +358,8 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 ## 启动时只读对账
 
 **看到一笔订单，不等于能证实它已收到确认。** 写者和原测试所有者都正常关闭后，
-[原生启动检查](../src/order_publish_test.zig#L531-L609)重新固定一个完整的第 3 代视图。
-[所有者](../src/order_directory_test.zig#L91-L106)独立给出这一账本的确认截止点，
+[原生启动检查](../src/order_publish_test.zig#L531-L567)重新固定一个完整的第 3 代视图。
+[所有者](../src/order_directory_test.zig#L79-L96)独立给出这一账本的确认截止点，
 再按请求号、代次、完整原回执摘要逐笔核对。第 1 代是预置历史（`historical`），不补发回执。
 
 | 独立证据 | 第 2 代 / 第 3 代 | 未确认差额（分） | 结论 |
@@ -400,12 +400,12 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 
 ## 私有文件域的确认类型
 
-**同一份选中记录不能直接当成成功回执。** 单命令验收逐一核准每种构建的 6 个具名原生准备测试和 13 组业务对照。 仍使用同一测试格式、三槽容量和权限。
+**同一份选中记录不能直接当成成功回执。** 单命令验收逐一核准每种构建的 6 个具名原生准备测试和 14 组业务对照。仍使用同一测试格式、三槽容量和权限。
 [纯准备器](../src/order_prepare.zig#L59-L102)和[解码器](../src/order_read_test.zig#L193-L205)
 只返回 `Chosen`，不构造已确认结果。[纯内存提交](../src/order_store.zig#L220-L252)
 保留进程内去重，导入文件视图只能走 `prepareHeld`，命中时得到 `chosen` 而非 `original`。
 
-[确认入口](../src/order_publish_test.zig#L244-L303)向独立测试所有者核对实际目录对象、
+[确认入口](../src/order_publish_test.zig#L249-L304)向独立测试所有者核对实际目录对象、
 请求号、原代次和完整记录摘要。后者覆盖库、选择、决定、内容摘要及行数等字段。
 只有证据匹配才构造 `Durable`，同号同内容的重提还须由该凭据构造 `Original`。
 第 1 代预置单是 `historical`；缺确认返回 `unconfirmed`，不带成功回执。
@@ -419,7 +419,7 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 | 查询第 2 笔、同号同内容重提 | 两者均为 `unconfirmed` | `confirmed`、`original`，逐字段一致 |
 | 另一笔合法新申请 | 写锁内核对父代时停止，未创建下一槽 | 另一次显式提交正常进入第 3 代；未自动重试 |
 
-[写锁内的父代检查](../src/order_publish_test.zig#L144-L169)在新目录或文件创建前完成。
+[写锁内的父代检查](../src/order_publish_test.zig#L145-L170)在新目录或文件创建前完成。
 [验证](../verification/check_order_decision.py)还确认同号、同额、不同明细报冲突，
 未获确认时没有数据、索引、目录元数据或选择器变化（不比访问时间）。
 两种构建下，每本账仅有两次新选择，最后影像和已发布的业务对照一致。
@@ -428,3 +428,12 @@ Debug、ReleaseSafe 匹配[同一报告](../verification/evidence/order-store-br
 其原生重提标签现为 `chosen`；初次 `published` 在该对照中仍只表示已选择，不是持久确认。
 旧双写者对照的 `confirmed_request` 现称 `selected_request`，同号结果也相应收窄；
 六种正常顺序的其余输出与旧记录相同。未改生产格式、正式受管路径或公开接口。
+
+## 单根只读恢复：选中账与确认截止点
+
+[内部入口](../src/order_recovery.zig#L35-L61)使用已经受权的同一个 Linux `O_PATH` 目录和明确的试验域标记，重开整组列、索引与原始请求历史。调用方另行担保一份可选的内存确认前缀。测试适配器从预先打开的只读证据文件取得前缀；不再打开第二个数据库根，不联系所有者进程，也不推导客户已收件。
+
+[核对](../src/order_recovery.zig#L86-L125)不改变第 3 代可见内容。确认覆盖到 3 只出具匹配报告；覆盖到 2 明示仍有 −137 分已选中但未确认，停止。无截止点、同总额的另一本账、甚至内容与回执完全相同但位于另一目录，均为证据不可用，停止而非重放。
+[验证](../verification/check_order_recovery.py)每种构建以两本账各跑五种条件、独立重开两次：[20 次读取](../verification/evidence/order-recovery.json)，零修改、零新回执。该报告 SHA-256 为 `133f439059af725c2d7a53b1defb3488d5bdb5de4682f1ef5da8a6ceea125b25`。
+
+此入口不签发确认、不提供产品写入能力。产品仍需可跨重开核验同一受权根与决定的可信持久记录；此处不证明正式隔离或设备掉电。

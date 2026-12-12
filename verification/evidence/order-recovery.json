@@ -1,0 +1,93 @@
+{
+  "books": [
+    {
+      "book": "north",
+      "cases": {
+        "complete": [
+          "report_only",
+          "reconciled",
+          3,
+          0
+        ],
+        "no_cutoff": [
+          "stop",
+          "unavailable",
+          null,
+          null
+        ],
+        "other_book": [
+          "stop",
+          "unavailable",
+          null,
+          null
+        ],
+        "prior": [
+          "stop",
+          "visible_unconfirmed",
+          2,
+          -137
+        ],
+        "same_book_different_directory": [
+          "stop",
+          "unavailable",
+          null,
+          null
+        ]
+      },
+      "complete_view_sha256": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1",
+      "independent_reads": 10,
+      "same_content_distinct_root": true,
+      "selected_sha": "97fb600a149c7156e6e69397b2f97f89183c6d54e37537a03de4bced2e28f66a"
+    },
+    {
+      "book": "south",
+      "cases": {
+        "complete": [
+          "report_only",
+          "reconciled",
+          3,
+          0
+        ],
+        "no_cutoff": [
+          "stop",
+          "unavailable",
+          null,
+          null
+        ],
+        "other_book": [
+          "stop",
+          "unavailable",
+          null,
+          null
+        ],
+        "prior": [
+          "stop",
+          "visible_unconfirmed",
+          2,
+          -137
+        ],
+        "same_book_different_directory": [
+          "stop",
+          "unavailable",
+          null,
+          null
+        ]
+      },
+      "complete_view_sha256": "e2dd194791ab7c9cd1e32be9374fcefd29073a78ad0a3d9797751efde4f6cf55",
+      "independent_reads": 10,
+      "same_content_distinct_root": true,
+      "selected_sha": "f3fc8cad2cdc62556d9b896a15924dce4921738ae09735c29245e12ada89bd48"
+    }
+  ],
+  "new_receipts": 0,
+  "owner_exchanges_during_reads": 0,
+  "phases": [
+    "action",
+    "state",
+    "covered_through",
+    "unconfirmed_cents"
+  ],
+  "production": false,
+  "reader_changes": 0,
+  "reads": 20
+}

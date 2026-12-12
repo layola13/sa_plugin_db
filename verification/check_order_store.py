@@ -31,6 +31,7 @@ SELECTED = {
     "order-startup": "0508b9d6d7384fafd977020a273dcd367f78756480279a6b196a7021d15fb2ce",
     "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
     "order-decision": "9db0084bf533319a371ba3b11e79b1ff6d256c8138adbf3a6a0edc81245e0680",
+    "order-recovery": "133f439059af725c2d7a53b1defb3488d5bdb5de4682f1ef5da8a6ceea125b25",
     "native-order-writer": "229a36476a587102edaeaee45e214ff204fcd1f46b84bfac22b091f8922e255a",
 }
 FIXTURES = {
@@ -60,6 +61,7 @@ def check(lib, sci, area):
     assert sha(EVIDENCE / "order-startup.json") == SELECTED["order-startup"]
     assert sha(EVIDENCE / "order-delivery.json") == SELECTED["order-delivery"]
     assert sha(EVIDENCE / "order-decision.json") == SELECTED["order-decision"]
+    assert sha(EVIDENCE / "order-recovery.json") == SELECTED["order-recovery"]
     outputs, threaded, selected = {}, {}, {}
     for mode in ("Debug", "ReleaseSafe"):
         exe = area / ("orders-" + mode)
@@ -109,6 +111,7 @@ def check(lib, sci, area):
             "private_read_only_startup": "GO",
             "private_client_delivery": "GO",
             "private_typed_owner": "GO",
+            "private_one_root_recovery": "GO",
             "startup_writes_or_replays": False,
             "receipt_scope": "trusted fixture owner only; live record or explicit closed v1 cutoff",
             "directory_sync_scope": "store-confirmed only, trusted fixture owner, ordinary returns",

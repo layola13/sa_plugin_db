@@ -1,6 +1,6 @@
 {
   "artifacts": {
-    "db_src_tree": "6ad7072331463e55a0edacb962964d10ac073bd6",
+    "db_src_tree": "b2a5ce478e0b925a122ac1c30cd0933240e07a3d",
     "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
     "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
     "sci": "79780b44851da24e4645309305debe830a0df9f7",
@@ -31,6 +31,7 @@
     "uncertain": 4
   },
   "private_client_delivery": "GO",
+  "private_one_root_recovery": "GO",
   "private_owner_directory_confirmation": "GO",
   "private_owner_orderly_reopen": "GO",
   "private_read_only_startup": "GO",
@@ -45,6 +46,7 @@
       "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
       "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
       "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
+      "order-recovery": "133f439059af725c2d7a53b1defb3488d5bdb5de4682f1ef5da8a6ceea125b25",
       "order-reply-boundary": "cda742f08eb272cf8d2cc82f430e79897a528ec2f3d0dbe0b1863f07e54a9122",
       "order-startup": "0508b9d6d7384fafd977020a273dcd367f78756480279a6b196a7021d15fb2ce",
       "order-store-bridge": "6f27586a4913589649499772033d825c90c236e444229638658bfb6fbd475546",
@@ -58,6 +60,7 @@
       "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
       "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
       "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
+      "order-recovery": "133f439059af725c2d7a53b1defb3488d5bdb5de4682f1ef5da8a6ceea125b25",
       "order-reply-boundary": "cda742f08eb272cf8d2cc82f430e79897a528ec2f3d0dbe0b1863f07e54a9122",
       "order-startup": "0508b9d6d7384fafd977020a273dcd367f78756480279a6b196a7021d15fb2ce",
       "order-store-bridge": "6f27586a4913589649499772033d825c90c236e444229638658bfb6fbd475546",
