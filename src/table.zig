@@ -6373,10 +6373,10 @@ fn ingestRawColumnsUnlocked(
     return appendRawColumnsWithLoadedMeta(allocator, root_dir, table_name, &meta, row_count, columns);
 }
 
-// Column publications replace the manifest rather than appending to
-// the row log. An acknowledged row transaction can be ahead of that
-// manifest even when both sessions started on the same base.
-fn loadColumnCommitBase(
+// Direct column imports and compaction publish a manifest instead of
+// appending to the row log. Never base a publication on an older head
+// while an acknowledged row transaction is still in that log.
+fn loadManifestCommitBase(
     allocator: std.mem.Allocator,
     root_dir: []const u8,
     table_name: []const u8,
@@ -6405,7 +6405,7 @@ fn loadColumnCommitBase(
     return loadHeldWriterCatalog(allocator, dir, root_dir, table_name);
 }
 
-fn confirmedColumnWrite(lock: *const TableWriteLock, meta: TableMeta) TableError!TableInfo {
+fn confirmedManifestWrite(lock: *const TableWriteLock, meta: TableMeta) TableError!TableInfo {
     // Confirm the manifest directory before releasing this writer's lock.
     const confirmed = !lock.requiresDirectoryReceipt() or lock.confirmDirectoryReceipt();
     return confirmedWriteInfo(tableInfo(meta), confirmed);
@@ -6424,7 +6424,7 @@ pub fn ingestRawColumns(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
-    var meta = try loadColumnCommitBase(allocator, root_dir, table_name, &write_lock);
+    var meta = try loadManifestCommitBase(allocator, root_dir, table_name, &write_lock);
     defer meta.deinit(allocator);
 
     if (meta.locked) return TableError.Locked;
@@ -6442,7 +6442,7 @@ pub fn ingestRawColumns(
     const incremental_ok = try tryAppendIndexesForSegment(allocator, root_dir, &meta, meta.segments.len - 1, previous_row_count, columns);
     if (!incremental_ok) try rebuildIndexes(allocator, root_dir, &meta);
     try writeMeta(allocator, root_dir, table_name, meta);
-    return confirmedColumnWrite(&write_lock, meta);
+    return confirmedManifestWrite(&write_lock, meta);
 }
 
 pub fn beginColumnIngestSession(
@@ -6530,7 +6530,7 @@ pub fn commitColumnIngestSession(
         const snapshot = session.meta_snapshot.?;
         session.meta_snapshot = null;
         break :blk snapshot;
-    } else try loadColumnCommitBase(allocator, session.root_dir, session.table_name, &write_lock);
+    } else try loadManifestCommitBase(allocator, session.root_dir, session.table_name, &write_lock);
     defer meta.deinit(allocator);
     if (meta.locked) return TableError.Locked;
     if (meta.columns.len != session.columns_len) return TableError.InvalidFormat;
@@ -6578,7 +6578,7 @@ pub fn commitColumnIngestSession(
 
     if (!incremental_ok) try rebuildIndexes(allocator, session.root_dir, &meta);
     try writeMeta(allocator, session.root_dir, session.table_name, meta);
-    return confirmedColumnWrite(&write_lock, meta);
+    return confirmedManifestWrite(&write_lock, meta);
 }
 
 pub fn insertRawRow(
@@ -23087,16 +23087,18 @@ pub fn compactTable(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
-    var owned = try loadWritableMeta(allocator, root_dir, table_name);
+    var owned = try loadManifestCommitBase(allocator, root_dir, table_name, &write_lock);
     defer owned.deinit(allocator);
     if (owned.locked) return TableError.Locked;
     if (owned.segments.len == 0) return tableInfo(owned);
 
     const files = try mergeSegmentFiles(allocator, root_dir, table_name, &owned, owned.next_segment_id);
-    errdefer freeFileMetas(allocator, files);
-
-    const new_segments = try allocator.alloc(SegmentMeta, 1);
-    errdefer allocator.free(new_segments);
+    // After the transfer below, owned.deinit is the sole owner, including
+    // when the final directory confirmation has no definite outcome.
+    const new_segments = allocator.alloc(SegmentMeta, 1) catch |err| {
+        freeFileMetas(allocator, files);
+        return err;
+    };
     new_segments[0] = .{
         .id = owned.next_segment_id,
         .rows = owned.row_count,
@@ -23110,7 +23112,7 @@ pub fn compactTable(
     owned.epoch += 1;
     try rebuildIndexes(allocator, root_dir, &owned);
     try writeMeta(allocator, root_dir, table_name, owned);
-    return tableInfo(owned);
+    return confirmedManifestWrite(&write_lock, owned);
 }
 
 fn writeFileToTemp(dir: sio.Dir, path: []const u8, bytes: []const u8) !void {

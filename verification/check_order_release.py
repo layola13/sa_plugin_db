@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from order_native_builds import BASE as COLUMN_BASE, HANDOFF as COLUMN_BUILD
+from order_native_builds import BASE as COLUMN_BASE, COMPACTION as COLUMN_BUILD
 from check_closed_order_pair import capture, restore
 from check_closed_order_snapshot import closed, exact_rows, manifest, package_digest, take
 from check_cross_process_order_snapshots import Native
@@ -33,7 +33,7 @@ BASES = {
     "closed-order-snapshot": "8cb1d2ae20f553328dca309f47a82bbe0c078a10623cff173108ab1d3763efd7",
     "closed-order-pair": "7afccce47eec27a06539c3e9202ab58a262acb0180f59f79e961b381e642544f",
 }
-DB_SRC_TREE = "2165402c7f1f55b9b1b31caa3988e0ed969560f3"
+DB_SRC_TREE = "b680ecb984038ea65210fb344f9f840c448b59a5"
 
 
 def baseline(name):

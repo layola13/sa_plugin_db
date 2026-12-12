@@ -3374,13 +3374,14 @@ pub export fn sa_db_compact(
     table_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    const info_slot = out_info orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    info_slot.* = std.mem.zeroes(SaDbTableInfo);
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
 
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
-    const info = table.compactTable(gpa.allocator(), root, table_name) catch |err| return tableStatus(err);
-    return fillInfo(out_info, info);
+    return explicitCommitReceipt(info_slot, table.compactTable(gpa.allocator(), root, table_name));
 }
 
 pub export fn sa_db_lock(

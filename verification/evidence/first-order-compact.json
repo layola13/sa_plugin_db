@@ -1,0 +1,179 @@
+{
+  "candidate": "8499697f3016c6d7be959071eb9c4d7bd939d20935981a85c37e12683b90f000",
+  "candidate_intervening_calls": 0,
+  "cases": {
+    "append": {
+      "capacity": {
+        "receipt": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "status": 5,
+        "unchanged": true
+      },
+      "compact_receipt": [
+        540,
+        1,
+        7,
+        0
+      ],
+      "earlier_held_view": {
+        "epoch": 2,
+        "misses": [
+          2001,
+          6001,
+          91001
+        ],
+        "rows_and_hits": 108,
+        "sha256": "dda865d9265563c7bf45f182c9a981a29141982f2cbd117a0a23ee2f782042f0",
+        "sum_cents": 54
+      },
+      "final": {
+        "epoch": 7,
+        "misses": [
+          6001,
+          91001
+        ],
+        "rows_and_hits": 540,
+        "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "sum_cents": 270
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "row_acks": [
+        {
+          "batch": 1,
+          "epoch": 2,
+          "rows": 108
+        },
+        {
+          "batch": 2,
+          "epoch": 3,
+          "rows": 216
+        },
+        {
+          "batch": 3,
+          "epoch": 4,
+          "rows": 324
+        },
+        {
+          "batch": 4,
+          "epoch": 5,
+          "rows": 432
+        },
+        {
+          "batch": 5,
+          "epoch": 6,
+          "rows": 540
+        }
+      ],
+      "verify": [
+        540,
+        1,
+        7,
+        0
+      ],
+      "wal_bytes_before": 16648
+    },
+    "correct_cancel_reissue": {
+      "capacity": {
+        "receipt": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "status": 5,
+        "unchanged": true
+      },
+      "compact_receipt": [
+        648,
+        1,
+        8,
+        0
+      ],
+      "earlier_held_view": {
+        "epoch": 2,
+        "misses": [
+          2001,
+          6001,
+          91001
+        ],
+        "rows_and_hits": 108,
+        "sha256": "dda865d9265563c7bf45f182c9a981a29141982f2cbd117a0a23ee2f782042f0",
+        "sum_cents": 54
+      },
+      "final": {
+        "epoch": 8,
+        "misses": [
+          6105,
+          6106,
+          6107,
+          6108,
+          91001
+        ],
+        "rows_and_hits": 648,
+        "sha256": "9aab4f661280d5265d02e7771c3b86603f0cc7fa6b5ea9cb9114a301fea0f9f6",
+        "sum_cents": -6171912
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "row_acks": [
+        {
+          "batch": 1,
+          "epoch": 2,
+          "rows": 108
+        },
+        {
+          "batch": 2,
+          "epoch": 3,
+          "rows": 216
+        },
+        {
+          "batch": 3,
+          "epoch": 4,
+          "rows": 324
+        },
+        {
+          "batch": 4,
+          "epoch": 5,
+          "rows": 432
+        },
+        {
+          "batch": 5,
+          "epoch": 6,
+          "rows": 540
+        },
+        {
+          "batch": 6,
+          "epoch": 7,
+          "rows": 648
+        }
+      ],
+      "verify": [
+        648,
+        1,
+        8,
+        0
+      ],
+      "wal_bytes_before": 25002
+    },
+    "empty": [
+      0,
+      0,
+      1,
+      0
+    ]
+  },
+  "control": "1067834efb0e55cb9026fa816c657fdbc759602b7729558eac9e4fd60cfa60fe",
+  "control_intervening_read": true,
+  "receipt_order": [
+    "rows",
+    "segments",
+    "epoch",
+    "locked"
+  ],
+  "scope": "ordinary native first compact, not a power test"
+}
