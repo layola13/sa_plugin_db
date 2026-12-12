@@ -1,0 +1,69 @@
+{
+  "cases": {
+    "peer-then-refusal": {
+      "accepted": [
+        8195,
+        2,
+        3,
+        0
+      ],
+      "independent_reopens": 2,
+      "refusal_slot": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "refusal_status": 9,
+      "rejected_batch_nonshared_keys_absent": 8192,
+      "shared_order": 10000,
+      "unselected_objects_from_refused_batch": {
+        "after_refusal": 2,
+        "after_reopens": 2
+      },
+      "view": {
+        "epoch": 3,
+        "rows_and_hits": 8195,
+        "sha256": "c7b35303a8b3719cb72d52550e9e72015bf5f46d7b20ecf16cf90b41a057faa1",
+        "sum_cents": 16119562
+      }
+    },
+    "refusal-then-peer": {
+      "accepted": [
+        8195,
+        2,
+        3,
+        0
+      ],
+      "independent_reopens": 2,
+      "refusal_slot": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "refusal_status": 9,
+      "rejected_batch_nonshared_keys_absent": 8192,
+      "shared_order": 301,
+      "unselected_objects_from_refused_batch": {
+        "after_refusal": 2,
+        "after_reopens": 0
+      },
+      "view": {
+        "epoch": 3,
+        "rows_and_hits": 8195,
+        "sha256": "c7b35303a8b3719cb72d52550e9e72015bf5f46d7b20ecf16cf90b41a057faa1",
+        "sum_cents": 16119562
+      }
+    }
+  },
+  "library": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+  "power_failure_tested": false,
+  "receipt_fields": [
+    "rows",
+    "segments",
+    "epoch",
+    "locked"
+  ],
+  "scope": "Linux native SDK, unique order ID; no physical cleanup guarantee"
+}
