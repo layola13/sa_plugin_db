@@ -132,9 +132,9 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     const both = candidate.view;
     const plan = both.pending;
     const third = prior.len == 2;
-    if ((prior.len != 1 and !third) or prior[0].request.number != 8305 or
-        (third and prior[1].request.number != 8306) or
-        plan.request.number != 8305 + prior.len or plan.next_generation != prior.len + 1)
+    // Business keys and request numbers have no role in slot selection.
+    if ((prior.len != 1 and !third) or current.tip.base.generation != prior.len or
+        plan.next_generation != prior.len + 1)
         return error.OutsideFixture;
     try plan.verify(current.lookup(plan.request.number), candidate);
     const slot = if (third) try child(root, "next") else try child(root, "first");
@@ -356,6 +356,12 @@ fn describe(a: Allocator, view_data: anytype) ![]const u8 {
     }
     for (view_data.receipts) |r|
         try t.expectEqualDeep(r, view_data.receipt(r.request.number) orelse return error.MissingReceipt);
+    // Derive absent probes from the selected rows, not a reserved ID.
+    const first = std.mem.readInt(u64, view_data.orders.columns[0].bytes[0..8], .little);
+    var absent_order: u64 = 1;
+    while (absent_order <= order_count and view_data.orderCents(absent_order) != null) absent_order += 1;
+    var absent_line: u64 = 1;
+    while (absent_line <= line_count and view_data.lineCents(first, absent_line) != null) absent_line += 1;
     return std.json.Stringify.valueAlloc(a, .{
         .base = view_data.base,
         .orders = view_data.orders,
@@ -363,8 +369,8 @@ fn describe(a: Allocator, view_data: anytype) ![]const u8 {
         .receipts = view_data.receipts,
         .header_cents = headers,
         .line_cents = lines,
-        .missing_header = view_data.orderCents(902),
-        .missing_line = view_data.lineCents(305, 9),
+        .missing_header = view_data.orderCents(absent_order),
+        .missing_line = view_data.lineCents(first, absent_line),
     }, .{ .emit_strings_as_arrays = true });
 }
 
@@ -378,11 +384,17 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
     const held = book.read();
     const before = try describe(a, held);
     const id = number orelse return say(before);
-    var draft = try book.prepare(id, parts, .complete);
+    var draft = book.prepare(id, parts, .complete) catch |err| switch (err) {
+        error.RequestConflict => return say("conflict\n"),
+        else => return err,
+    };
     defer draft.deinit();
     if (draft == .original) return response(a, "original ", draft.original);
     try t.expectError(error.ExternalSelectionOnly, book.select(&draft.pending));
-    const candidate = try book.forPublisher(&draft.pending);
+    const candidate = book.forPublisher(&draft.pending) catch |err| switch (err) {
+        error.HistoryFull => return say("full\n"),
+        else => return err,
+    };
 
     const file = try pinned.lock(t.io, root.handle, "PrivateOrderPair", .nonblocking);
     defer file.close(t.io);

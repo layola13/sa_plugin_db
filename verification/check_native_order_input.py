@@ -71,21 +71,21 @@ def ledger(book, generation):
     return orders, lines
 
 
-def make_pair(root, book, generation, parent):
+def make_pair(root, book, generation, parent, *, rows_for=ledger):
     root.mkdir(exist_ok=True)
     parts = {r: make_member(root, r, generation, rows)
-             for r, rows in zip(ROLES, ledger(book, generation))}
+             for r, rows in zip(ROLES, rows_for(book, generation))}
     manifest = dict(tag="private_order_input_v1", book=book, generation=generation,
                     parent_sha=list(parent) if parent else None, **parts)
     pin = bytes.fromhex(write(root, "pair", encode(manifest))["sha256"])
     return manifest, pin
 
 
-def proposal(book, base, selected):
+def proposal(book, base, selected, *, rows_for=ledger, number=None):
     """Derive the original transaction and its digest from signed row differences."""
     generation = base["generation"]
     parent = digest(f"{SPACE}/{book}".encode()) + selected + u64(generation)
-    successor = ledger(book, generation + 1)
+    successor = rows_for(book, generation + 1)
     images = []
     for role, rows in zip(ROLES, successor):
         p = base[role]
@@ -98,7 +98,8 @@ def proposal(book, base, selected):
     assert all(o == order for o, _, _ in lines)
     content = digest(b"sa-db.order-append.v1\0" + pack("<QqQ", order, total, len(lines))
                      + b"".join(pack("<Qq", n, v) for _, n, v in sorted(lines)))
-    number = 8305 + generation
+    if number is None:  # Original fixed vectors only.
+        number = 8305 + generation
     decision = digest(b"sa-db.pending-order-root.v1\0" + parent + u64(generation + 1)
                       + b"".join(images) + u64(number) + content)
     return dict(request=dict(number=number, content_sha=list(content)), headers=len(heads),

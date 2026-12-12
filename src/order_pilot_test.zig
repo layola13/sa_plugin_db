@@ -22,6 +22,24 @@ const Input = struct {
 };
 const Outcome = enum { accepted, original, conflict, constraint, cancelled, unavailable, uncertain, full };
 
+fn fill(comptime P: type, req: Call, parts: *[P.max_lines + 1]P.Part) !void {
+    if (req.lines.len == 0 or req.lines.len > P.max_lines) return error.OutsidePlan;
+    parts[0] = .{ .order = .{ .id = req.order, .total = req.total } };
+    for (req.lines, 1..) |l, i| parts[i] = .{ .line = .{ .order = req.order, .number = l.line, .cents = l.cents } };
+}
+
+// The selected-root test accepts one ordinary typed submission, never a
+// path, slot, generation or root digest. Reuse the exact memory call shape.
+pub fn submission(comptime P: type, a: Allocator, number: *u64, parts: *[P.max_lines + 1]P.Part) ![]const P.Part {
+    const raw = t.environ.getPosix("SA_DB_TEST_ORDER_CALL") orelse return error.MissingRequest;
+    if (raw.len > 2048) return error.OutsidePlan;
+    const req = try std.json.parseFromSliceLeaky(Call, a, raw, .{});
+    if (req.action != .submit or req.lines.len > 2) return error.OutsidePlan;
+    try fill(P, req, parts);
+    number.* = req.request;
+    return parts[0 .. req.lines.len + 1];
+}
+
 fn Pilot(comptime P: type, comptime init: type, comptime header: []const u8, comptime detail: []const u8) type {
     return struct {
         const Book = storage.ForOrder(P, init, header, detail);
@@ -29,10 +47,8 @@ fn Pilot(comptime P: type, comptime init: type, comptime header: []const u8, com
         const Step = struct { generation: u64, selected: Digest, answer: Answer };
 
         fn stage(book: *const Book, req: Call) !Book.Stage {
-            if (req.lines.len == 0 or req.lines.len > P.max_lines) return error.OutsidePlan;
             var parts: [P.max_lines + 1]P.Part = undefined;
-            parts[0] = .{ .order = .{ .id = req.order, .total = req.total } };
-            for (req.lines, 1..) |l, i| parts[i] = .{ .line = .{ .order = req.order, .number = l.line, .cents = l.cents } };
+            try fill(P, req, &parts);
             return book.prepare(req.request, parts[0 .. req.lines.len + 1], switch (req.action) {
                 .unavailable => .unavailable,
                 .uncertain => .uncertain,

@@ -14,9 +14,9 @@ from check_native_order_pilot import HEAD, LINE, member
 from check_native_order_reprepare import compare, oracle
 
 
-def projection(book, view):
+def projection(book, view, *, rows_for=ledger):
     generation = view["generation"]
-    orders, lines = ledger(book, generation)
+    orders, lines = rows_for(book, generation)
     receipts = view["previous"]
     base = dict(database_sha=receipts[-1]["database_sha"], selected_sha=view["selected_sha"],
                 generation=generation, orders=dict(rows=len(orders), epoch=generation+3, schema_sha=list(HEAD)),

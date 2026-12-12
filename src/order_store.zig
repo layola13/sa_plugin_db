@@ -234,6 +234,7 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             if (book.scope != .held_selection) return error.NotSelectedDomain;
             if (draft.origin != book.origin) return error.DifferentDatabase;
             const image = if (draft.image) |*c| c else return error.AlreadySelected;
+            if (book.origin.records.len == limit) return error.HistoryFull;
             const plan = image.view.pending;
             try plan.verify(book.origin.check(plan.request.number), image);
             return image;
