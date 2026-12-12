@@ -69,7 +69,7 @@ def exercise(exe, area, book):
         for _ in range(2):
             assert call(exe, area, SA_DB_TEST_INPUT_MODE="store-current") == view
         for old in inputs["previous"]:
-            assert submit(exe, area, old, "original") == []
+            assert submit(exe, area, old, "chosen") == []
             assert snapshot(root) == current
         assert sum(view["header_cents"]) == sum(view["line_cents"])
         result.append(dict(generation=n, header_rows=len(view["header_cents"]), line_rows=len(view["line_cents"]),

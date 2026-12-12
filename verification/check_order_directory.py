@@ -78,12 +78,17 @@ class Ledger:
         self.pending(expected)
         self.confirmed[expected["request"]["number"]] = expected
 
-    def classify(self, writer, root, expected):
+    def classify(self, writer, root, expected, *, before_reply=None):
         def token(record):
             return dict(request=record["request"]["number"], generation=record["generation"],
                         receipt=digest(encode(record)).hex())
 
         probe = event(writer, "receipt", root)
+        # While the writer is waiting. After the last approved response it
+        # may legitimately start staging before the test regains control.
+        if before_reply is not None:
+            path, prior = before_reply
+            assert snapshot(path) == prior
         # The decision depends only on the submitted proof and this owner's
         # own records. No records travel to the native process. The optional
         # business oracle below checks the probe, never supplies the answer.
@@ -101,6 +106,9 @@ class Ledger:
 def confirmed(stack, writer, root, path, before, receipt, owner, observe):
     generation = receipt["generation"]
     assert generation in (2, 3)
+    expected_records = owner.pending(receipt)
+    for record in expected_records[:-1]:
+        owner.classify(writer, root, record, before_reply=(path, before))
     # These names are chosen by the owner from the expected generation,
     # never taken from an external path or a native process message.
     slot = "next" if generation == 2 else "third"
@@ -120,7 +128,6 @@ def confirmed(stack, writer, root, path, before, receipt, owner, observe):
     history = read(space, "history.fixture")
     assert selector["slot"] == slot and selector["selected_sha"] == receipt["selected_sha"]
     assert selector["history_sha"] == list(digest(history))
-    expected_records = owner.pending(receipt)
     assert json.loads(history)["records"] == expected_records
     checksum = digest(pending).hex()
     files = 12 * generation + 14
@@ -153,6 +160,9 @@ def confirmed(stack, writer, root, path, before, receipt, owner, observe):
     observe("recorded", expected_records)
     assert snapshot(path) == selected
     advance(writer, b"d")
+    # An existing selected record and a completed sync barrier are not
+    # enough. Compare what the independent native reopen actually found.
+    owner.classify(writer, root, receipt)
     return selected, dict(generation=generation, synced_closed_files=files,
                           directory_sync_order=[*objects, "root_after_rename"],
                           selector_sha256=checksum, original_receipt_sha256=digest(encode(receipt)).hex())
@@ -163,7 +173,7 @@ def submitter(owner, events, observe=None, *, receive=None):
         if observe:
             observe(phase, history, submit)
 
-    def submit(binary, cwd, data, status, expected=None, *, query=False):
+    def submit(binary, cwd, data, status, expected=None, *, query=False, blocked_by=()):
         path = cwd / "owned-order-publisher.v1"
         before = snapshot(path)
         with ExitStack() as held:
@@ -183,6 +193,10 @@ def submitter(owner, events, observe=None, *, receive=None):
                 if status == "published":
                     state, report = confirmed(held, writer, root, path, before, expected, owner, checkpoint)
                     events.append(report)
+                elif blocked_by:
+                    assert not query and status == "unconfirmed" and expected is None
+                    for record in blocked_by:
+                        owner.classify(writer, root, record, before_reply=(path, before))
                 elif status in ("historical", "confirmed", "original", "unconfirmed"):
                     owner.classify(writer, root, expected)
                 # Optional client process reads only the real initial publication reply.
@@ -205,7 +219,8 @@ def trial(exe, area, book, *, observe=None, owner=None, rows_for=ledger, receive
     if owner is None:
         owner = Ledger()
     submit = submitter(owner, events, observe, receive=receive)
-    book_report = exercise(exe, area, book, submit=submit, preseed_status="historical", rows_for=rows_for)
+    book_report = exercise(exe, area, book, submit=submit, preseed_status="historical",
+                           retry_status="original", rows_for=rows_for)
     assert len(owner.confirmed) == 2
     assert [row["generation"] for row in events] == [2, 3]
     assert [row["original_receipt_sha256"] for row in events] == book_report["receipt_sha256"][1:]

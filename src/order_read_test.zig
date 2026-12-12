@@ -195,7 +195,7 @@ pub fn Captured(comptime P: type) type {
             const records = self.receipts orelse return check;
             for (records) |record| {
                 if (record.request.number == number) {
-                    check.prior = .{ .confirmed = record };
+                    check.prior = .{ .chosen = .{ .record = record } };
                     return check;
                 }
             }

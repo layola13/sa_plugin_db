@@ -56,21 +56,24 @@ pub fn ForIndex(comptime ix: type) type {
             headers: u64,
             lines: u64,
         };
-        pub const Retry = union(enum) { original: Receipt, reprepare, candidate_current };
+        // A complete selected record proves content, not a durable result.
+        // This no-I/O layer cannot mint a confirmation or a replayable ACK.
+        pub const Chosen = struct { record: Receipt };
+        pub const Retry = union(enum) { chosen: Chosen, reprepare, candidate_current };
         pub const Prior = union(enum) {
             unverified,
             unavailable,
             uncertain,
             checked_absent,
             known: Identity,
-            confirmed: Receipt,
+            chosen: Chosen,
         };
         pub const Check = struct {
             parent: Base,
             number: u64,
             prior: Prior,
 
-            fn history(self: Check, request: Identity) !?Receipt {
+            fn history(self: Check, request: Identity) !?Chosen {
                 if (self.number != request.number) return error.DifferentRequest;
                 const old = switch (self.prior) {
                     .unverified => return error.UnverifiedReceipt,
@@ -78,7 +81,8 @@ pub fn ForIndex(comptime ix: type) type {
                     .uncertain => return error.ReceiptUncertain,
                     .checked_absent => return null,
                     .known => |identity| identity,
-                    .confirmed => |receipt| blk: {
+                    .chosen => |picked| blk: {
+                        const receipt = picked.record;
                         if (!std.meta.eql(receipt.database_sha, self.parent.database_sha)) return error.DifferentDatabase;
                         if (receipt.generation == 0 or receipt.generation > self.parent.generation or
                             (receipt.generation == self.parent.generation and !std.meta.eql(receipt.selected_sha, self.parent.selected_sha)))
@@ -90,7 +94,7 @@ pub fn ForIndex(comptime ix: type) type {
                 if (!std.meta.eql(old.content_sha, request.content_sha)) return error.RequestConflict;
                 // An identity alone prevents a duplicate, but cannot be
                 // returned in place of an authoritative full receipt.
-                return if (self.prior == .confirmed) self.prior.confirmed else error.IncompleteReceipt;
+                return if (self.prior == .chosen) self.prior.chosen else error.IncompleteReceipt;
             }
 
             fn confirm(self: Check, request: Identity) !void {
@@ -359,7 +363,7 @@ pub fn ForIndex(comptime ix: type) type {
             view: *const Pair,
 
             // Request reconciliation is separate from reuse of the pending
-            // candidate. A later selected root can still confirm an earlier
+            // candidate. A later selected root can still retain an earlier
             // request. Never replace the original generation with its tip.
             pub fn reconcile(self: *const Candidate, current: Check) !Retry {
                 const intent = &self.view.pending;
@@ -368,12 +372,13 @@ pub fn ForIndex(comptime ix: type) type {
                 if (current.parent.generation < intent.parent.generation or
                     (current.parent.generation == intent.parent.generation and !std.meta.eql(current.parent, intent.parent)))
                     return error.StaleParent;
-                if (try current.history(intent.request)) |receipt| {
+                if (try current.history(intent.request)) |picked| {
+                    const receipt = picked.record;
                     const order = key(self.view.orders.columns[0].bytes, @intCast(intent.parent.orders.rows));
                     if (receipt.generation <= intent.parent.generation or receipt.order_id != order or receipt.headers != 1 or
                         receipt.lines != self.view.details.rows - intent.parent.details.rows)
                         return error.UnverifiedReceipt;
-                    return .{ .original = receipt };
+                    return .{ .chosen = picked };
                 }
                 // Only a *checked* absence can reach this point. Require a
                 // fresh preparation on a newer parent, never auto-resubmit.

@@ -63,7 +63,7 @@ def attempt(exe, area, data, status, expected=None):
     return [json.loads(raw) for raw in rest]
 
 
-def exercise(exe, area, book, *, submit=attempt, preseed_status="original", rows_for=ledger):
+def exercise(exe, area, book, *, submit=attempt, preseed_status="chosen", retry_status="chosen", rows_for=ledger):
     root = area / "owned-order-publisher.v1"
     first = root / "first" / SPACE
     first.mkdir(parents=True)
@@ -97,7 +97,7 @@ def exercise(exe, area, book, *, submit=attempt, preseed_status="original", rows
             assert call(exe, area, SA_DB_TEST_INPUT_MODE="store-current") == view
         for original, receipt in zip(CALLS[book][:g], history, strict=True):
             retry = dict(original, lines=original["lines"][::-1])
-            expected_status = preseed_status if receipt["generation"] == 1 else "original"
+            expected_status = preseed_status if receipt["generation"] == 1 else retry_status
             assert submit(exe, area, retry, expected_status, receipt) == []
             assert snapshot(root) == after
     last = snapshot(root)

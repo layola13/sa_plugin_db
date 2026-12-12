@@ -52,7 +52,7 @@ def finish(process, status):
     assert process.returncode == 0 and b"All 1 tests passed." in errors, errors.decode()
     label, _, payload = data.strip().partition(b" ")
     assert label.decode() == status, data
-    if status in ("published", "original"):
+    if status in ("published", "chosen"):
         return json.loads(payload)
     assert not payload
 
@@ -86,7 +86,7 @@ def case(exe, area, book, scenario):
     initial = snapshot(root)
     first_slot = snapshot(root / "first")
     answer = None
-    outcome = {"cancel": "cancelled", "same": "original", "other": "reprepare"}[scenario]
+    outcome = {"cancel": "cancelled", "same": "chosen", "other": "reprepare"}[scenario]
     if scenario == "cancel":
         with submitters(exe, area, [8306]) as (owner,):
             acquire(owner)
@@ -112,15 +112,15 @@ def case(exe, area, book, scenario):
             observed = finish(second, outcome)
             assert observed == (answer if scenario == "same" else None)
             assert snapshot(root) == after_first
-        # A fresh post-publication submission also gets the original receipt.
+        # No owner evidence here: compare selected bytes, not a confirmed result.
         with submitters(exe, area, [8306]) as (retry,):
             acquire(retry)
-            assert finish(retry, "original") == answer
+            assert finish(retry, "chosen") == answer
         assert snapshot(root) == after_first
     assert snapshot(root / "first") == first_slot
     pin = verify(exe, root, book, prior, answer)
     return dict(book=book, scenario=scenario, outcome=outcome, observed_contention=scenario != "cancel",
-                confirmed_request=answer["request"]["number"] if answer else None,
+                selected_request=answer["request"]["number"] if answer else None,
                 receipt_decision_sha256=bytes(answer["decision_sha"]).hex() if answer else None,
                 selected_sha256=pin, reopens=2, second_or_cancel_unchanged=True, first_input_unchanged=True)
 

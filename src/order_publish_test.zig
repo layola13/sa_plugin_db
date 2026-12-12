@@ -141,7 +141,7 @@ const Record = struct {
     }
 };
 
-fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate, owner: ?Owner) !P.Receipt {
+fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate, owner: ?Owner) !P.Chosen {
     const prior = current.receipts orelse return error.MissingHistory;
     const both = candidate.view;
     const plan = both.pending;
@@ -151,6 +151,14 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
         plan.next_generation != prior.len + 1)
         return error.OutsideFixture;
     try plan.verify(current.lookup(plan.request.number), candidate);
+    // Under the original writer lock, before creating even the next slot,
+    // prove every prior decision. A cutoff cannot authorize a later append.
+    if (owner) |trusted| {
+        for (prior) |r| {
+            const proof = try Evidence(P).verify(a, root, trusted, .{ .record = r });
+            if (proof == .unconfirmed) return error.UnconfirmedParent;
+        }
+    }
     const slot = if (third) try child(root, "next") else try child(root, "first");
     defer slot.close(t.io);
     const from = try child(slot, space);
@@ -209,7 +217,7 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     });
     try staging.write(to, "history", history);
     const staged = try reader.load(P, init, a, to, selected, hash(history));
-    try t.expectEqualDeep(receipt, (try candidate.reconcile(staged.lookup(plan.request.number))).original);
+    try t.expectEqualDeep(receipt, (try candidate.reconcile(staged.lookup(plan.request.number))).chosen.record);
     const selector = try json(a, .{
         .history_sha = octets(hash(history)),
         .selected_sha = octets(selected),
@@ -228,15 +236,70 @@ fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, curre
     // can never be interpreted as a safe absence.
     if (owner) |o| o.selected(root, hash(selector)) catch return error.CommitUncertain;
     const after = try reader.openSelectedAt(P, init, a, root);
-    const confirmed = try candidate.reconcile(after.lookup(plan.request.number));
-    try t.expectEqualDeep(receipt, confirmed.original);
-    return confirmed.original;
+    const chosen_result = try candidate.reconcile(after.lookup(plan.request.number));
+    try t.expectEqualDeep(receipt, chosen_result.chosen.record);
+    return chosen_result.chosen;
 }
 
-fn response(a: Allocator, label: []const u8, receipt: anytype) !void {
-    try say(label);
-    try say(try json(a, Record.from(receipt)));
-    try say("\n");
+// Only this test-only boundary can turn a selected record into a durable
+// result. The independent owner has to recognize that exact root, request,
+// generation and complete record digest, including the database and decision.
+// A successful lookup never implies that the submitting client got a reply.
+fn Evidence(comptime P: type) type {
+    return struct {
+        const Durable = struct { chosen: P.Chosen };
+        const Original = struct { proof: Durable };
+        const Verified = union(enum) { historical, unconfirmed, confirmed: Durable };
+
+        fn verify(a: Allocator, root: Dir, owner: Owner, picked: P.Chosen) !Verified {
+            const r = picked.record;
+            const raw = try json(a, Record.from(r));
+            return switch (try owner.lookup(root, r.request.number, r.generation, hash(raw))) {
+                .historical => if (r.generation == 1) .historical else error.UnverifiedReceipt,
+                .unconfirmed => .unconfirmed,
+                .confirmed => if (r.generation > 1) .{ .confirmed = .{ .chosen = picked } } else error.UnverifiedReceipt,
+            };
+        }
+
+        fn payload(a: Allocator, picked: P.Chosen) !void {
+            try say(try json(a, Record.from(picked.record)));
+            try say("\n");
+        }
+
+        // The files-only driver can report a selection, never an ACK.
+        fn visible(a: Allocator, comptime kind: enum { chosen, published, historical }, picked: P.Chosen) !void {
+            try say(@tagName(kind) ++ " ");
+            try payload(a, picked);
+        }
+
+        fn confirmed(a: Allocator, proof: Durable) !void {
+            try say("confirmed ");
+            try payload(a, proof.chosen);
+        }
+
+        fn original(a: Allocator, result: Original) !void {
+            try say("original ");
+            try payload(a, result.proof.chosen);
+        }
+
+        fn existing(a: Allocator, root: Dir, owner: ?Owner, picked: P.Chosen, reading: bool) !void {
+            const trusted = owner orelse return visible(a, .chosen, picked);
+            switch (try verify(a, root, trusted, picked)) {
+                .historical => return visible(a, .historical, picked),
+                .unconfirmed => return say("unconfirmed\n"),
+                .confirmed => |proof| if (reading) return confirmed(a, proof) else return original(a, .{ .proof = proof }),
+            }
+        }
+
+        fn published(a: Allocator, root: Dir, owner: ?Owner, picked: P.Chosen) !void {
+            const trusted = owner orelse return visible(a, .published, picked);
+            // Reopen and confirm the exact receipt even after the sync barrier.
+            const result = verify(a, root, trusted, picked) catch return error.CommitUncertain;
+            if (result != .confirmed) return error.CommitUncertain;
+            try say("published ");
+            try payload(a, result.confirmed.chosen);
+        }
+    };
 }
 
 fn owned(a: Allocator) !Dir {
@@ -318,7 +381,7 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
     const current = try reader.openSelectedAt(P, init, a, root);
     const checked = current.lookup(number);
     switch (try original.reconcile(checked)) {
-        .original => |receipt| return response(a, "original ", receipt),
+        .chosen => |picked| return Evidence(P).visible(a, .chosen, picked),
         .reprepare => {
             try say("reprepare\n");
             // Ordinary stale submissions still stop at reprepare. Only the
@@ -339,8 +402,8 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
             try t.expect(!std.meta.eql(old.decision_sha, new.decision_sha));
             const receipt = try publish(P, init, a, root, latest, &replacement, null);
             const selected = try reader.openSelectedAt(P, init, a, root);
-            try t.expectEqualDeep(receipt, (try original.reconcile(selected.lookup(number))).original);
-            try response(a, "published ", receipt);
+            try t.expectEqualDeep(receipt, (try original.reconcile(selected.lookup(number))).chosen);
+            try Evidence(P).visible(a, .published, receipt);
         },
         .candidate_current => {
             if (action != 'c') return error.ExpectedAction;
@@ -348,7 +411,7 @@ pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, par
             defer fresh.deinit();
             try original.view.pending.verify(checked, &fresh);
             const receipt = try publish(P, init, a, root, current, &fresh, null);
-            try response(a, "published ", receipt);
+            try Evidence(P).visible(a, .published, receipt);
         },
     }
 }
@@ -396,20 +459,6 @@ fn describe(a: Allocator, view_data: anytype) ![]const u8 {
     }, .{ .emit_strings_as_arrays = true });
 }
 
-// The files-only compatibility driver asks for raw history. The owner
-// route must classify a match even when a fresh import already sees it.
-fn existing(a: Allocator, root: Dir, owner: ?Owner, receipt: anytype, reading: bool) !void {
-    if (owner) |o| {
-        const raw = try json(a, Record.from(receipt));
-        switch (try o.lookup(root, receipt.request.number, receipt.generation, hash(raw))) {
-            .historical => return response(a, "historical ", receipt),
-            .unconfirmed => return say("unconfirmed\n"),
-            .confirmed => {},
-        }
-    }
-    return response(a, if (reading) "confirmed " else "original ", receipt);
-}
-
 // This is just a lookup in one checked selection. Not selected is not a
 // receipt of non-commit and never starts preparation or a write.
 pub fn query(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, id: u64) !void {
@@ -418,8 +467,8 @@ pub fn query(comptime P: type, comptime init: type, comptime Book: type, a: Allo
     const owner = try Owner.attach(root);
     const book = try reopen(P, init, Book, root);
     defer book.destroy();
-    const receipt = book.read().receipt(id) orelse return say("not_selected\n");
-    return existing(a, root, owner, receipt, true);
+    const picked = book.read().chosen(id) orelse return say("not_selected\n");
+    return Evidence(P).existing(a, root, owner, picked, true);
 }
 
 // The only writer remains publish() above. Imported books are immutable
@@ -436,12 +485,14 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
     const held = book.read();
     const before = try describe(a, held);
     const id = number orelse return say(before);
-    var draft = book.prepare(id, parts, .complete) catch |err| switch (err) {
+    // Imported roots cannot use the pure-memory original-result path.
+    try t.expectError(error.ExternalSelectionOnly, book.prepare(id, parts, .complete));
+    var draft = book.prepareHeld(id, parts, .complete) catch |err| switch (err) {
         error.RequestConflict => return say("conflict\n"),
         else => return err,
     };
     defer draft.deinit();
-    if (draft == .original) return existing(a, root, owner, draft.original, false);
+    if (draft == .chosen) return Evidence(P).existing(a, root, owner, draft.chosen, false);
     try t.expectError(error.ExternalSelectionOnly, book.select(&draft.pending));
     const candidate = book.forPublisher(&draft.pending) catch |err| switch (err) {
         error.HistoryFull => return say("full\n"),
@@ -457,17 +508,20 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
     const current = try reader.openSelectedAt(P, init, a, root);
     const check = current.lookup(id);
     switch (try candidate.reconcile(check)) {
-        .original => |r| return existing(a, root, owner, r, false),
+        .chosen => |picked| return Evidence(P).existing(a, root, owner, picked, false),
         .reprepare => return say("reprepare\n"),
         .candidate_current => {},
     }
-    const receipt = try publish(P, init, a, root, current, candidate, owner);
+    const receipt = publish(P, init, a, root, current, candidate, owner) catch |err| switch (err) {
+        error.UnconfirmedParent => return say("unconfirmed\n"),
+        else => return err,
+    };
     const next = try reopen(P, init, Book, root);
     defer next.destroy();
-    try t.expectEqualDeep(receipt, next.read().receipt(id) orelse return error.MissingReceipt);
+    try t.expectEqualDeep(receipt, next.read().chosen(id) orelse return error.MissingReceipt);
     try t.expectEqualStrings(before, try describe(a, held));
     try t.expectEqualStrings(before, try describe(a, book.read()));
-    try response(a, "published ", receipt);
+    try Evidence(P).published(a, root, owner, receipt);
     try say(before);
     try say("\n");
     try say(try describe(a, next.read()));
@@ -497,7 +551,7 @@ const Inventory = struct {
     rows: []const StartupRow = &.{},
 };
 
-fn reconcileSelection(a: Allocator, root: Dir, owner: Owner, selected: anytype) !Inventory {
+fn reconcileSelection(comptime P: type, a: Allocator, root: Dir, owner: Owner, selected: anytype) !Inventory {
     const base = selected.base;
     const cutoff = (try owner.cutoff(root, base.database_sha, base.generation, base.selected_sha)) orelse return .{};
     if (cutoff > base.generation or selected.receipts.len != base.generation or base.generation > 3) return .{};
@@ -505,8 +559,14 @@ fn reconcileSelection(a: Allocator, root: Dir, owner: Owner, selected: anytype) 
     var difference: i64 = 0;
     for (selected.receipts, entries, 1..) |r, *item, generation| {
         if (r.generation != generation or !std.mem.eql(u8, &r.database_sha, &base.database_sha)) return .{};
-        const raw = try json(a, Record.from(r));
-        const proof = try owner.lookup(root, r.request.number, r.generation, hash(raw));
+        const picked = selected.chosen(r.request.number) orelse return .{};
+        if (!std.meta.eql(r, picked.record)) return .{};
+        const verified = try Evidence(P).verify(a, root, owner, picked);
+        const proof: Owner.State = switch (verified) {
+            .historical => .historical,
+            .unconfirmed => .unconfirmed,
+            .confirmed => .confirmed,
+        };
         const expected: Owner.State = if (generation == 1) .historical else if (generation <= cutoff) .confirmed else .unconfirmed;
         if (proof != expected) return .{}; // Incomplete or inconsistent evidence is not a gap of zero.
         const cents = selected.orderCents(r.order_id) orelse return .{};
@@ -543,7 +603,7 @@ pub fn startup(comptime P: type, comptime init: type, comptime Book: type, a: Al
     const owner = try Owner.attach(root);
     const book = try reopen(P, init, Book, root);
     defer book.destroy();
-    const report = try reconcileSelection(a, root, owner, book.read());
+    const report = try reconcileSelection(P, a, root, owner, book.read());
     try say(try json(a, report));
     try say("\n");
 }

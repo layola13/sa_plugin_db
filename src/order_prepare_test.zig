@@ -475,13 +475,13 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expectEqual(@as(u64, 1), receipt.generation);
             try t.expectEqual(@as(u64, 2), two_sales.base.generation);
             for ([_]Fixture{ one, two_sales }) |latest| {
-                const confirmed = latest.observation(8305, .{ .confirmed = receipt });
-                try t.expectError(error.StaleParent, peer.view.pending.verify(confirmed, &peer));
-                const match = try peer.reconcile(confirmed);
-                try t.expect(match == .original);
-                try t.expectEqualDeep(receipt, match.original);
-                try t.expectError(error.RequestConflict, adjusted.reconcile(confirmed));
-                try t.expectError(error.MatchingRequest, latest.image(confirmed, &sale));
+                const selected = latest.observation(8305, .{ .chosen = .{ .record = receipt } });
+                try t.expectError(error.StaleParent, peer.view.pending.verify(selected, &peer));
+                const match = try peer.reconcile(selected);
+                try t.expect(match == .chosen);
+                try t.expectEqualDeep(receipt, match.chosen.record);
+                try t.expectError(error.RequestConflict, adjusted.reconcile(selected));
+                try t.expectError(error.MatchingRequest, latest.image(selected, &sale));
                 try t.expectError(error.IncompleteReceipt, peer.reconcile(latest.observation(8305, .{ .known = receipt.request })));
                 try t.expectError(error.UnverifiedReceipt, peer.reconcile(latest.observation(8305, .unverified)));
                 try t.expectError(error.ReceiptUnavailable, peer.reconcile(latest.observation(8305, .unavailable)));
@@ -509,10 +509,10 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 .headers = 1,
                 .lines = 1,
             };
-            const observed = two_sales.observation(8306, .{ .confirmed = after_rebase });
-            const confirmed_second = try second.reconcile(observed);
-            try t.expect(confirmed_second == .original);
-            try t.expectEqualDeep(after_rebase, confirmed_second.original);
+            const observed = two_sales.observation(8306, .{ .chosen = .{ .record = after_rebase } });
+            const chosen_second = try second.reconcile(observed);
+            try t.expect(chosen_second == .chosen);
+            try t.expectEqualDeep(after_rebase, chosen_second.chosen.record);
             try t.expectError(error.DifferentRequest, peer.reconcile(observed));
             try t.expectError(error.StaleParent, rebased.reconcile(initial.observation(8306, .checked_absent)));
             try checkView(a, &rebased, expectedLedger(false, 2));
@@ -585,7 +585,8 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                         .details = .{ .rows = view.details.rows, .columns = view.details.columns, .index = view.details.index.entries },
                     });
                 },
-                .original => |receipt| {
+                .chosen => |picked| {
+                    const receipt = picked.record;
                     try t.expectEqual(@as(usize, 2), generation);
                     try t.expectEqualDeep(records[1], receipt);
                     try t.expectEqual(candidate.view.pending.decision_sha, receipt.decision_sha);
@@ -672,10 +673,10 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 defer original.deinit();
                 const observed = inputs.lookup(number);
                 const retry = try original.reconcile(observed);
-                try t.expect(retry == .original);
-                try t.expectEqualDeep(receipt, retry.original);
-                try t.expectEqual(i + 1, retry.original.generation);
-                try t.expectEqual(@as(u64, 305 + i), retry.original.order_id);
+                try t.expect(retry == .chosen);
+                try t.expectEqualDeep(receipt, retry.chosen.record);
+                try t.expectEqual(i + 1, retry.chosen.record.generation);
+                try t.expectEqual(@as(u64, 305 + i), retry.chosen.record.order_id);
                 try t.expectError(error.MatchingRequest, snapshot.image(observed, replay));
                 if (i == 0) {
                     var changed = try start.image(start.observation(number, .checked_absent), &split);

@@ -40,7 +40,7 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
 
             fn check(root: *const Root, number: u64) P.Check {
                 const found = for (root.records) |r| {
-                    if (r.request.number == number) break P.Prior{ .confirmed = r };
+                    if (r.request.number == number) break P.Prior{ .chosen = .{ .record = r } };
                 } else P.Prior.checked_absent;
                 return .{ .number = number, .parent = root.base, .prior = found };
             }
@@ -57,6 +57,9 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
                 for (view.receipts) |r| if (r.request.number == number) return r;
                 return null;
             }
+            pub fn chosen(view: View, number: u64) ?P.Chosen {
+                return .{ .record = view.receipt(number) orelse return null };
+            }
             pub fn orderCents(view: View, id: u64) ?i64 {
                 return (view.image orelse return null).orderCents(id);
             }
@@ -65,17 +68,32 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             }
         };
         // There is no independent order or line submission primitive.
-        const Draft = struct { origin: *const Root, image: ?P.Candidate };
+        const Draft = struct {
+            origin: *const Root,
+            image: ?P.Candidate,
+
+            fn deinit(draft: *Draft) void {
+                if (draft.image) |*c| c.deinit();
+            }
+        };
+
+        // The pure memory coordinator can return its own idempotent result.
+        // A held disk projection has no such authority, even after reopen.
         pub const Stage = union(enum) {
             original: P.Receipt,
             pending: Draft,
 
-            // Discards a pending decision. Successful selection moved its
-            // image to the store, so the submitting owner cannot free it.
             pub fn deinit(stage: *Stage) void {
-                if (stage.* == .pending) {
-                    if (stage.pending.image) |*c| c.deinit();
-                }
+                if (stage.* == .pending) stage.pending.deinit();
+                stage.* = undefined;
+            }
+        };
+        pub const HeldStage = union(enum) {
+            chosen: P.Chosen,
+            pending: Draft,
+
+            pub fn deinit(stage: *HeldStage) void {
+                if (stage.* == .pending) stage.pending.deinit();
                 stage.* = undefined;
             }
         };
@@ -142,7 +160,7 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             errdefer image.deinit();
             const receipt = records[records.len - 1];
             const proof = try image.reconcile(selected.lookup(receipt.request.number));
-            if (proof != .original or !std.meta.eql(receipt, proof.original)) return error.UnverifiedReceipt;
+            if (proof != .chosen or !std.meta.eql(receipt, proof.chosen.record)) return error.UnverifiedReceipt;
             return initial(allocator, base, records, image);
         }
 
@@ -200,6 +218,19 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
         }
 
         pub fn prepare(book: *const Self, number: u64, parts: []const P.Part, availability: Availability) !Stage {
+            if (book.scope != .memory) return error.ExternalSelectionOnly;
+            return switch (try book.stageCandidate(number, parts, availability)) {
+                .chosen => |picked| .{ .original = picked.record },
+                .pending => |draft| .{ .pending = draft },
+            };
+        }
+
+        pub fn prepareHeld(book: *const Self, number: u64, parts: []const P.Part, availability: Availability) !HeldStage {
+            if (book.scope != .held_selection) return error.NotSelectedDomain;
+            return book.stageCandidate(number, parts, availability);
+        }
+
+        fn stageCandidate(book: *const Self, number: u64, parts: []const P.Part, availability: Availability) !HeldStage {
             const current = book.selected.load(.acquire);
             // External evidence may stop a submission, never override a
             // selected receipt or supply a claim of absence.
@@ -210,8 +241,8 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             }
             const check = current.check(number);
             const image = P.materialize(book.allocator, check, current.orders, current.details, parts) catch |err| switch (err) {
-                error.MatchingRequest => return if (check.prior == .confirmed)
-                    .{ .original = check.prior.confirmed }
+                error.MatchingRequest => return if (check.prior == .chosen)
+                    .{ .chosen = check.prior.chosen }
                 else
                     error.IncompleteReceipt,
                 else => return err,
@@ -219,9 +250,10 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             return .{ .pending = .{ .origin = book.origin, .image = image } };
         }
 
+        // Invoked only after select() verifies this is a memory book.
         fn resolve(root: *const Root, image: *const P.Candidate) !?Result {
             return switch (try image.reconcile(root.check(image.view.pending.request.number))) {
-                .original => |r| .{ .original = r },
+                .chosen => |picked| .{ .original = picked.record },
                 .reprepare => .reprepare,
                 .candidate_current => null,
             };

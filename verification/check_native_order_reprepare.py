@@ -104,7 +104,7 @@ def case(exe, area, book):
     for receipt in (one, two, three):
         with submitters(exe, area, [receipt["request"]["number"]]) as (retry,):
             acquire(retry)
-            assert finish(retry, "original") == receipt
+            assert finish(retry, "chosen") == receipt
         assert snapshot(root) == final
     assert snapshot(root / "first") == old and snapshot(root / "next") == retained
     assert len(views[3]["orders"]) == 7 and len(views[3]["details"]) == 12
