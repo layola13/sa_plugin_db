@@ -36,6 +36,8 @@ const Setup = struct {
     caller: []const gate.Grant,
     policy: []const gate.Grant,
     proposal: ?Proposal,
+    held_parent: ?Digest = null,
+    contender: bool = false,
 };
 const View = struct { current: Decision, first: Decision, images: Image, selection: Selection };
 
@@ -50,12 +52,17 @@ fn canonical(a: Allocator, val: anytype) ![]const u8 {
 fn stageName(a: Allocator, proposal: Proposal) ![]const u8 {
     return std.fmt.allocPrint(a, "pilot.stage.g2.r{d}", .{proposal.record.request.number});
 }
-fn requirements(a: Allocator, proposal: ?Proposal) ![]const gate.Grant {
+fn requirements(a: Allocator, setup: Setup) ![]const gate.Grant {
     var plan: std.ArrayList(gate.Grant) = .empty;
-    for ([_][]const u8{ marker, selector } ++ old_names ++ new_names) |name| {
+    for ([_][]const u8{ marker, selector } ++ old_names) |name| {
         try plan.append(a, .{ .leaf = name, .op = .read });
     }
-    const upload = proposal orelse return plan.items;
+    if (setup.held_parent != null) {
+        if (setup.proposal != null or setup.contender) return error.OutsideFixture;
+        return plan.items;
+    }
+    for (new_names) |name| try plan.append(a, .{ .leaf = name, .op = .read });
+    const upload = setup.proposal orelse return plan.items;
     for ([_]gate.Op{ .write, .create, .delete }) |op| try plan.append(a, .{ .leaf = selector, .op = op });
     for ([_]gate.Op{ .read, .write }) |op| try plan.append(a, .{ .leaf = lock_name, .op = op });
     for (new_names) |name| {
@@ -98,7 +105,16 @@ fn checkSizes(images: Image, generation: u64, first_lines: u64, last_lines: u64)
 // cannot become visible simply by being complete, and missing access never
 // means "no newer generation".
 fn observe(a: Allocator, root: Root, owner: Digest) !View {
+    return readPinned(a, root, owner, null);
+}
+
+fn readPinned(a: Allocator, root: Root, owner: Digest, expected_parent: ?Digest) !View {
     const top = try readDocument(Selection, a, root, selector);
+    if (expected_parent) |pin| {
+        // Only the named historical view is allowed with seven read rights.
+        // Reject a changed selector before touching any second-generation file.
+        if (top.generation != 1 or !std.meta.eql(pin, hash(try canonical(a, top)))) return error.ExpectedParent;
+    }
     try t.expectEqual(owner, top.owner);
     try t.expect(top.generation == 1 or top.generation == 2);
     var images: Image = undefined;
@@ -136,12 +152,25 @@ const Trial = struct {
         observed: []const u8,
         published: []const u8,
         original: []const u8,
+        held: []const u8,
+        stopped: enum { already_locked, conflict, reprepare, full },
     };
 
     pub fn granted(a: Allocator, runtime: *sci.Runtime, _: *const gate.Policy, setup: Setup, count: usize) !Result {
         const root = runtime.host_authorization.project_root_object;
         const tag = "private-order-flat.v1\n".* ++ std.fmt.bytesToHex(setup.owner, .lower) ++ "\n".*;
         try t.expectEqualStrings(&tag, try root.read(a, marker));
+        if (setup.held_parent) |pin| {
+            try t.expectEqual(@as(usize, 7), count);
+            const old = try readPinned(a, root, setup.owner, pin);
+            try std.Io.File.stdout().writeStreamingAll(t.io, "held\n");
+            var release: [1]u8 = undefined;
+            try receive(&release);
+            if (release[0] != 'v') return error.ExpectedConfirmation;
+            // The old objects belong to this captured view. Do not consult
+            // the live selector a second time or label the result current.
+            return .{ .held = try canonical(a, old) };
+        }
         try t.expectEqual(@as(usize, if (setup.proposal == null) 12 else 31), count);
         const candidate = setup.proposal orelse return .{ .observed = try canonical(a, try observe(a, root, setup.owner)) };
 
@@ -150,20 +179,38 @@ const Trial = struct {
             .flags = .{ .nonblocking = true },
         };
         defer lock.close(t.io);
-        if (!try lock.tryLock(t.io, .exclusive)) return error.NotOwned;
+        const acquired = try lock.tryLock(t.io, .exclusive);
+        if (!acquired) {
+            if (!setup.contender) return .{ .stopped = .already_locked };
+            // One ordinary contention observation. No sleep, blind retry or
+            // second submission without explicit coordination by the owner.
+            try std.Io.File.stdout().writeStreamingAll(t.io, "already_locked\n");
+            var resume_check: [1]u8 = undefined;
+            try receive(&resume_check);
+            if (resume_check[0] != 'r') return error.ExpectedConfirmation;
+            if (!try lock.tryLock(t.io, .exclusive)) return .{ .stopped = .already_locked };
+        }
         defer lock.unlock(t.io);
+        if (setup.contender and acquired) return error.ExpectedContention;
         try t.expect(try root.stillSameLeaf(a, lock_name, lock.handle));
         const prior = try observe(a, root, setup.owner);
-        if (prior.selection.generation == 2) {
-            // Only the matching complete request and decision can replay.
-            try t.expectEqualDeep(prior.current.record, candidate.record);
-            try t.expectEqual(prior.current.parent, candidate.parent);
-            try t.expectEqualDeep(prior.images, candidate.images);
+        try t.expectEqual(setup.owner, candidate.record.database_sha);
+        if (setup.contender and prior.selection.generation != 2) return error.ExpectedPublisher;
+        // Reconcile a proven receipt BEFORE deciding whether the proposal's
+        // basis is stale. This two-slot fixture never evicts a request ID.
+        const requested = candidate.record.request;
+        for ([_]Receipt{ prior.first.record, prior.current.record }) |existing| {
+            if (requested.number != existing.request.number) continue;
+            if (!std.meta.eql(requested.content_sha, existing.request.content_sha))
+                return .{ .stopped = .conflict };
+            // Both the selected view and the exact stored receipt are
+            // returned from disk, never from the contender's proposal.
             return .{ .original = try canonical(a, prior) };
         }
+        if (!std.meta.eql(hash(try canonical(a, prior.selection)), candidate.parent))
+            return .{ .stopped = .reprepare };
+        if (prior.selection.generation == 2) return .{ .stopped = .full };
 
-        try t.expectEqual(hash(try canonical(a, prior.selection)), candidate.parent);
-        try t.expectEqual(setup.owner, candidate.record.database_sha);
         try t.expect(candidate.record.generation == 2 and candidate.record.headers == 1);
         try t.expect(candidate.record.lines > 0 and candidate.record.lines <= 64);
         try t.expect(candidate.record.request.number != prior.first.record.request.number);
@@ -229,6 +276,6 @@ test "owned flat selection: exact per-request stage, one selector" {
     const input = try a.alloc(u8, n);
     try receive(input);
     const setup = try std.json.parseFromSliceLeaky(Setup, a, input, .{});
-    const result = try gate.inScope(a, setup, try requirements(a, setup.proposal), Trial);
+    const result = try gate.inScope(a, setup, try requirements(a, setup), Trial);
     try std.Io.File.stdout().writeStreamingAll(t.io, try std.json.Stringify.valueAlloc(a, result, .{}));
 }
