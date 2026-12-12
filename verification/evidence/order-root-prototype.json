@@ -1,0 +1,42 @@
+{
+  "durability_exercised": false,
+  "outcomes_per_mode": 4,
+  "production_engine": false,
+  "reader_thread": {
+    "fresh": [
+      5,
+      9
+    ],
+    "held": [
+      4,
+      7
+    ]
+  },
+  "schedules_per_mode": 48,
+  "scope": "Private in-memory verification module. No product API, persistent data, permissions, SQLite runtime or migration.",
+  "source_sha256": "af0240ba02e88804cd49b8918997a08b03a8e43cd64e2e75a3e5aeea3501beb0",
+  "sqlite_reference_commit": "3855cc4dc4a8502a3a0dbf100e572ccb1dd80b73",
+  "sqlite_reference_sha256": "0d9f58cd93d91dc953d34d771b3bc09770d42da5b1c2bedebe90139e77bb0b84",
+  "test_results": {
+    "Debug": {
+      "log": [
+        "1/3 order_root_prototype.test.order root: 48 complete signed order and rollback schedules...OK",
+        "2/3 order_root_prototype.test.one reader pins old order headers and sees matching details across publication...OK",
+        "3/3 order_root_prototype.test.an occupied writer returns busy without reserving an order or root...OK",
+        "All 3 tests passed."
+      ],
+      "log_sha256": "bd0bcfebe121041aa6be754fda50931ad9c4b45b2249c22df6636bf652faa4a3"
+    },
+    "ReleaseSafe": {
+      "log": [
+        "1/3 order_root_prototype.test.order root: 48 complete signed order and rollback schedules...OK",
+        "2/3 order_root_prototype.test.one reader pins old order headers and sees matching details across publication...OK",
+        "3/3 order_root_prototype.test.an occupied writer returns busy without reserving an order or root...OK",
+        "All 3 tests passed."
+      ],
+      "log_sha256": "bd0bcfebe121041aa6be754fda50931ad9c4b45b2249c22df6636bf652faa4a3"
+    }
+  },
+  "writer_admission": "Busy, rollback, then a single new order 306 in generation 1",
+  "zig": "0.17.0"
+}

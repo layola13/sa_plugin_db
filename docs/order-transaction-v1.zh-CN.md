@@ -80,3 +80,35 @@ python3 verification/model_order_generation.py
 3、4，恢复后又分别变为 4、5。未来备份必须固定同一已提交根，生成共同的备份集 ID，
 记录每表版本、行数和内容摘要，完整验证并发布整套后才开放读者。不能用表版本相等
 或仅靠创建时间来配对。这是未来验收门槛，不是现有分表快照的能力。
+
+## 进度：私有 Zig 内存原型
+
+[原型源码](../verification/order_root_prototype.zig)不由产品导入，未调用单表
+`commit`，也没有链接 SQLite。一个写者在私有草稿中收齐整单，校验明细号、
+业务键和有符号金额，以 i128 求和。只在填写完两表及回执后，用一次 release
+存储切换根槽号。读者 acquire 一次后只通过该不可变根取订单和明细。回滚
+只释放写者，不改变已发布根。两个新订单都确认时，共有两个新根、两份回执，
+不是四次分表提交。
+
+```sh
+# 仅运行独立验证，不构建或安装产品。WORK 使用自有工作盘目录。
+zig fmt --check verification/order_root_prototype.zig
+zig test verification/order_root_prototype.zig --cache-dir "$WORK/zig-cache" -O ReleaseSafe -lc
+zig test verification/order_root_prototype.zig --cache-dir "$WORK/zig-cache" -O Debug -lc
+```
+
+[Zig 0.17.0 记录](../verification/evidence/order-root-prototype.json)：ReleaseSafe 和
+Debug 各 3/3，分别覆盖：
+
+1. 48 条正常提交或回滚轨迹，每次检查具体金额、业务键、明细、已持视图、
+   新视图和回执。四种结局的行数、金额和次序数另与已保存的
+   [SQLite 参照](../verification/evidence/order-sqlite-reference.json)对比。
+2. 一名真实读线程先在旧根读表头；观察到写线程切换根后，再从旧根读明细。
+   旧根仍为 4 单 7 行，新根为 5 单 9 行。没有用另一个线程信号通知新版本。
+3. 一个写者持有草稿时，另一次开始返回忙。原草稿回滚后可开始后继订单；
+   唯一回执是 306 的第 1 代，不留下 305。此项为同线程顺序调用。
+
+原型为一进程、两张定型表，只保留初始根及最多两个新根，每单最多三条明细；
+根槽不复用，测试结束前不回收。它没有文件 I/O、进程间锁、恢复或授权通道，
+也没有实现重复请求查证。**内存可见性不是持久提交。** 这没有改变已安装引擎
+的能力或第 C 项发布结论。
