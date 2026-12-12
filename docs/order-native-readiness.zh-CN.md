@@ -38,3 +38,23 @@ cmp "$WORK/reissue.json" verification/evidence/native-reissue.json
 ```
 
 两轮报告逐字节一致，SHA-256：`7f50723d0248cd3cf4a7998d92e98fec1843ccf82759c878c0f40daef289f560`。
+
+### 两笔原生提交之间：每张表都对，订单却不完整
+
+第一笔正常提交并关闭后，[协调器](../verification/check_native_reissue_window.py#L114-L188)等独立读者查完才允许开始第二笔事务。此时没有未完成的事务。新读者在拍快照前后看到完全相同的结果；已持有的两张表仍保留完整旧账。
+
+| 先完成的事务 | 表头 / 明细代次 | 新读者看到的缺口 |
+|---|---|---|
+| 表头重开 | 4 / 4 | 306 有表头无明细；301 有明细无表头。 |
+| 明细重开 | 3 / 5 | 301 有表头无明细；306 有明细无表头。 |
+
+[两种顺序](../verification/evidence/native-reissue-window.json)中每张表都单独通过原生核验，两边各自仍合计 1,785 分。旧清单验包器对混合选择停止，缺原回执时未核实；该工具不会批准重开后的新账。两笔均确认后，独立复核仍要求完整业务申请、两张回执和一致数据，少一张回执即未核实。只有合成账对照能报告“匹配该截止点”，不代表应用上线。此检查零恢复、重放和切换。
+
+复用上面的工作目录和固定发布库执行：
+
+```sh
+python3 -B verification/check_native_reissue_window.py "${WORK:?}/release/lib/libdb.so" "$WORK" >"$WORK/window.json"
+cmp "$WORK/window.json" verification/evidence/native-reissue-window.json
+```
+
+两轮报告 SHA-256：`76a5e4154017f07117c89e071effbf467d9e2b63af3e80e619311bf8c346b38b`。
