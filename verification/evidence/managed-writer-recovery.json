@@ -1,0 +1,227 @@
+{
+  "baseline_same_native_contract": {
+    "actual_first_reader": {
+      "epoch": 5,
+      "rows": 432,
+      "sha256": "5c8c298d38d3d85a4b56d58753510f481bc8dc13d3cca970a4cf2c18ab3b5674"
+    },
+    "batches": [
+      2,
+      1,
+      4,
+      3,
+      6
+    ],
+    "db": "eb0974d22019f93da800d2fe36ed37ad76f8b9aa",
+    "expected_from_checked_receipt": {
+      "epoch": 6,
+      "rows": 540,
+      "sha256": "7ff469f7866d29f7ef29aa87252ea6065d1afcfcbd02f6dc7f10bdb3637ffae9"
+    },
+    "outcome": "stopped on first post-receipt fresh-reader mismatch; prefix length not reported by this assertion",
+    "sha256": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be"
+  },
+  "contract_sha256": {
+    "check_managed_writer_recovery.py": "cb4410ad9437d8b99cd96905e87909940889eca823e60734095449d75575a268",
+    "check_writer_recovery.py": "468fd57a0374ab989ea3746ecd03324b696ab16c4c7ded338afb8ce4bdd2c532",
+    "owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "db_parent": "67cdf9d93048ae0441be6b928653f24e10461bea",
+  "focused_zig_wal_and_order_tests": 15,
+  "installed_regression_groups": [
+    "schema",
+    "dispatch",
+    "plain_create",
+    "plain_insert",
+    "unique",
+    "atomic",
+    "csv",
+    "legacy_index"
+  ],
+  "managed_installed": {
+    "cases": [
+      {
+        "epoch": 4,
+        "model_bytes": 0,
+        "refused_unchanged_before_native_recovery": false,
+        "rows": 217,
+        "sha256": "515259c2c4f5992130397a4e103b2e2b2642736ceb79698251f53dbdde03b6a9"
+      },
+      {
+        "epoch": 5,
+        "model_bytes": 2,
+        "refused_unchanged_before_native_recovery": true,
+        "rows": 325,
+        "sha256": "4141ec56f18f8098a1dca51f4c5803f556bc462baf8f310c7d25153172c499df"
+      },
+      {
+        "epoch": 5,
+        "model_bytes": 29,
+        "refused_unchanged_before_native_recovery": true,
+        "rows": 325,
+        "sha256": "4141ec56f18f8098a1dca51f4c5803f556bc462baf8f310c7d25153172c499df"
+      },
+      {
+        "epoch": 5,
+        "model_bytes": 44,
+        "refused_unchanged_before_native_recovery": true,
+        "rows": 325,
+        "sha256": "4141ec56f18f8098a1dca51f4c5803f556bc462baf8f310c7d25153172c499df"
+      },
+      {
+        "epoch": 5,
+        "model_bytes": 67,
+        "refused_unchanged_before_native_recovery": true,
+        "rows": 325,
+        "sha256": "4141ec56f18f8098a1dca51f4c5803f556bc462baf8f310c7d25153172c499df"
+      },
+      {
+        "epoch": 5,
+        "model_bytes": 4133,
+        "refused_unchanged_before_native_recovery": true,
+        "rows": 325,
+        "sha256": "4141ec56f18f8098a1dca51f4c5803f556bc462baf8f310c7d25153172c499df"
+      },
+      {
+        "epoch": 5,
+        "model_bytes": 4161,
+        "refused_unchanged_before_native_recovery": true,
+        "rows": 325,
+        "sha256": "4141ec56f18f8098a1dca51f4c5803f556bc462baf8f310c7d25153172c499df"
+      },
+      {
+        "epoch": 5,
+        "model_bytes": 4162,
+        "refused_unchanged_before_native_recovery": false,
+        "rows": 325,
+        "sha256": "c5168eb8c6a2ae0db541d5473300625b4fe9eabf71292de148dc2aff848b90df"
+      }
+    ],
+    "confirmed_native_receipts": [
+      {
+        "batch": 1,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 2,
+        "epoch": 3,
+        "rows": 216
+      }
+    ],
+    "current_key_reads_each": 6,
+    "db_sha256": "cbd51e661c5f2ea970426667f7136eb7597c0e848133ebc38bfc51071f182e94",
+    "distinct_wal_diagnostic": true,
+    "fresh_reads_each": 2,
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "incomplete_refused_unchanged": 6,
+    "managed_successful_writes": 8,
+    "no_create_or_delete_requested": true,
+    "owned_fixture_only": true,
+    "real_media_or_power_failure": false,
+    "unavailable_current_reads": 6
+  },
+  "native_installed": {
+    "confirmed_on_independent_reopen": {
+      "epoch": 5,
+      "rows": 432,
+      "sha256": "5c8c298d38d3d85a4b56d58753510f481bc8dc13d3cca970a4cf2c18ab3b5674"
+    },
+    "model_epochs": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      7
+    ],
+    "model_rows": [
+      540,
+      540,
+      540,
+      540,
+      540,
+      540,
+      540,
+      648
+    ],
+    "receipts": [
+      {
+        "batch": 2,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 1,
+        "epoch": 3,
+        "rows": 216
+      },
+      {
+        "batch": 4,
+        "epoch": 4,
+        "rows": 324
+      },
+      {
+        "batch": 3,
+        "epoch": 5,
+        "rows": 432
+      }
+    ],
+    "sha256": "cbd51e661c5f2ea970426667f7136eb7597c0e848133ebc38bfc51071f182e94"
+  },
+  "native_release_safe": {
+    "confirmed_on_independent_reopen": {
+      "epoch": 5,
+      "rows": 432,
+      "sha256": "481a830bfb0d13f7c8b6c704b70124b0cf8295ce3444ad05f16a74a1436f37aa"
+    },
+    "model_epochs": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      7
+    ],
+    "model_rows": [
+      540,
+      540,
+      540,
+      540,
+      540,
+      540,
+      540,
+      648
+    ],
+    "receipts": [
+      {
+        "batch": 1,
+        "epoch": 2,
+        "rows": 108
+      },
+      {
+        "batch": 2,
+        "epoch": 3,
+        "rows": 216
+      },
+      {
+        "batch": 3,
+        "epoch": 4,
+        "rows": 324
+      },
+      {
+        "batch": 4,
+        "epoch": 5,
+        "rows": 432
+      }
+    ],
+    "sha256": "f80e885715e2aee711988e81c6520b3da8353661aa61ae1ba93e746b9ac6894b"
+  },
+  "release_safe_build_steps": 36,
+  "sci_paired": "79780b44851da24e4645309305debe830a0df9f7",
+  "scope": "Linux x86_64, ordinary sync, private copies of normal transaction prefixes, not a physical failure test"
+}

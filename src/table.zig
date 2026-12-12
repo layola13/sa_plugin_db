@@ -31104,7 +31104,10 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
     defer a.free(parsed.records);
     // This is not the recovery/checkpoint path. Never extend a partial or
     // ambiguous log, ignore an unsupported edit, or take a stale unit as new.
-    if (parsed.valid_bytes != wal.len) return error.BoundAppendUnsupported;
+    // This read happens before writer admission; a concurrent writer might
+    // still be finishing the unit. Never present a transient boundary as
+    // proof of corruption, a missing order, or an argument error.
+    if (!walAtCommitBoundary(parsed, wal.len)) return error.ManagedWalBoundaryUnknown;
     var tip = BoundAppendFrontier{ .rows = base_rows, .epoch = base_epoch };
     var started: ?u64 = null;
     var staged: u64 = 0;
