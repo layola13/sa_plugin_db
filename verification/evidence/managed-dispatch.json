@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "scope": "Linux x86-64 actual installed DB plugin dispatcher; first-argument SDK classification is not a certification of direct FFI. No external workload or migration.",
+  "db_parent_git_tree": "6aab304f3a956a647e4118b8858c4ee93af52f8b",
+  "sci_source": "b0c1c79f6d04e04f3fef78472c251ef17da8cfe5",
+  "standalone_artifact_sha256": "11d56255bd0e9e05d54dd91470f231b85284ef6754866c14baa0f061c21e4407",
+  "release_safe_build_steps": [
+    14,
+    14
+  ],
+  "classifier_unit": [
+    1,
+    1
+  ],
+  "live_skill_items": 8,
+  "installed": {
+    "all_refusals_preserved_owned_file_names_identity_times_and_contents": true,
+    "checkpointed_before_wal": [
+      0,
+      1
+    ],
+    "current_after_csv": [
+      4,
+      4
+    ],
+    "denied_shapes": [
+      [
+        "register",
+        "daily-report.sa"
+      ],
+      [
+        "register-aot",
+        "f140ba67cac97bca382a190e0a6b2a29f9d31864d36d691aaeefec8b8b1d997e",
+        "--lib",
+        "daily-report.so"
+      ],
+      [
+        "exec",
+        "f140ba67cac97bca382a190e0a6b2a29f9d31864d36d691aaeefec8b8b1d997e"
+      ],
+      [
+        "ingest",
+        "Orders_2026",
+        "book-1.csv"
+      ],
+      [
+        "index-u64",
+        "Orders_2026",
+        "0",
+        "unique"
+      ],
+      [
+        "inspect",
+        "Orders_2026"
+      ],
+      [
+        "inspect",
+        "f140ba67cac97bca382a190e0a6b2a29f9d31864d36d691aaeefec8b8b1d997e"
+      ],
+      [
+        "status",
+        "Orders_2026"
+      ],
+      [
+        "snapshot",
+        "Orders_2026"
+      ],
+      [
+        "restore",
+        "Orders_2026",
+        "1"
+      ],
+      [
+        "recover",
+        "Orders_2026"
+      ],
+      [
+        "verify",
+        "Orders_2026"
+      ],
+      [
+        "compact",
+        "Orders_2026"
+      ],
+      [
+        "lock",
+        "Orders_2026"
+      ],
+      [
+        "unlock",
+        "Orders_2026"
+      ]
+    ],
+    "hardware_power_loss_tested": false,
+    "host_sha256": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "includes_direct_ffi_sandbox": false,
+    "installed_db_sha256": "5e6136e4d437d8f2e4e8f92c22181919001482c2dc1aa013ae6cf95bdcf158da",
+    "managed_command_families": [
+      "init",
+      "create",
+      "ingest",
+      "insert",
+      "insert-batch",
+      "select",
+      "row",
+      "status"
+    ],
+    "named_current_order": [
+      62701,
+      -325
+    ],
+    "refusals_before_storage": 30,
+    "sdk_export_classification_not_authorization": {
+      "conversion_or_owned_buffer": 14,
+      "native_handle": 221,
+      "native_held_owner": 10,
+      "native_root": 75,
+      "process_setting": 1
+    }
+  },
+  "checkpointed_rows": {
+    "all_project_digests_unchanged": true,
+    "denied_or_not_checkpointed": 8,
+    "host": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "plugin": "5e6136e4d437d8f2e4e8f92c22181919001482c2dc1aa013ae6cf95bdcf158da",
+    "real_cli_cases": [
+      "pending orders not disclosed",
+      "no authority",
+      "metadata alone",
+      "no amount grant",
+      "no identity grant",
+      "one signed row",
+      "first row in previous segment",
+      "WAL tip stays separate",
+      "stale metadata grant",
+      "different segment not authority",
+      "first row in second segment",
+      "last row in second segment"
+    ],
+    "succeeded_rows": 4
+  },
+  "project_schemas": {
+    "create_replace_cases": 6,
+    "disk_mode_outputs_on_disk": 1,
+    "grants": "missing, other file, exact file, declared read",
+    "iface_bytes": 124,
+    "read_only_cases": 4,
+    "sha256_db": "5e6136e4d437d8f2e4e8f92c22181919001482c2dc1aa013ae6cf95bdcf158da",
+    "sha256_sa": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "stdout_mode_outputs_on_disk": 0
+  },
+  "not_proven": [
+    "independent caller create/delete grants",
+    "direct native SDK isolation",
+    "other hosts or OSes",
+    "physical power loss",
+    "complete SQLite replacement"
+  ]
+}

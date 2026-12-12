@@ -1,5 +1,7 @@
 # SA DB Plugin
 
+**Hosted CLI boundary:** use `sa skills` for available object-authorized forms. Full status/verify, Qmod and maintenance commands documented below are not available in managed mode. Raw native SDKs require an explicitly trusted host; `sap.json` is not an OS sandbox around arbitrary native code. See [scope and replay](docs/managed-db-boundary.md).
+
 Table names use the same ASCII identifier grammar at schema creation, in named-table ABI calls and in direct CLI table operands: a letter or underscore first, then letters, digits or underscores. Display labels are not table names. A rejected ABI name returns `SA_DB_ERR_INVALID_ARGUMENT` before acquiring a table or touching storage. Root authorization and registered query grants are separate contracts. Run `zig build check-table-identifiers` for the ELF and normal-operation gate.
 
 

@@ -1,0 +1,56 @@
+# Managed DB boundary and native SDK (Linux x86-64)
+
+This is a dispatch and authority inventory, not a claim that native machine code is sandboxed. It applies to this DB branch with the [SCI scoped broker b0c1c79f](https://github.com/layola13/sci/commit/b0c1c79f6d04e04f3fef78472c251ef17da8cfe5). No database was migrated or reset.
+
+## The entry that actually runs
+
+SCI’s `src/plugins/runtime_dispatch.zig` installs the loaded package policy and per-invocation host authorization in the plugin broker; it invokes the published `PluginDescriptor.handle_command`. In DB that descriptor calls `runDbCommandAbi`. Every DB request through that descriptor, including one made by an older host or without callbacks, is **managed**. The classifier in [managed_dispatch.zig](../src/managed_dispatch.zig) and the exhaustive switch in [plugin.zig](../src/plugin.zig) are the single routing point. There is no `--trusted` switch; supplying grant-shaped arguments does not make a handler trusted. Without a usable broker the valid managed shapes refuse to access storage. Missing/mistyped arguments may instead return a syntax error, still without storage access.
+
+The broker's pinned project-directory object and generated/validated leaf names select actual storage. Host and manifest policies must both agree; a manifest describes a ceiling rather than an OS-wide sandbox. Linux scoped broker operations are numbered 7–14 in the current ABI.
+
+| Available hosted shape | Bound storage operation | Not implied |
+|---|---|---|
+| `init SCHEMA --stdout` | Read that schema leaf (7), emit only to caller stream | No table or output file is created |
+| `init SCHEMA` | Same read; publish the generated interface (8) | No implicit overwrite: SCI checks write/create, and additionally manifest delete before replacing an existing interface |
+| `create SCHEMA [--unique-u64=KEY]` | Read exact schema/required catalog leaves, exclusively create catalog (9/13); unique form also creates its empty declared index | Not a reset, delete, recovery or grant to unrelated tables |
+| `insert`, `insert-batch` | Existing parameterized planner + host-verified append/unique/unique-batch (10/12/14); receipts only on confirmation | Not general UPDATE/DELETE, cross-table SQL, or a guarantee an uncertain commit rolled back |
+| `ingest T leaf.csv --managed-csv --require-unique-u64=KEY` | Read that exact project CSV and submit one verified native batch | Not the old CSV/JSONL importer; names, 32 KiB and 64-row limits remain |
+| `select T --current …` | Verify current catalog/WAL via held root, cooperating table lock and snapshot operation (11) | No checkpoint substituted for a current miss |
+| `select T --checkpointed …`, `row T N --checkpointed`, `status T --checkpointed` | Read the authorized manifest, generation metadata and requested column objects as required | Checkpointed status is not full verification or a current view |
+
+**Read/write/create/delete are not synonyms.** Existing SCI checks the manifest's per-leaf read/write/create operations. Interface replacement additionally checks delete for the already-existing destination; there is no managed arbitrary-delete entry. At this pair of revisions the command-line host still exposes read and write lists, not four independent user-level lists. A matching host write is not sufficient if the manifest lacks the corresponding grant. That distinction, other runtimes/platforms, and coverage of every SDK caller remain open; this stage does not claim four independent CLI switches.
+
+## Explicitly unavailable in managed mode
+
+Qmod register, register-aot and exec; bare CSV/JSONL ingest; index-u64; inspect (table or module) and full status; snapshot/restore/recover/verify/compact; lock/unlock. They now return **operation unavailable in managed DB mode** without inspecting the candidate table, file or module. This does not implement them, nor permit stale data or a weaker managed equivalent. Unknown future commands have no default handler. Legacy examples elsewhere describe engine capabilities, not a promise that they can be invoked via `sa db`. Existing data and trusted native APIs are preserved.
+
+## The separate native SDK
+
+The public `db.sai/db.sal` interface and native ELF are reconciled by exact symbol name. The current 321 exports divide by **first argument**, not by security approval:
+
+| SDK family | Count | Trust contract |
+|---|---:|---|
+| explicit native root argument | 75 | Trusted native caller must authorize and supply the intended root; not a broker-issued project grant |
+| existing engine handle | 221 | Depends on how the caller acquired and kept the handle; no automatic isolation |
+| already-open reader owner | 10 | Retained statement or lease on an existing native owner; no path-open permission |
+| numeric/date/bool conversions and caller-owned bitmap helpers | 14 | No project root or storage authority granted |
+| process durability setting | 1 | Trusted process-level switch, not a managed CLI option and not exercised here |
+
+The SLA database wrapper and native functions remain native clients, not a route from the descriptor to trusted I/O. Cached native code/FFI and arbitrary process loads are not made safe by this table. Native persistence, multiwriter consistency across every checkpoint/reopen, backup/restore, physical power loss, and a full SQLite replacement require their own evidence.
+
+## Replay on fresh owned resources
+
+From the DB checkout with fixed SCI as a sibling; `WORK` is a directory on the work disk and `HOME_DB` a dedicated plugin installation. No old package, external server or real business data should be given to the dispatch test.
+
+```sh
+zig test -OReleaseSafe src/managed_dispatch.zig --test-filter 'managed entry accepts only explicit'
+zig build -j2 -Doptimize=ReleaseSafe install check-abi-symbols check-sal-facade check-interfaces check-order-reconciliation
+SA_PLUGINS_HOME="$HOME_DB" "$HOST" plugin install --dev "$PWD"
+python3 verification/check_managed_dispatch.py "$HOST" "$HOME_DB" "$WORK"
+python3 verification/check_published_row_cli.py "$HOST" "$HOME_DB" "$HOME_DB/installed/db/current/libdb.so" "$WORK"
+python3 verification/check_project_schema_cli.py "$HOST" "$HOME_DB" "$WORK"
+```
+
+The dispatcher check requires the candidate's specific installed skill marker before it attempts any maintenance-shaped command. Ordinary, owned operations must report the correct view/receipts. Disabled operations must produce an error and no output, with no changes to file names, identity, contents or modification/change times. Named checks are reported separately from ABI counts and from durability at power loss.
+
+[Recorded Linux result and artifact fingerprints](../verification/evidence/managed-dispatch.json).

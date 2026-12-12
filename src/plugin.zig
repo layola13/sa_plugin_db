@@ -336,28 +336,16 @@ pub const sa_db_set_unsafe_no_sync = _db_api.sa_db_set_unsafe_no_sync;
 const skills = [_]plugin.SkillSection{
     .{
         .name = "database",
-        .summary = "Standalone DB schema bootstrap and table helpers",
+        .summary = "Managed DB: explicit project-object operations only; legacy native handlers are unavailable",
         .items = &.{
-            "db init <schema.sadb-schema>",
-            "db register <query.sa>",
-            "db register-aot <hash> --lib <lib.so> [--symbol <name>] [--replace]",
-            "db exec <hash> [--params <file>] [--fuel <steps>]",
-            "db ingest <table> <csv|jsonl>",
-            "db ingest <table> <leaf.csv> --managed-csv --require-unique-u64=COLUMN",
-            "db index-u64 <table> <column-index> [unique]",
-            "db inspect <table|hash>",
-            "db status <table>",
-            "db snapshot <table>",
-            "db restore <table> <epoch>",
-            "db recover <table>",
-            "db verify <table>",
-            "db compact <table>",
-            "db lock <table>",
-            "db unlock <table>",
+            "db init <schema.sadb-schema> [--stdout]",
             "db create <schema.sadb-schema> [--unique-u64=COLUMN]",
-            "db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>",
+            "db ingest <table> <leaf.csv> --managed-csv --require-unique-u64=COLUMN",
             "db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]",
             "db insert-batch <table> <SQL> --rows=N <--bind-i64=V...> --require-unique-u64=COLUMN",
+            "db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>",
+            "db row <table> <index> --checkpointed",
+            "db status <table> --checkpointed",
         },
     },
 };
@@ -365,7 +353,7 @@ const skills = [_]plugin.SkillSection{
 fn isDbCliError(err: anyerror) bool {
     return switch (err) {
         error.MissingSourcePath,
-        error.UnexpectedArgument, error.ManagedCsvFields, error.ManagedCsvLimit,
+        error.UnexpectedArgument, error.ManagedCommandUnavailable, error.ManagedCsvFields, error.ManagedCsvLimit,
         error.InvalidPath,
         error.FileNotFound,
         error.NotDir,
@@ -418,6 +406,7 @@ fn isDbCliError(err: anyerror) bool {
 fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
     const sub = if (argv.len >= 3) argv[2] else "";
     return switch (err) {
+        error.ManagedCommandUnavailable => "no storage operation was performed; see sa skills for the supported managed forms",
         error.MissingSourcePath => if (sub.len == 0)
             "usage: sa db <init|create|register|register-aot|exec|ingest|index-u64|inspect|status|snapshot|restore|recover|verify|compact|lock|unlock> ..."
         else if (std.mem.eql(u8, sub, "init"))
@@ -489,6 +478,7 @@ fn dbCliHint(argv: []const []const u8, err: anyerror) []const u8 {
 
 fn writeDbCliError(writer: anytype, argv: []const []const u8, err: anyerror) !void {
     const message = switch (err) {
+        error.ManagedCommandUnavailable => "operation unavailable in managed DB mode",
         error.MissingSourcePath => "missing required DB operand",
         error.ManagedCsvFields => "unsupported managed CSV fields or options",
         error.ManagedCsvLimit => "managed CSV exceeds the atomic import limit",
@@ -870,124 +860,114 @@ fn runDbUnlock(allocator: std.mem.Allocator, argv: []const []const u8, stdout: *
     return 0;
 }
 
+/// The exported descriptor has no trusted/native escape hatch, even when its
+/// caller omits the broker. Low-level native SDK functions are separate ABIs.
 fn runDbCommandImpl(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer, stderr: *std.Io.Writer) anyerror!?u8 {
     _ = stderr;
-    if (argv.len < 2) return null;
-    if (!std.mem.eql(u8, argv[1], "db")) return null;
-    if (argv.len < 3) return error.MissingSourcePath;
+    const choice = try @import("managed_dispatch.zig").classify(argv);
+    if (choice == .not_db) return null;
+    if (argv.len < 4) return error.MissingSourcePath;
+    if (ctx.broker_abi_version < plugin.broker_abi_version or ctx.broker_call == null or ctx.broker_ctx == null) return error.AccessDenied;
+    return switch (choice) {
+        .not_db => null,
+        .init_schema => try runDbInit(ctx, allocator, argv, stdout),
+        .create_table => try runDbCreate(ctx, allocator, argv, stdout),
+        .ingest_csv => try @import("managed_csv.zig").ingest(ctx, allocator, argv, stdout),
+        .insert_one, .insert_batch => try runManagedInsert(ctx, allocator, argv, stdout, choice == .insert_batch),
+        .select_current, .select_checkpointed => try runManagedSelect(ctx, allocator, argv, stdout, choice == .select_current),
+        .row_checkpointed => try runManagedRow(ctx, allocator, argv, stdout),
+        .status_checkpointed => try runManagedStatus(ctx, allocator, argv, stdout),
+    };
+}
 
-    const sub = argv[2];
-    if (std.mem.eql(u8, sub, "init")) {
-        return try runDbInit(ctx, allocator, argv, stdout);
+fn runManagedInsert(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer, is_batch: bool) anyerror!?u8 {
+    if (argv.len < 6) return error.UnexpectedArgument;
+    const q=@import("read_select.zig");
+    const name=try cliTableIdentifier(argv[3]);
+    const plan=q.prepareInsert(argv[4]) catch return error.BoundAppendUnsupported;
+    var count:u32=1;var start:usize=5;
+    if(is_batch){
+        const n="--rows=";
+        if(!std.mem.startsWith(u8,argv[5],n))return error.InvalidParams;
+        count=std.fmt.parseUnsigned(u32,argv[5][n.len..],10) catch return error.InvalidParams;
+        if(count<2 or count>table.max_managed_batch_rows)return error.InvalidParams;
+        start=6;
     }
-    if (std.mem.eql(u8, sub, "create")) return try runDbCreate(ctx, allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "register")) return try runDbRegister(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "register-aot")) return try runDbRegisterAot(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "exec")) return try runDbExec(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "ingest")) {
-        if (argv.len >= 6 and std.mem.eql(u8, argv[5], "--managed-csv"))
-            return try @import("managed_csv.zig").ingest(ctx, allocator, argv, stdout);
-        return try runDbIngest(allocator, argv, stdout);
+    const len=plan.len*count;
+    if (argv.len < start+len) return error.InvalidParams;
+    var single:[q.max_columns]i64=undefined;
+    const bound=if(is_batch)try allocator.alloc(i64,len) else single[0..len];
+    defer if(is_batch)allocator.free(bound);
+    const prefix="--bind-i64=";
+    for(argv[start..][0..len],0..) |flag,i| {
+        if(!std.mem.startsWith(u8,flag,prefix))return error.InvalidParams;
+        bound[i]=std.fmt.parseInt(i64,flag[prefix.len..],10) catch return error.InvalidParams;
     }
-    if (std.mem.eql(u8, sub, "index-u64")) return try runDbIndexU64(allocator, argv, stdout);
-    const is_batch=std.mem.eql(u8,sub,"insert-batch");
-    if (is_batch or std.mem.eql(u8, sub, "insert")) {
-        if (argv.len < 6) return error.UnexpectedArgument;
-        const q=@import("read_select.zig");
-        const name=try cliTableIdentifier(argv[3]);
-        const plan=q.prepareInsert(argv[4]) catch return error.BoundAppendUnsupported;
-        var count:u32=1;var start:usize=5;
-        if(is_batch){
-            const n="--rows=";
-            if(!std.mem.startsWith(u8,argv[5],n))return error.InvalidParams;
-            count=std.fmt.parseUnsigned(u32,argv[5][n.len..],10) catch return error.InvalidParams;
-            if(count<2 or count>table.max_managed_batch_rows)return error.InvalidParams;
-            start=6;
+    var required:?[]const u8=null;
+    const key_option="--require-unique-u64=";
+    for(argv[start+len..])|flag|{
+        if(std.mem.startsWith(u8,flag,key_option)){
+            if(required!=null)return error.InvalidParams;
+            required=try cliTableIdentifier(flag[key_option.len..]);
+            continue;
         }
-        const len=plan.len*count;
-        if (argv.len < start+len) return error.InvalidParams;
-        var single:[q.max_columns]i64=undefined;
-        const bound=if(is_batch)try allocator.alloc(i64,len) else single[0..len];
-        defer if(is_batch)allocator.free(bound);
-        const prefix="--bind-i64=";
-        for(argv[start..][0..len],0..) |flag,i| {
-            if(!std.mem.startsWith(u8,flag,prefix))return error.InvalidParams;
-            bound[i]=std.fmt.parseInt(i64,flag[prefix.len..],10) catch return error.InvalidParams;
-        }
-        var required:?[]const u8=null;
-        const key_option="--require-unique-u64=";
-        for(argv[start+len..])|flag|{
-            if(std.mem.startsWith(u8,flag,key_option)){
-                if(required!=null)return error.InvalidParams;
-                required=try cliTableIdentifier(flag[key_option.len..]);
-                continue;
-            }
-            if(!std.mem.eql(u8,flag,"--allow-read") and !std.mem.startsWith(u8,flag,"--allow-read=") and
-                !std.mem.eql(u8,flag,"--allow-write") and !std.mem.startsWith(u8,flag,"--allow-write=")) return error.UnexpectedArgument;
-        }
-        if(is_batch and required==null)return error.InvalidParams;
-        const receipt=try @import("published_status.zig").insert(ctx,allocator,name,plan,bound[0..len],required,count);
-        if(is_batch)try stdout.print("publication: confirmed\ninserted: {d}\nrows: {d}\nepoch: {d}\n",.{count,receipt.rows,receipt.epoch})
-        else try stdout.print("publication: confirmed\nrows: {d}\nepoch: {d}\n",.{receipt.rows,receipt.epoch});
-        return 0;
+        if(!std.mem.eql(u8,flag,"--allow-read") and !std.mem.startsWith(u8,flag,"--allow-read=") and
+            !std.mem.eql(u8,flag,"--allow-write") and !std.mem.startsWith(u8,flag,"--allow-write=")) return error.UnexpectedArgument;
     }
-    if (std.mem.eql(u8, sub, "select")) {
-        if (argv.len < 7) return error.UnexpectedArgument;
-        const current=std.mem.eql(u8,argv[4],"--current");
-        if (!current and !std.mem.eql(u8, argv[4], "--checkpointed")) return error.UnexpectedArgument;
-        const query = @import("read_select.zig");
-        const name = try cliTableIdentifier(argv[3]);
-        var statement = try @import("prepared_select.zig").Statement.init(allocator, argv[5]);
-        defer statement.deinit();
-        const prefix = "--bind-i64=";
-        const binding: query.Binding = if (std.mem.eql(u8, argv[6], "--bind-null"))
-            .sql_null
-        else if (std.mem.startsWith(u8, argv[6], prefix))
-            .{ .integer = std.fmt.parseInt(i64, argv[6][prefix.len..], 10) catch return error.InvalidParams }
-        else return error.InvalidParams;
-        for (argv[7..]) |flag| {
-            if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read=")) return error.UnexpectedArgument;
-        }
-        const view=@import("published_status.zig");
-        try statement.bind(1, binding);
-        const reader: view.StatementReader = .{ .ctx = ctx, .table_name = name, .current = current };
-        const result = try statement.json(&reader);
-        defer allocator.free(result);
-        try stdout.writeAll(result);
-        return 0;
+    if(is_batch and required==null)return error.InvalidParams;
+    const receipt=try @import("published_status.zig").insert(ctx,allocator,name,plan,bound[0..len],required,count);
+    if(is_batch)try stdout.print("publication: confirmed\ninserted: {d}\nrows: {d}\nepoch: {d}\n",.{count,receipt.rows,receipt.epoch})
+    else try stdout.print("publication: confirmed\nrows: {d}\nepoch: {d}\n",.{receipt.rows,receipt.epoch});
+    return 0;
+}
+
+fn runManagedSelect(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer, current: bool) anyerror!?u8 {
+    if (argv.len < 7) return error.UnexpectedArgument;
+    const query = @import("read_select.zig");
+    const name = try cliTableIdentifier(argv[3]);
+    var statement = try @import("prepared_select.zig").Statement.init(allocator, argv[5]);
+    defer statement.deinit();
+    const prefix = "--bind-i64=";
+    const binding: query.Binding = if (std.mem.eql(u8, argv[6], "--bind-null"))
+        .sql_null
+    else if (std.mem.startsWith(u8, argv[6], prefix))
+        .{ .integer = std.fmt.parseInt(i64, argv[6][prefix.len..], 10) catch return error.InvalidParams }
+    else return error.InvalidParams;
+    for (argv[7..]) |flag| {
+        if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read=")) return error.UnexpectedArgument;
     }
-    if (std.mem.eql(u8, sub, "row")) {
-        if (argv.len < 6 or !std.mem.eql(u8, argv[5], "--checkpointed")) return error.UnexpectedArgument;
-        for (argv[6..]) |flag| {
-            if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read="))
-                return error.UnexpectedArgument;
-        }
-        const at = std.fmt.parseUnsigned(u64, argv[4], 10) catch return error.InvalidFormat;
-        const record = try @import("published_status.zig").readRow(ctx, allocator, try cliTableIdentifier(argv[3]), at);
-        defer allocator.free(record.bytes);
-        // No partial output if any projected field was not authorized/verified.
-        try stdout.print("view: checkpointed-manifest\nwal_tip: not-read\nepoch: {d}\nrow_index: {d}\nrow_hex: {x}\n", .{ record.epoch, at, record.bytes });
-        return 0;
+    const view=@import("published_status.zig");
+    try statement.bind(1, binding);
+    const reader: view.StatementReader = .{ .ctx = ctx, .table_name = name, .current = current };
+    const result = try statement.json(&reader);
+    defer allocator.free(result);
+    try stdout.writeAll(result);
+    return 0;
+}
+
+fn runManagedRow(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
+    if (argv.len < 6 or !std.mem.eql(u8, argv[5], "--checkpointed")) return error.UnexpectedArgument;
+    for (argv[6..]) |flag| {
+        if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read="))
+            return error.UnexpectedArgument;
     }
-    if (std.mem.eql(u8, sub, "status") and argv.len >= 5 and std.mem.eql(u8, argv[4], "--checkpointed")) {
-        for (argv[5..]) |flag| {
-            if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read="))
-                return error.UnexpectedArgument;
-        }
-        const view = try @import("published_status.zig").load(ctx, allocator, try cliTableIdentifier(argv[3]));
-        try stdout.writeAll("view: checkpointed-manifest\nwal_tip: not-read\n");
-        try printInfo(stdout, .{ .row_count = view.rows, .segment_count = view.segments, .epoch = view.epoch, .locked = view.locked });
-        return 0;
+    const at = std.fmt.parseUnsigned(u64, argv[4], 10) catch return error.InvalidFormat;
+    const record = try @import("published_status.zig").readRow(ctx, allocator, try cliTableIdentifier(argv[3]), at);
+    defer allocator.free(record.bytes);
+    // No partial output if any projected field was not authorized/verified.
+    try stdout.print("view: checkpointed-manifest\nwal_tip: not-read\nepoch: {d}\nrow_index: {d}\nrow_hex: {x}\n", .{ record.epoch, at, record.bytes });
+    return 0;
+}
+
+fn runManagedStatus(ctx: *const plugin.Context, allocator: std.mem.Allocator, argv: []const []const u8, stdout: *std.Io.Writer) anyerror!?u8 {
+    for (argv[5..]) |flag| {
+        if (!std.mem.eql(u8, flag, "--allow-read") and !std.mem.startsWith(u8, flag, "--allow-read="))
+            return error.UnexpectedArgument;
     }
-    if (std.mem.eql(u8, sub, "inspect") or std.mem.eql(u8, sub, "status")) return try runDbInspect(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "snapshot")) return try runDbSnapshot(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "restore")) return try runDbRestore(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "recover")) return try runDbRecover(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "verify")) return try runDbVerify(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "compact")) return try runDbCompact(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "lock")) return try runDbLock(allocator, argv, stdout);
-    if (std.mem.eql(u8, sub, "unlock")) return try runDbUnlock(allocator, argv, stdout);
-    return error.UnexpectedArgument;
+    const view = try @import("published_status.zig").load(ctx, allocator, try cliTableIdentifier(argv[3]));
+    try stdout.writeAll("view: checkpointed-manifest\nwal_tip: not-read\n");
+    try printInfo(stdout, .{ .row_count = view.rows, .segment_count = view.segments, .epoch = view.epoch, .locked = view.locked });
+    return 0;
 }
 
 fn cArgvToSlice(argv: [*]const [*:0]const u8, argv_len: usize, allocator: std.mem.Allocator) ![]const []const u8 {
@@ -1102,16 +1082,10 @@ test "db plugin wrapper exports runtime descriptor" {
     try std.testing.expectEqualStrings("db", std.mem.span(exported.name));
     try std.testing.expectEqual(@as(usize, 1), exported.skills_len);
     const items = exported.skills_ptr[0].items;
-    try std.testing.expectEqual(@as(usize, 19), items.len);
-    try std.testing.expectEqualStrings("db insert-batch <table> <SQL> --rows=N <--bind-i64=V...> --require-unique-u64=COLUMN", items[18]);
-    try std.testing.expectEqualStrings("db insert <table> <SQL> <--bind-i64=N...> [--require-unique-u64=COLUMN]", items[17]);
-    try std.testing.expectEqualStrings("db select <table> <--checkpointed|--current> <SQL> <--bind-i64=N|--bind-null>", items[16]);
-    try std.testing.expectEqualStrings("db create <schema.sadb-schema> [--unique-u64=COLUMN]", items[15]);
-    try std.testing.expectEqualStrings("db init <schema.sadb-schema>", items[0]);
-    try std.testing.expectEqualStrings("db register-aot <hash> --lib <lib.so> [--symbol <name>] [--replace]", items[2]);
-    try std.testing.expectEqualStrings("db index-u64 <table> <column-index> [unique]", items[5]);
-    try std.testing.expectEqualStrings("db recover <table>", items[10]);
-    try std.testing.expectEqualStrings("db unlock <table>", items[14]);
+    try std.testing.expectEqual(@as(usize, 8), items.len);
+    try std.testing.expectEqualStrings("db init <schema.sadb-schema> [--stdout]", items[0]);
+    try std.testing.expectEqualStrings("db status <table> --checkpointed", items[7]);
+    try std.testing.expectEqualStrings("db row <table> <index> --checkpointed", items[6]);
 }
 
 test "db plugin wrapper abi maps missing init schema to cli diagnostic" {
