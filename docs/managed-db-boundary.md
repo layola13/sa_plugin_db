@@ -333,3 +333,45 @@ all participants to their generations and digests. Acknowledge only after
 that decision is durable. Resolve uncertain outcomes by ID, not blind retry;
 discard uncommitted generations together. This is a design requirement, not
 an implemented API.
+
+## Closed order and line-item snapshot pair
+
+These are two **separate** trusted native snapshots, not an atomic database
+backup. Each [SDK call](../db.sai#L127-L130) takes one table name; restore
+also takes that table's epoch. The [native wrappers](../src/db_saasm_api.zig#L3323-L3355)
+call a [per-table snapshot and restore](../src/table.zig#L22871-L22920).
+Each [package location](../src/table.zig#L1097-L1113) includes that table and
+its epoch. The [destination publication](../src/table.zig#L4607-L4644)
+advances its local epoch. No managed snapshot command was enabled.
+
+```sh
+python3 verification/check_closed_order_pair.py "$HOST" "$HOME_DB" "$WORK"
+```
+
+[Installed check](../verification/evidence/closed-order-pair.json) with DB
+`4376b97d` and SCI `79780b44`: the owner fixture stops writing, finishes
+normal reads/checkpoints, closes all handles, checks both WALs are absent
+or empty, and verifies each table. No writer runs during either capture.
+The fixture records each package digest alongside its table's last receipt
+in memory. It checks every saved file against the corresponding active
+artifact, then copies **only** these packages to separate empty roots:
+
+| Table | Receipts | Rows | Saved epoch | Files | Restored epoch |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Orders_2026 | 2 | 4 | 3 | 7 | 4 |
+| OrderLines_2026 | 3 | 7 | 4 | 12 | 5 |
+
+One root restores headers first; the other restores lines first. The
+application opens neither until both tables are restored. Each table
+passes native verification, schema-location and artifact checks. Two fresh
+processes per destination check every row and its ordinal, both unique
+index shapes, negative/zero amounts, absent keys and per-order totals.
+In both orders the sum is 1,785 cents. The full source tree and the
+destination packages are unchanged across restores, excluding access times.
+Two complete runs give identical business results. Package hashes are
+checked within each run, since source schema paths are specific to the run.
+
+The owner supplies quiescence and the table pairing. Different table epochs
+are **not** a joint database version. This does not test a live backup,
+all-or-nothing publication across tables, opening a partially restored
+destination, managed writes against a composite index, or a migration.

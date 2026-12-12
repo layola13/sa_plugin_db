@@ -1,0 +1,161 @@
+{
+  "all_package_bytes_checked": true,
+  "atomic_whole_database_backup": false,
+  "db_runtime_commit": "4376b97d1f6203f14c62219d320b4ea16fe1e400",
+  "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+  "identical_independent_runs": 2,
+  "installed_db_sha256": "005d1d2af1f91f9e08ff9f922d645b08ad37c83d0f86b90ab1179e987105b917",
+  "raw_result_sha256": "fe4463d6554547758935a924fba2e55f479ac4f1a553f97f19024d0acaf526a2",
+  "restores": [
+    {
+      "application_reconciliation": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "head_or_line_mismatches": 0,
+        "header_to_item_total_cents": {
+          "301": 1200,
+          "302": 0,
+          "303": -120,
+          "304": 705
+        },
+        "headers": 4,
+        "index_hits": 11,
+        "index_misses": 10,
+        "items": 7,
+        "orphan_items": 0,
+        "rolled_back_ids_absent": true
+      },
+      "independent_reopens": 2,
+      "packages_unchanged": true,
+      "restore_order": [
+        "Orders_2026",
+        "OrderLines_2026"
+      ],
+      "restored": {
+        "OrderLines_2026": {
+          "epoch": 5,
+          "rows": 7
+        },
+        "Orders_2026": {
+          "epoch": 4,
+          "rows": 4
+        }
+      }
+    },
+    {
+      "application_reconciliation": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "head_or_line_mismatches": 0,
+        "header_to_item_total_cents": {
+          "301": 1200,
+          "302": 0,
+          "303": -120,
+          "304": 705
+        },
+        "headers": 4,
+        "index_hits": 11,
+        "index_misses": 10,
+        "items": 7,
+        "orphan_items": 0,
+        "rolled_back_ids_absent": true
+      },
+      "independent_reopens": 2,
+      "packages_unchanged": true,
+      "restore_order": [
+        "OrderLines_2026",
+        "Orders_2026"
+      ],
+      "restored": {
+        "OrderLines_2026": {
+          "epoch": 5,
+          "rows": 7
+        },
+        "Orders_2026": {
+          "epoch": 4,
+          "rows": 4
+        }
+      }
+    }
+  ],
+  "saved": {
+    "OrderLines_2026": {
+      "epoch": 4,
+      "package_files": 12,
+      "rows": 7,
+      "transactions": 3
+    },
+    "Orders_2026": {
+      "epoch": 3,
+      "package_files": 7,
+      "rows": 4,
+      "transactions": 2
+    }
+  },
+  "sci_commit": "79780b44851da24e4645309305debe830a0df9f7",
+  "scope": "Two closed table packages restored to separate empty roots in both orders. No live or atomic database backup, multi-table transaction, migration, or grant change.",
+  "source": {
+    "application_reconciliation": {
+      "epochs": {
+        "OrderLines_2026": 4,
+        "Orders_2026": 3
+      },
+      "grand_total_cents": 1785,
+      "head_or_line_mismatches": 0,
+      "header_to_item_total_cents": {
+        "301": 1200,
+        "302": 0,
+        "303": -120,
+        "304": 705
+      },
+      "headers": 4,
+      "index_hits": 11,
+      "index_misses": 10,
+      "items": 7,
+      "orphan_items": 0,
+      "rolled_back_ids_absent": true
+    },
+    "cross_table_transaction_exercised": false,
+    "independent_reopens": 2,
+    "single_table_receipts": [
+      [
+        {
+          "epoch": 2,
+          "rows": 2,
+          "table": "Orders_2026"
+        },
+        {
+          "epoch": 3,
+          "rows": 4,
+          "table": "Orders_2026"
+        }
+      ],
+      [
+        {
+          "epoch": 2,
+          "rows": 2,
+          "table": "OrderLines_2026"
+        },
+        {
+          "epoch": 3,
+          "rows": 4,
+          "table": "OrderLines_2026"
+        },
+        {
+          "epoch": 4,
+          "rows": 7,
+          "table": "OrderLines_2026"
+        }
+      ]
+    ],
+    "single_table_rollbacks": 2
+  },
+  "source_unchanged_during_restore": true,
+  "test_sha256": "bf18227b0bd5b0738acd788e040277ccc2134f487f59875e2bc66af65c3763ce"
+}
