@@ -1615,6 +1615,24 @@ fn writeBytesToFileAndHashes(
     return .{ .sha256 = sha256, .block_size = if (bytes.len == 0) 0 else block_size, .block_sha256 = block_sha256 };
 }
 
+// A private disk file belongs to this operation only after exclusive
+// creation succeeds. Never remove a name on a failed acquisition.
+fn writeExclusiveDataFile(allocator: std.mem.Allocator, path: []const u8, bytes: []const u8, sync: bool) TableError!FileWriteResult {
+    var file = try createFileEnsuringParent(path, .{ .exclusive = true });
+    errdefer deleteIfExists(path) catch {};
+    defer file.close();
+    const hashes = try writeBytesToFileAndHashes(allocator, file, bytes, FILE_BLOCK_BYTES);
+    errdefer freeFileHashes(allocator, hashes);
+    if (sync) {
+        if (builtin.os.tag == .linux) {
+            std.posix.fdatasync(file.inner.handle) catch |err| return mapFileError(err);
+        } else {
+            file.sync() catch |err| return mapFileError(err);
+        }
+    }
+    return .{ .bytes = @intCast(bytes.len), .hashes = hashes };
+}
+
 fn writeFileWithParentSyncAndHashes(
     allocator: std.mem.Allocator,
     path: []const u8,
@@ -1637,27 +1655,12 @@ fn writeFileWithParentSyncAndHashes(
 
     const temp_path = try tempWritePath(allocator, path);
     defer allocator.free(temp_path);
+    const result = try writeExclusiveDataFile(allocator, temp_path, bytes, true);
     errdefer deleteIfExists(temp_path) catch {};
-
-    var hashes: FileHashes = undefined;
-    var hashes_ready = false;
-    errdefer if (hashes_ready) freeFileHashes(allocator, hashes);
-    {
-        var file = try createFileEnsuringParent(temp_path, .{ .truncate = true, .exclusive = true });
-        defer file.close();
-        hashes = try writeBytesToFileAndHashes(allocator, file, bytes, FILE_BLOCK_BYTES);
-        hashes_ready = true;
-        if (builtin.os.tag == .linux) {
-            std.posix.fdatasync(file.inner.handle) catch |err| return mapFileError(err);
-        } else {
-            file.sync() catch |err| return mapFileError(err);
-        }
-    }
-
+    errdefer freeFileHashes(allocator, result.hashes);
     try renamePath(temp_path, path);
     if (sync_parent) syncParentDirBestEffort(path);
-    hashes_ready = false;
-    return .{ .bytes = @intCast(bytes.len), .hashes = hashes };
+    return result;
 }
 
 fn writeFile(allocator: std.mem.Allocator, path: []const u8, bytes: []const u8) TableError!void {
@@ -3478,7 +3481,15 @@ fn stageRawColumnFiles(
     columns: []const RawColumnBytes,
 ) TableError![]StagedColumnFile {
     if (!schema.isTableIdentifier(table_name)) return TableError.InvalidPath;
-    const batch_id = temp_write_counter.fetchAdd(1, .monotonic);
+    // Staging precedes the table lock. Independent processes can have
+    // identical counters. Use a per-batch disk nonce and claim each file
+    // exclusively until its owning session publishes or discards it.
+    const memory = isMemoryRoot(root_dir);
+    const batch_id = if (memory) temp_write_counter.fetchAdd(1, .monotonic) else blk: {
+        var nonce: [8]u8 = undefined;
+        sio.io().random(&nonce);
+        break :blk std.mem.readInt(u64, &nonce, .little);
+    };
     const files = try allocator.alloc(StagedColumnFile, columns.len);
     initStagedColumnFiles(files);
     errdefer freeStagedColumnFiles(allocator, files, true);
@@ -3488,7 +3499,10 @@ fn stageRawColumnFiles(
         defer allocator.free(staged_name);
         const staged_path = try activePath(allocator, root_dir, staged_name);
         errdefer allocator.free(staged_path);
-        const written = try writeFileWithParentSyncAndHashes(allocator, staged_path, column.bytes, false);
+        const written = if (memory)
+            try writeFileWithParentSyncAndHashes(allocator, staged_path, column.bytes, false)
+        else
+            try writeExclusiveDataFile(allocator, staged_path, column.bytes, !skipDurabilitySync());
         var hashes_consumed = false;
         errdefer if (!hashes_consumed) freeFileHashes(allocator, written.hashes);
 
@@ -6526,7 +6540,10 @@ pub fn commitColumnIngestSession(
 
     if (!incremental_ok) try rebuildIndexes(allocator, session.root_dir, &meta);
     try writeMeta(allocator, session.root_dir, session.table_name, meta);
-    return tableInfo(meta);
+    // The manifest is visible. Confirm the directory of this writer's
+    // lock before releasing it, just as for an explicit row transaction.
+    const confirmed = !write_lock.requiresDirectoryReceipt() or write_lock.confirmDirectoryReceipt();
+    return confirmedWriteInfo(tableInfo(meta), confirmed);
 }
 
 pub fn insertRawRow(

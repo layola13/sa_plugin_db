@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from check_order_release import EVIDENCE, REPO, inventory, sha
+from check_order_release import COLUMN_BASE, COLUMN_BUILD, EVIDENCE, REPO, inventory, sha
 
 
 PILOT = "48dd49bdf2ea08ee18ba7068e256e16ca8c170a5f8e81a691b7c26d3298bacc1"
@@ -93,14 +93,22 @@ def check(lib, sci, area):
         schedules = json.loads(parallel)
         selected[mode] = {name: sha256(report(name, exe, area)).hexdigest() for name in SELECTED}
         assert selected[mode] == SELECTED, mode
+    native_reports = {}
     for name, digest in FIXTURES.items():
         path = EVIDENCE / (name + ".json")
         assert sha(path) == digest, name
-        assert report(name, lib, area) == path.read_bytes(), name
+        # Only the exact library identity field may change. All other
+        # bytes, including both complete record/index summaries, must match.
+        old = path.read_bytes()
+        key = "native_library_sha256" if name == "first-native-snapshot" else "library_sha256"
+        assert json.loads(old)[key] == COLUMN_BASE and old.count(COLUMN_BASE.encode()) == 1
+        actual = report(name, lib, area)
+        assert actual == old.replace(COLUMN_BASE.encode(), COLUMN_BUILD.encode()), name
+        native_reports[name] = sha256(actual).hexdigest()
     assert inventory(lib, sci) == artifacts
     return {"internal_memory_store": "GO", "release_cutover": "NO-GO",
             "artifacts": artifacts, "memory_report_sha256": outputs,
-            "outcomes_per_build": dict(counts), "ordinary_native_report_sha256": FIXTURES,
+            "outcomes_per_build": dict(counts), "ordinary_native_report_sha256": native_reports,
             "two_submitters_report_sha256": threaded,
             "private_selector_orderly_reopen": "GO",
             "private_selector_typed_requests": "GO",

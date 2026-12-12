@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 
+from check_column_order_receipts import BASE as COLUMN_BASE, CANDIDATE as COLUMN_BUILD
 from check_closed_order_pair import capture, restore
 from check_closed_order_snapshot import closed, exact_rows, manifest, package_digest, take
 from check_cross_process_order_snapshots import Native
@@ -32,7 +33,7 @@ BASES = {
     "closed-order-snapshot": "8cb1d2ae20f553328dca309f47a82bbe0c078a10623cff173108ab1d3763efd7",
     "closed-order-pair": "7afccce47eec27a06539c3e9202ab58a262acb0180f59f79e961b381e642544f",
 }
-DB_SRC_TREE = "b2a5ce478e0b925a122ac1c30cd0933240e07a3d"
+DB_SRC_TREE = "5d636c87d2773d3f71214b4b9776c3866cbfb684"
 
 
 def baseline(name):
@@ -55,7 +56,10 @@ def inventory(lib, sci):
         assert not output("git", "--no-optional-locks", "status", "--porcelain", "--", "src", cwd=repo)
     for path, expected in release["unchanged_sha256"].items():
         assert sha(REPO / path) == expected, path
-    assert sha(lib) == release["library_sha256"], "review release artifact before loading it"
+    # This branch changes two native implementation files. Keep both
+    # builds pinned: the old artifact is reference data, never a candidate.
+    assert release["library_sha256"] == COLUMN_BASE
+    assert sha(lib) == COLUMN_BUILD != COLUMN_BASE, "review release artifact before loading it"
     names = {s.split()[-1] for s in output("nm", "-D", "--defined-only", lib).splitlines()}
     sai = set(re.findall(r"^@extern (sa_db_\w+)\(", (REPO / "db.sai").read_text(), re.M))
     sal = set(re.findall(r"@(sa_db_\w+)", (REPO / "db.sal").read_text()))

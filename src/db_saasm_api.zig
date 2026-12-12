@@ -2488,16 +2488,13 @@ pub export fn sa_db_coltx_add_columns(
 
 pub export fn sa_db_coltx_commit(handle: ?*anyopaque, out_info: ?*SaDbTableInfo) u32 {
     const info_slot = out_info orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    info_slot.* = std.mem.zeroes(SaDbTableInfo);
     var session: ?*table.ColumnIngestSession = null;
     const status = unregisterColumnIngestSession(handle, &session);
     if (status != SA_DB_OK) return status;
 
-    const info = table.commitColumnIngestSession(std.heap.page_allocator, session.?) catch |err| {
-        table.destroyColumnIngestSession(std.heap.page_allocator, session.?);
-        return tableStatus(err);
-    };
-    table.destroyColumnIngestSession(std.heap.page_allocator, session.?);
-    return fillInfo(info_slot, info);
+    defer table.destroyColumnIngestSession(std.heap.page_allocator, session.?);
+    return explicitCommitReceipt(info_slot, table.commitColumnIngestSession(std.heap.page_allocator, session.?));
 }
 
 pub export fn sa_db_coltx_rollback(handle: ?*anyopaque) u32 {

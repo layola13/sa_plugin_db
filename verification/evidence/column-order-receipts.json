@@ -1,0 +1,277 @@
+{
+  "baseline": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "candidate": "f894497397b11edc2dc8a4c95378c48c20ba56a4a8d7c62a9e0e9028bb194bf4",
+  "cases": {
+    "capacity-AB": {
+      "final_view": {
+        "epoch": 3,
+        "misses": [
+          30000,
+          30003,
+          999
+        ],
+        "rows_and_hits": 6,
+        "sha256": "78c074342437780f12ac62f800014bf26ddee583eeb4e6381638056eb419b70f",
+        "sum_cents": 1200
+      },
+      "first": [
+        6,
+        2,
+        3,
+        0
+      ],
+      "first_view": {
+        "epoch": 3,
+        "misses": [
+          30000,
+          30003,
+          999
+        ],
+        "rows_and_hits": 6,
+        "sha256": "78c074342437780f12ac62f800014bf26ddee583eeb4e6381638056eb419b70f",
+        "sum_cents": 1200
+      },
+      "held_views": 2,
+      "independent_reopens": 2,
+      "owned_files_after_both_ready": 0,
+      "rejected_slot": {
+        "baseline": [
+          6,
+          2,
+          3,
+          0
+        ],
+        "candidate": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "second_status": 5
+    },
+    "capacity-BA": {
+      "final_view": {
+        "epoch": 3,
+        "misses": [
+          10000,
+          10003,
+          999
+        ],
+        "rows_and_hits": 6,
+        "sha256": "dd98892e0b6ef49052ad0cab4b75ea46282bbae47f40df4606dd606aebdc3e93",
+        "sum_cents": 1200
+      },
+      "first": [
+        6,
+        2,
+        3,
+        0
+      ],
+      "first_view": {
+        "epoch": 3,
+        "misses": [
+          10000,
+          10003,
+          999
+        ],
+        "rows_and_hits": 6,
+        "sha256": "dd98892e0b6ef49052ad0cab4b75ea46282bbae47f40df4606dd606aebdc3e93",
+        "sum_cents": 1200
+      },
+      "held_views": 2,
+      "independent_reopens": 2,
+      "owned_files_after_both_ready": 0,
+      "rejected_slot": {
+        "baseline": [
+          6,
+          2,
+          3,
+          0
+        ],
+        "candidate": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "second_status": 5
+    },
+    "inline-AB": {
+      "final_view": {
+        "epoch": 4,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 10,
+        "sha256": "817ef93756ff7b10c7a733fdbc1e82dcf52156a96338968b785fff5a8d39f0f9",
+        "sum_cents": 1200
+      },
+      "first": [
+        6,
+        2,
+        3,
+        0
+      ],
+      "first_view": {
+        "epoch": 3,
+        "misses": [
+          30000,
+          30003,
+          999
+        ],
+        "rows_and_hits": 6,
+        "sha256": "78c074342437780f12ac62f800014bf26ddee583eeb4e6381638056eb419b70f",
+        "sum_cents": 1200
+      },
+      "held_views": 2,
+      "independent_reopens": 2,
+      "owned_files_after_both_ready": 0,
+      "second_slot": [
+        10,
+        3,
+        4,
+        0
+      ],
+      "second_status": 0
+    },
+    "inline-BA": {
+      "final_view": {
+        "epoch": 4,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 10,
+        "sha256": "aa78de65279fb382ed4b6c9b82aced59dbacc15228ee10978d305b99270c5743",
+        "sum_cents": 1200
+      },
+      "first": [
+        6,
+        2,
+        3,
+        0
+      ],
+      "first_view": {
+        "epoch": 3,
+        "misses": [
+          10000,
+          10003,
+          999
+        ],
+        "rows_and_hits": 6,
+        "sha256": "dd98892e0b6ef49052ad0cab4b75ea46282bbae47f40df4606dd606aebdc3e93",
+        "sum_cents": 1200
+      },
+      "held_views": 2,
+      "independent_reopens": 2,
+      "owned_files_after_both_ready": 0,
+      "second_slot": [
+        10,
+        3,
+        4,
+        0
+      ],
+      "second_status": 0
+    },
+    "staged-AB": {
+      "baseline": {
+        "action": "both rolled back before commit",
+        "expected": 4,
+        "owned_files_after_both_ready": 2
+      },
+      "candidate": {
+        "final_view": {
+          "epoch": 4,
+          "misses": [
+            999
+          ],
+          "rows_and_hits": 16388,
+          "sha256": "4970a8ba27b9982903803ad9596a1e77b2979250c6858c6a95393ef7dd4fba24",
+          "sum_cents": 86857924
+        },
+        "first": [
+          8195,
+          2,
+          3,
+          0
+        ],
+        "first_view": {
+          "epoch": 3,
+          "misses": [
+            30000,
+            38192,
+            999
+          ],
+          "rows_and_hits": 8195,
+          "sha256": "c7b35303a8b3719cb72d52550e9e72015bf5f46d7b20ecf16cf90b41a057faa1",
+          "sum_cents": 16119562
+        },
+        "held_views": 2,
+        "independent_reopens": 2,
+        "owned_files_after_both_ready": 4,
+        "second_slot": [
+          16388,
+          3,
+          4,
+          0
+        ],
+        "second_status": 0
+      }
+    },
+    "staged-BA": {
+      "baseline": {
+        "action": "both rolled back before commit",
+        "expected": 4,
+        "owned_files_after_both_ready": 2
+      },
+      "candidate": {
+        "final_view": {
+          "epoch": 4,
+          "misses": [
+            999
+          ],
+          "rows_and_hits": 16388,
+          "sha256": "d2878b298ddf727bc0b9021158052adc7f3d5d1e1252fa123272d238ddf70b67",
+          "sum_cents": 86857924
+        },
+        "first": [
+          8195,
+          2,
+          3,
+          0
+        ],
+        "first_view": {
+          "epoch": 3,
+          "misses": [
+            10000,
+            18192,
+            999
+          ],
+          "rows_and_hits": 8195,
+          "sha256": "a30a1c0564f04a31c285ff90e82a1ed20a16cfca691ca143431bb2a3f7e42cab",
+          "sum_cents": 70739562
+        },
+        "held_views": 2,
+        "independent_reopens": 2,
+        "owned_files_after_both_ready": 4,
+        "second_slot": [
+          16388,
+          3,
+          4,
+          0
+        ],
+        "second_status": 0
+      }
+    }
+  },
+  "order": "stage A then B from one base; ordered commit permission",
+  "receipt_fields": [
+    "rows",
+    "segments",
+    "epoch",
+    "locked"
+  ],
+  "scope": "ordinary Linux native single-table; no device fault tested",
+  "sdk": 321
+}
