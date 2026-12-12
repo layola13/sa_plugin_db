@@ -1,11 +1,11 @@
 //! Standalone verification executable, deliberately separate from the product.
-//! One owner, one normal command at a time. Only the Python driver creates the
+//! One serial writer; readers can each hold a complete view. Only the Python driver creates the
 //! working directories. There is no DB SDK, input path, dynamic leaf, or fallback.
 const std = @import("std");
 const ns = "private-order-proof.v1";
 const selected = "selected.pair-proof";
 const pending = "candidate.pair-proof";
-const Command = enum { seed_north, seed_south, stage_headers, stage_details, prepare, publish, cancel, read };
+const Command = enum { seed_north, seed_south, stage_headers, stage_details, prepare, publish, cancel, read, hold };
 const Book = enum { north, south };
 const Role = enum { orders, details };
 const Tag = enum { order_test_only_v1 };
@@ -93,6 +93,26 @@ const Namespace = struct {
         // choice of latest header and latest details.
         return self.verify(try self.read(selected));
     }
+    fn respond(self: Namespace, value: anytype) !void {
+        const data = try std.json.Stringify.valueAlloc(self.alloc, value, .{});
+        const out = std.Io.File.stdout();
+        try out.writeStreamingAll(self.io, data);
+        try out.writeStreamingAll(self.io, "\n");
+    }
+    fn heldRead(self: Namespace) !void {
+        // Pin a verified whole decision. The second request uses its bytes
+        // to locate and validate the same images, not the current selector.
+        const pin = try self.read(selected);
+        const first = try self.verify(pin);
+        try self.respond(.{ .generation = first.root.generation, .root_sha256 = try self.digest(pin), .orders = first.orders });
+        var next: [1]u8 = undefined;
+        if (try std.Io.File.stdin().readStreaming(self.io, &.{&next}) != 1 or next[0] != 'd')
+            return error.ExpectedDetails;
+        try self.respond(try self.verify(pin));
+    }
+    fn refused(self: Namespace, status: []const u8) !void {
+        try self.respond(.{ .status = status, .receipt = @as(?Receipt, null) });
+    }
     fn seed(self: Namespace, book: Book) !void {
         // The two valid books intentionally have identical counts and sum.
         const shift: i64 = if (book == .north) 0 else 100;
@@ -133,7 +153,11 @@ const Namespace = struct {
                 try self.create(pending, next.root);
             },
             .publish, .cancel => {
-                const proposed = try self.verify(try self.read(pending));
+                const proposal = self.read(pending) catch |err| switch (err) {
+                    error.FileNotFound => return error.NoProposal,
+                    else => return err,
+                };
+                const proposed = try self.verify(proposal);
                 if (proposed.root.book != book or proposed.root.generation != 1 or
                     !std.mem.eql(u8, proposed.root.parent_sha256 orelse return error.NoBase, try self.digest(before)))
                     return error.WrongBase;
@@ -186,12 +210,15 @@ pub fn main(init: std.process.Init) !void {
     const dir = try cwd.openDir(io, ns, .{});
     defer dir.close(io);
     const owner: Namespace = .{ .dir = dir, .alloc = a, .io = io };
+    if (cmd == .hold) return owner.heldRead();
     if (creating) {
         try owner.seed(if (cmd == .seed_north) .north else .south);
     } else if (cmd != .read) {
-        try owner.transition(cmd);
+        owner.transition(cmd) catch |err| return switch (err) {
+            error.NoProposal => owner.refused("not-prepared"),
+            error.AlreadyComplete => owner.refused("already-selected"),
+            else => err,
+        };
     }
-    const view = try owner.open();
-    const json = try std.json.Stringify.valueAlloc(a, view, .{});
-    try std.Io.File.stdout().writeStreamingAll(io, json);
+    try owner.respond(try owner.open());
 }

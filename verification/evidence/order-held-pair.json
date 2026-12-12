@@ -1,0 +1,195 @@
+{
+  "binary_sha256": {
+    "Debug": "542187184934ebae467251b0c5eba61e70ce8ba391013699c2d7b292bea05825",
+    "ReleaseSafe": "85c8009c0215fd1132adfca76e5d2eb40e437d5cf207e04e5d3ae294478ddafb"
+  },
+  "cases": [
+    {
+      "book": "north",
+      "first": "orders",
+      "fresh_counts": [
+        4,
+        7
+      ],
+      "fresh_generations": [
+        0,
+        0
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "cancel"
+    },
+    {
+      "book": "north",
+      "first": "orders",
+      "fresh_counts": [
+        5,
+        9
+      ],
+      "fresh_generations": [
+        1,
+        1
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "publish"
+    },
+    {
+      "book": "north",
+      "first": "details",
+      "fresh_counts": [
+        4,
+        7
+      ],
+      "fresh_generations": [
+        0,
+        0
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "cancel"
+    },
+    {
+      "book": "north",
+      "first": "details",
+      "fresh_counts": [
+        5,
+        9
+      ],
+      "fresh_generations": [
+        1,
+        1
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "publish"
+    },
+    {
+      "book": "south",
+      "first": "orders",
+      "fresh_counts": [
+        4,
+        7
+      ],
+      "fresh_generations": [
+        0,
+        0
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "cancel"
+    },
+    {
+      "book": "south",
+      "first": "orders",
+      "fresh_counts": [
+        5,
+        9
+      ],
+      "fresh_generations": [
+        1,
+        1
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "publish"
+    },
+    {
+      "book": "south",
+      "first": "details",
+      "fresh_counts": [
+        4,
+        7
+      ],
+      "fresh_generations": [
+        0,
+        0
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "cancel"
+    },
+    {
+      "book": "south",
+      "first": "details",
+      "fresh_counts": [
+        5,
+        9
+      ],
+      "fresh_generations": [
+        1,
+        1
+      ],
+      "held_counts": [
+        4,
+        7
+      ],
+      "held_generations": [
+        0,
+        0
+      ],
+      "outcome": "publish"
+    }
+  ],
+  "durability_exercised": false,
+  "explicit_refusals_without_change": 40,
+  "fresh_processes": 16,
+  "live_held_processes": 16,
+  "production_engine": false,
+  "raw_result_sha256": "c5c6db695837bdb39892b2d65640133004a45e2a79f6f88be90d550efc82cff0",
+  "regression_sha256": {
+    "backup_set": "591df68f8222ab03bc3436e3310f87798377d3827072b0270edf5868071b179f",
+    "pair_namespace": "a8fd0546c4beab5e7651022dbd75c4f583b6ea185c0943959cab8b830923cfa8"
+  },
+  "scope": "private fixture; one owner publishing or cancelling with two overlapping readers",
+  "sources_sha256": {
+    "verification/check_order_held_pair.py": "5d7080e9fc9e9a8c880997ff808ad12fb9e4e1ca766813f58e326fa2466d578a",
+    "verification/check_order_pair_namespace.py": "72a7d62578d1580c3978b0d38385c2a56043039ac65d88b2da5ea4bd031db4bf",
+    "verification/order_pair_namespace.zig": "7f07b7a67a94410fb455ed302341062f9e798cdaa7b7cef190ae12c1bdd25341",
+    "verification/owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "verification_base": "08d000089c73a24d1d76be7c7b2a662ec1ce8843",
+  "zig": "0.17.0"
+}
