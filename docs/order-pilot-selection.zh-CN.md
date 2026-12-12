@@ -70,3 +70,61 @@ A 多一个受限暂存名，但不需要未命名对象，也不需要靠目录
 测试对象只用合成订单，按有符号金额、行号及唯一键做独立比对。检查旧影像、锁和无关对象
 未改，暂存名称消失且选择器正是原暂存对象。普通一次成功不能证明任意并发、断电恢复或
 SQLite 可替换性。
+
+## 普通单步实测：仅 A 的独立验证程序通过
+
+[测试实现](https://github.com/layola13/sa_plugin_db/commit/723e813ced57215168800e27aea57331e2018622)，
+[完整记录](../verification/evidence/order-pilot-selection.json)。两本自有合成账，每个构建都从空的、
+另设标记的工作目录开始。第 1 代由驱动预置，不是本轮提交；只验证第 1 代到第 2 代。
+
+| 测试账 | 两笔请求号 | 两张订单金额（分） | 新视图 |
+| --- | --- | --- | --- |
+| morning | 1229、99071 | 687、−150 | 2 单、5 条明细，共 537 分 |
+| evening | 99071、1229 | 787、−250 | 2 单、5 条明细，共 537 分 |
+
+* [原生内存试点](../src/order_pilot_test.zig)分别生成第一笔和两笔的真实定宽列、唯一键索引及完整回执。
+  [独立驱动](../verification/check_order_pilot_selection.py)按输入重新计算并逐字节比对，
+  然后把第一代放入新测试根，把经核对的第二代作为候选交给测试宿主。两组同总额，
+  请求号次序相反。没有只比总数，也没有在产品里接受外部传来的“已验证”标志。
+* [两层检查](../verification/order_pilot_preflight.zig#L83-L140)通过后，测试宿主核对标记、取得既有锁、
+  固定父选择器。用专属名排他创建并读回新对象与暂存选择器。此时另起进程，
+  在五个新对象均完整的情况下，仍只读到第 1 代的两表、两索引与旧回执。
+* 持锁者再核对父代、锁和暂存项身份，重新核验新组后
+  [只改名一次](../verification/order_pilot_selection.zig#L198-L214)。
+  新选择器的设备和 inode 与暂存项一致、与旧选择器不同。两次独立重开都读到第 2 代完整组；
+  中间原封不动地重提同一候选，只得到原回执、没有第二次写入。本次仅测试完全相同的重提。
+* Debug 与 ReleaseSafe 两份报告逐字节相同，合计 4 次普通单步切换、4 次暂存后独立旧视图读取、
+  8 次切换后独立重开、4 次无写重提。每本账每个构建对当前读 12 项、推进 31 项在两层分别
+  只去掉一项，共 344 次准确拒绝。另有 8 次旧清单拒绝（无暂存授权的 27 项；切换后只有旧七读）。
+  352 次拒绝的目录树快照全部不变，均没有新回执。原预检 280 例和只读兼容 60 例单独复核，
+  输出与两份既有记录逐字节一致，不计入新试验。
+* 用新项目缓存构建 Linux x86-64 ReleaseSafe 5/5 通过，库、代码段与导出名称逐字节不变，
+  321 个 DB 函数和门面、两项描述符、许可证、清单和安装布局未改。未重跑 32 位。
+
+**仍未实现的部分。** 这里只有测试宿主在 SCI 两层既有精确权限判定后，以目录对象执行固定试验操作，
+没有生产写入代理。不能据此向插件交付原始目录句柄或把客户端候选当作产品确认。
+只测一个写者、一个预置父代和普通顺序；没有覆盖另一写者在同一根竞争、不确定重试、
+暂存处置、设备故障或恢复。没有将“改名后能正常重开”当成持久性证明。
+
+### 单独复跑
+
+使用 Linux x86-64、Zig 0.17.0 和启用断言的 Python 3。先将 `SCI` 指向
+[伴随源码](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)，
+`WORK` 指向工作盘上的专用空目录。以下命令仅运行本节的独立测试，不是产品部署命令。
+
+```sh
+set -eu
+: "${SCI:?}" "${WORK:?}"
+for mode in Debug ReleaseSafe; do
+  zig test -O "$mode" --cache-dir "$WORK/cache" --dep sio -Mroot=src/table.zig \
+    -Msio="$SCI/src/sa_io.zig" -lc --test-filter 'native order input:' \
+    --test-no-exec -femit-bin="$WORK/read-$mode"
+  zig test -O "$mode" --cache-dir "$WORK/cache" --dep plugins \
+    -Mroot=verification/order_pilot_selection.zig --dep sio -Mplugins="$SCI/src/plugins.zig" \
+    -Msio="$SCI/src/sa_io.zig" -lc --test-filter 'owned flat selection:' \
+    --test-no-exec -femit-bin="$WORK/flat-$mode"
+  python3 -B verification/check_order_pilot_selection.py "$WORK/read-$mode" \
+    "$WORK/flat-$mode" "$WORK" >"$WORK/flat-$mode.json"
+done
+cmp "$WORK/flat-Debug.json" "$WORK/flat-ReleaseSafe.json"
+```
