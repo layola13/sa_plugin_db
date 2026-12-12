@@ -1,0 +1,246 @@
+//! One Linux test-only publisher. An owned, marked throwaway directory and
+//! two fixed slots, never a DB SDK path or a production durability protocol.
+const std = @import("std");
+const t = std.testing;
+const Dir = std.Io.Dir;
+const Allocator = std.mem.Allocator;
+const reader = @import("order_read_test.zig");
+const pinned = @import("pinned_wal.zig");
+const space = "private-native-order-input.v1";
+const marker = "private signed order test only\n";
+const Digest = [32]u8;
+
+fn say(bytes: []const u8) !void {
+    try std.Io.File.stdout().writeStreamingAll(t.io, bytes);
+}
+fn command() !u8 {
+    var buffer: [1]u8 = undefined;
+    if (try std.Io.File.stdin().readStreaming(t.io, &.{&buffer}) != 1) return error.ExpectedAction;
+    return buffer[0];
+}
+fn hash(data: []const u8) Digest {
+    var out: Digest = undefined;
+    std.crypto.hash.sha2.Sha256.hash(data, &out, .{});
+    return out;
+}
+// A digest must serialize as 32 numeric octets even if valid UTF-8.
+fn octets(data: Digest) [32]u16 {
+    var out: [32]u16 = undefined;
+    for (&out, data) |*slot, b| slot.* = b;
+    return out;
+}
+fn json(a: Allocator, value: anytype) ![]const u8 {
+    return std.json.Stringify.valueAlloc(a, value, .{});
+}
+fn child(dir: Dir, comptime name: []const u8) !Dir {
+    return dir.openDir(t.io, name, .{ .follow_symlinks = false });
+}
+fn make(dir: Dir, comptime name: []const u8) !Dir {
+    try dir.createDir(t.io, name, .default_dir);
+    return child(dir, name);
+}
+fn read(a: Allocator, dir: Dir, comptime leaf: []const u8) ![]const u8 {
+    return dir.readFileAlloc(t.io, leaf ++ ".fixture", a, .limited(8192));
+}
+fn write(dir: Dir, comptime leaf: []const u8, bytes: []const u8) !void {
+    try dir.writeFile(t.io, .{ .sub_path = leaf ++ ".fixture", .data = bytes, .flags = .{ .exclusive = true } });
+}
+fn copyPair(a: Allocator, from: Dir, to: Dir) !void {
+    inline for (.{ "pair", "orders.schema", "orders.meta", "orders.id", "orders.total", "orders.index", "details.schema", "details.meta", "details.id", "details.line", "details.cents", "details.index" }) |leaf| {
+        try write(to, leaf, try read(a, from, leaf));
+    }
+}
+
+const File = struct { bytes: u64, path: []const u8, sha256: [64]u8 };
+const Field = struct { name: []const u8, stride: u32, ty: []const u8 };
+const Member = struct { epoch: u64, meta_sha: [64]u8, rows: u64, schema_sha: []const u8 };
+
+// Encode the same private canonical metadata as the independent row oracle.
+// No logical label in the metadata is ever used as a file path.
+fn writeMember(a: Allocator, from: Dir, to: Dir, comptime pair: bool, before: anytype, image: anytype) !Member {
+    const prefix = if (pair) "details" else "orders";
+    const leaves = if (pair) .{ "details.id", "details.line", "details.cents" } else .{ "orders.id", "orders.total" };
+    const meta = before.meta;
+    try write(to, prefix ++ ".schema", try read(a, from, prefix ++ ".schema"));
+    var fields: [leaves.len]Field = undefined;
+    var files: [leaves.len]File = undefined;
+    inline for (leaves, 0..) |leaf, i| {
+        const col = meta.columns[i];
+        fields[i] = .{ .name = col.name, .stride = col.stride, .ty = col.ty };
+        const raw = image.columns[i].bytes;
+        try write(to, leaf, raw);
+        files[i] = .{ .bytes = raw.len, .path = leaf ++ ".fixture", .sha256 = std.fmt.bytesToHex(hash(raw), .lower) };
+    }
+    const keys = image.index.entries;
+    try write(to, prefix ++ ".index", keys);
+    const index = .{
+        .bytes = keys.len,
+        .column_index = image.index.column_index,
+        .column_index2 = image.index.column_index2,
+        .kind = image.index.kind,
+        .name = meta.indexes[0].name,
+        .path = prefix ++ ".index.fixture",
+        .sha256 = std.fmt.bytesToHex(hash(keys), .lower),
+        .unique = image.index.unique,
+    };
+    const epoch = try std.math.add(u64, meta.epoch, 1);
+    const bytes = try json(a, .{
+        .columns = fields,
+        .epoch = epoch,
+        .indexes = .{index},
+        .locked = false,
+        .magic = meta.magic,
+        .max_rows = meta.max_rows,
+        .next_segment_id = 1,
+        .row_bytes = meta.row_bytes,
+        .row_count = image.rows,
+        .schema_hash = meta.schema_hash,
+        .schema_path = meta.schema_path,
+        .segments = .{.{ .files = files, .id = 0, .rows = image.rows }},
+        .table_name = meta.table_name,
+        .version = meta.version,
+    });
+    try write(to, prefix ++ ".meta", bytes);
+    return .{ .epoch = epoch, .meta_sha = std.fmt.bytesToHex(hash(bytes), .lower), .rows = image.rows, .schema_sha = meta.schema_hash };
+}
+
+const Record = struct {
+    database_sha: [32]u16,
+    decision_sha: [32]u16,
+    generation: u64,
+    headers: u64,
+    lines: u64,
+    order_id: u64,
+    request: struct { content_sha: [32]u16, number: u64 },
+    selected_sha: [32]u16,
+    fn from(source: anytype) Record {
+        return .{
+            .database_sha = octets(source.database_sha),
+            .decision_sha = octets(source.decision_sha),
+            .generation = source.generation,
+            .headers = source.headers,
+            .lines = source.lines,
+            .order_id = source.order_id,
+            .request = .{ .content_sha = octets(source.request.content_sha), .number = source.request.number },
+            .selected_sha = octets(source.selected_sha),
+        };
+    }
+};
+
+fn publish(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate) !P.Receipt {
+    const prior = current.receipts orelse return error.MissingHistory;
+    const both = candidate.view;
+    const plan = both.pending;
+    if (prior.len != 1 or prior[0].request.number != 8305 or plan.request.number != 8306 or plan.next_generation != 2)
+        return error.OutsideFixture;
+    const slot = try child(root, "first");
+    defer slot.close(t.io);
+    const from = try child(slot, space);
+    defer from.close(t.io);
+    const seed = try child(from, "seed");
+    defer seed.close(t.io);
+    const next = try make(root, "next");
+    defer next.close(t.io);
+    const to = try make(next, space);
+    defer to.close(t.io);
+    const older = try make(to, "seed");
+    defer older.close(t.io);
+    const previous = try make(to, "first");
+    defer previous.close(t.io);
+    try copyPair(a, seed, older);
+    try copyPair(a, from, previous);
+    const orders = try writeMember(a, from, to, false, current.tip.orders, both.orders);
+    const details = try writeMember(a, from, to, true, current.tip.details, both.details);
+    const pair = try json(a, .{
+        .book = if (current.tip.south) @as([]const u8, "south") else "north",
+        .details = details,
+        .generation = plan.next_generation,
+        .orders = orders,
+        .parent_sha = octets(plan.parent.selected_sha),
+        .tag = "private_order_input_v1",
+    });
+    try write(to, "pair", pair);
+    const selected = hash(pair);
+    const receipt: P.Receipt = .{
+        .database_sha = plan.parent.database_sha,
+        .generation = plan.next_generation,
+        .selected_sha = selected,
+        .decision_sha = plan.decision_sha,
+        .request = plan.request,
+        .order_id = std.mem.readInt(u64, both.orders.columns[0].bytes[@as(usize, @intCast(plan.parent.orders.rows)) * 8 ..][0..8], .little),
+        .headers = both.orders.rows - plan.parent.orders.rows,
+        .lines = both.details.rows - plan.parent.details.rows,
+    };
+    const history = try json(a, .{
+        .records = [_]Record{ Record.from(prior[0]), Record.from(receipt) },
+        .selected_sha = octets(selected),
+        .tag = "private_order_receipts_v1",
+    });
+    try write(to, "history", history);
+    const staged = try reader.load(P, init, a, to, selected, hash(history));
+    try t.expectEqualDeep(receipt, (try candidate.reconcile(staged.lookup(plan.request.number))).original);
+    const selector = try json(a, .{
+        .history_sha = octets(hash(history)),
+        .selected_sha = octets(selected),
+        .slot = "next",
+        .tag = "private_order_selector_v1",
+    });
+    try write(root, "pending", selector);
+    const before = try reader.openSelectedAt(P, init, a, root);
+    try plan.verify(before.lookup(plan.request.number), candidate);
+    try root.rename("pending.fixture", root, "selected.fixture", t.io);
+    const after = try reader.openSelectedAt(P, init, a, root);
+    const confirmed = try candidate.reconcile(after.lookup(plan.request.number));
+    try t.expectEqualDeep(receipt, confirmed.original);
+    return confirmed.original;
+}
+
+fn response(a: Allocator, label: []const u8, receipt: anytype) !void {
+    try say(label);
+    try say(try json(a, Record.from(receipt)));
+    try say("\n");
+}
+
+// The two normal synchronization points let the driver observe both stale
+// preparations and actual exclusive lock contention without timing sleeps.
+pub fn run(comptime P: type, comptime init: type, a: Allocator, number: u64, parts: []const P.Part) !void {
+    if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const root = try child(std.Io.Dir.cwd(), "owned-order-publisher.v1");
+    defer root.close(t.io);
+    try t.expectEqualStrings(marker, try read(a, root, "test-only"));
+    const start = try reader.openSelectedAt(P, init, a, root);
+    const first = start.first orelse return error.MissingFixture;
+    const records = start.receipts orelse return error.MissingHistory;
+    if (records.len == 0 or records[0].request.number != 8305) return error.OutsideFixture;
+    const proof: P.Check = .{ .parent = first.base, .number = number, .prior = .checked_absent };
+    var original = try P.materialize(t.allocator, proof, first.orders, first.details, parts);
+    defer original.deinit();
+    try say("prepared\n");
+    if (try command() != 'g') return error.ExpectedAction;
+    const file = pinned.lock(t.io, root.handle, "PrivateOrderPair", .nonblocking) catch |err| switch (err) {
+        error.Locked => blk: {
+            try say("busy\n");
+            break :blk try pinned.lock(t.io, root.handle, "PrivateOrderPair", .blocking);
+        },
+        else => return err,
+    };
+    defer file.close(t.io);
+    defer file.unlock(t.io);
+    try say("owned\n");
+    const action = try command();
+    if (action == 'n') return say("cancelled\n");
+    if (action != 'c') return error.ExpectedAction;
+    const current = try reader.openSelectedAt(P, init, a, root);
+    const checked = current.lookup(number);
+    switch (try original.reconcile(checked)) {
+        .original => |receipt| return response(a, "original ", receipt),
+        .reprepare => return say("reprepare\n"),
+        .candidate_current => {
+            var fresh = try P.materialize(t.allocator, checked, current.tip.orders, current.tip.details, parts);
+            defer fresh.deinit();
+            try original.view.pending.verify(checked, &fresh);
+            const receipt = try publish(P, init, a, root, current, &fresh);
+            try response(a, "published ", receipt);
+        },
+    }
+}

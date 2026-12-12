@@ -177,14 +177,13 @@ fn Captured(comptime P: type) type {
 
 // The only selector is a test-owned, fixed leaf. Open exactly one
 // descriptor and one slot. Never choose latest participants separately.
-fn openSelected(comptime P: type, comptime init: type, a: std.mem.Allocator) !Captured(P) {
+pub fn openSelectedAt(comptime P: type, comptime init: type, a: std.mem.Allocator, cwd: std.Io.Dir) !Captured(P) {
     const Selector = struct {
         tag: enum { private_order_selector_v1 },
         slot: enum { first, next },
         selected_sha: Digest,
         history_sha: Digest,
     };
-    const cwd = std.Io.Dir.cwd();
     const bytes = try cwd.readFileAlloc(t.io, "selected.fixture", a, .limited(2048));
     const selected = try std.json.parseFromSliceLeaky(Selector, a, bytes, .{});
     const slot = try cwd.openDir(t.io, if (selected.slot == .first) "first" else "next", .{ .follow_symlinks = false });
@@ -199,7 +198,7 @@ fn openSelected(comptime P: type, comptime init: type, a: std.mem.Allocator) !Ca
 pub fn open(comptime P: type, comptime init: type, a: std.mem.Allocator) !Captured(P) {
     if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
     const mode = t.environ.getPosix("SA_DB_TEST_INPUT_MODE") orelse return error.SkipZigTest;
-    if (std.mem.eql(u8, mode, "handoff")) return openSelected(P, init, a);
+    if (std.mem.eql(u8, mode, "handoff")) return openSelectedAt(P, init, a, std.Io.Dir.cwd());
     const pinned = t.environ.getPosix("SA_DB_TEST_INPUT_SHA256") orelse return error.SkipZigTest;
     const dir = try std.Io.Dir.cwd().openDir(t.io, "private-native-order-input.v1", .{ .follow_symlinks = false });
     defer dir.close(t.io);
@@ -213,7 +212,7 @@ pub fn open(comptime P: type, comptime init: type, a: std.mem.Allocator) !Captur
     return load(P, init, a, dir, selected, history);
 }
 
-fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: std.Io.Dir, selected: Digest, history_pin: ?Digest) !Captured(P) {
+pub fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: std.Io.Dir, selected: Digest, history_pin: ?Digest) !Captured(P) {
     const reader = Reader{ .dir = dir, .a = a };
     const tip = try reader.readPair(P, init, selected);
     // A current-only reader has no authenticated history. It cannot infer
