@@ -77,8 +77,7 @@ pub fn ingest(ctx: *const api.Context, a: std.mem.Allocator, argv: []const []con
         if (std.mem.startsWith(u8, opt, key_prefix)) {
             if (key != null or !schema.isTableIdentifier(opt[key_prefix.len..])) return error.ManagedCsvFields;
             key = opt[key_prefix.len..];
-        } else if (!std.mem.eql(u8, opt, "--allow-read") and !std.mem.startsWith(u8, opt, "--allow-read=") and
-            !std.mem.eql(u8, opt, "--allow-write") and !std.mem.startsWith(u8, opt, "--allow-write=")) return error.UnexpectedArgument;
+        } else if (!api.isWriterOption(opt)) return error.UnexpectedArgument;
     }
     const required_key = key orelse return error.ManagedCsvFields;
     const source = api.projectLeafBytesLimited(ctx, a, argv[4], max_bytes) catch |err| switch (err) {

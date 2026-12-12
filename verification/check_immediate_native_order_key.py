@@ -73,7 +73,7 @@ def native(so,host,home,r):
         rd=[".sadb-schema",".meta",".wal",".epoch",".meta.2",".tx.1.pending",".tx.1.commit",".tx.2.pending",".tx.2.commit"]
         wr=[".write.lock",".sai",".meta.0",".idx.u64.1.1.dat",".meta.1",".manifest"]
         out=subprocess.run([str(host),"db","create",name+".sadb-schema","--unique-u64=ID",
-            *["--allow-read=$PROJECT/"+name+v for v in rd],*["--allow-write=$PROJECT/"+name+v for v in wr]],
+            *["--allow-read=$PROJECT/"+name+v for v in rd],*["--allow-"+op+"=$PROJECT/"+name+v for op in ("write","create") for v in wr]],
             cwd=alt,env=env,text=True,capture_output=True,timeout=20,check=True)
         assert "publication: confirmed" in out.stdout and not out.stderr
         alternate=Native(so,alt);xt=P();assert alternate.begin(*alternate.addr,ref(xt))==0

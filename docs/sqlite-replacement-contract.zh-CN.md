@@ -2,6 +2,15 @@
 
 **状态：未替代；未切默认，没有迁移或改写用户数据。** 终点是发布产品通过自有 `sa_plugin_db` 提供现有业务和公开接口承诺，不在安装或运行时链接、加载或回退到 SQLite。SQLite 仅可作为独立测试对照或经批准的、与发布产物分离的迁移工具。读多、单表或某个性能项目通过，均为中间结果。
 
+## 当前受管写权限（替代下文旧版操作号与示例，不改变历史测量）
+
+只读仍用 7 和 11。写接口只用 15；普通建表、唯一建表及普通、唯一、整批追加分别用 16、17、18、19、20。
+旧宿主不支持时明确失败，不重试旧操作。新建对象不再只靠调用方 write；建表的每个输出对象均需逐项
+`--allow-create=$PROJECT/具体文件名`。首次追加和 CSV 导入除了原读写权限外，还要给缺少的
+`'--allow-create=$PROJECT/Orders_2026.wal'` 和 `'--allow-create=$PROJECT/Orders_2026.epoch'`。
+两者均已存在则可只授调用方原有读写权限。是否需创建由宿主在持有写锁后决定；两道授权不足时不发表业务回执。
+既有表不会被重建，替换旧接口文件才另需同名的 delete 许可。独立原生 FFI 不因此受限。
+
 ## 已钉住的直接证据
 
 | 对象与固定版本 | 看到了什么 | 不证明什么 |
@@ -303,7 +312,9 @@ zig test -OReleaseSafe --dep sio -Mroot=src/table.zig -OReleaseSafe -Msio=../sci
 sa db create Orders_2026.sadb-schema \
   '--allow-read=$PROJECT/Orders_2026.sadb-schema' '--allow-read=$PROJECT/Orders_2026.meta' '--allow-read=$PROJECT/Orders_2026.wal' \
   '--allow-write=$PROJECT/Orders_2026.write.lock' '--allow-write=$PROJECT/Orders_2026.sai' \
-  '--allow-write=$PROJECT/Orders_2026.meta.0' '--allow-write=$PROJECT/Orders_2026.manifest'
+  '--allow-write=$PROJECT/Orders_2026.meta.0' '--allow-write=$PROJECT/Orders_2026.manifest' \
+  '--allow-create=$PROJECT/Orders_2026.write.lock' '--allow-create=$PROJECT/Orders_2026.sai' \
+  '--allow-create=$PROJECT/Orders_2026.meta.0' '--allow-create=$PROJECT/Orders_2026.manifest'
 ```
 
 前两种历史控制文件 `.meta` / `.wal` 的缺失需要读授权来确认。宿主自己的策略和插件 manifest 均需通过；

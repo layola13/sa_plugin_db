@@ -57,6 +57,12 @@ pub const BrokerOp = enum(u32) {
     project_create_unique_table = 13,
     project_unique_batch = 14,
     project_publish_interface_scoped = 15,
+    // Never retry on an earlier host where write implied creation.
+    project_create_table_scoped = 16,
+    project_create_unique_table_scoped = 17,
+    project_append_row_scoped = 18,
+    project_unique_row_scoped = 19,
+    project_unique_batch_scoped = 20,
 };
 
 pub const BrokerStatus = enum(u32) {
@@ -122,6 +128,14 @@ pub fn projectLeafBytesLimited(ctx: *const Context, a: std.mem.Allocator, leaf: 
     return error.InvalidFormat;
 }
 
+/// Recognize host options on mutation commands, never derive authorization
+/// from their text. Only the trusted host can authorize creation of an entry.
+pub fn isWriterOption(arg: []const u8) bool {
+    return std.mem.eql(u8, arg, "--allow-read") or std.mem.startsWith(u8, arg, "--allow-read=") or
+        std.mem.eql(u8, arg, "--allow-write") or std.mem.startsWith(u8, arg, "--allow-write=") or
+        std.mem.startsWith(u8, arg, "--allow-create=");
+}
+
 pub const BrokerProjectPublishRequest = extern struct {
     name_ptr: [*]const u8,
     name_len: usize,
@@ -159,7 +173,7 @@ pub fn publishInitialTable(ctx: *const Context, table_name: []const u8, schema_s
         .iface_ptr = iface.ptr, .iface_len = iface.len, .meta_ptr = meta.ptr, .meta_len = meta.len,
         .manifest_ptr = manifest.ptr, .manifest_len = manifest.len };
     var out = BrokerProjectPublishResponse{ .publication = 0 };
-    const status = call(ctx.broker_ctx, @intFromEnum(BrokerOp.project_create_table), &req, &out);
+    const status = call(ctx.broker_ctx, @intFromEnum(BrokerOp.project_create_table_scoped), &req, &out);
     if (out.publication == 2) return error.CatalogPublicationUnconfirmed;
     if (out.publication == 3) return error.TableAlreadyExists;
     if (status == @intFromEnum(BrokerStatus.ok) and out.publication == 1) return;
@@ -179,7 +193,7 @@ pub fn publishFirstUnique(ctx:*const Context,base:TableCreateRequest,key:[]const
     const req=UniqueCreateRequest{.base=base,.key_ptr=key.ptr,.key_len=key.len,.column=column,.meta_ptr=meta.ptr,
         .meta_len=meta.len,.manifest_ptr=manifest.ptr,.manifest_len=manifest.len};
     var out=BrokerProjectPublishResponse{.publication=0};
-    const status=call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_create_unique_table),&req,&out);
+    const status=call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_create_unique_table_scoped),&req,&out);
     if(out.publication==2)return error.CatalogPublicationUnconfirmed;
     if(out.publication==3)return error.TableAlreadyExists;
     if(status==@intFromEnum(BrokerStatus.ok) and out.publication==1)return;
@@ -207,10 +221,10 @@ pub fn postBoundAppend(ctx:*const Context,req:*const BoundAppendRequest,key:?[]c
         const uq=UniqueBoundRequest{.base=req.*,.name_ptr=name.ptr,.name_len=name.len};
         if(count>1){
             const whole=UniqueBatchRequest{.key=uq,.count=count};
-            break :blk call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_unique_batch),&whole,&out);
+            break :blk call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_unique_batch_scoped),&whole,&out);
         }
-        break :blk call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_unique_row),&uq,&out);
-    }else call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_append_row),req,&out);
+        break :blk call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_unique_row_scoped),&uq,&out);
+    }else call(ctx.broker_ctx,@intFromEnum(BrokerOp.project_append_row_scoped),req,&out);
     if(count>1 and status==@intFromEnum(BrokerStatus.unsupported))return error.BatchHostUnsupported;
     if(count>1 and out.state==6 and status==@intFromEnum(BrokerStatus.failed) and out.epoch==0 and out.rows==0)return error.BatchKeyConflict;
     if(key!=null and out.state==6 and status==@intFromEnum(BrokerStatus.failed) and out.rows==0 and out.epoch==0)return error.OrderKeyConflict;

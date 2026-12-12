@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+from owned_project_state import snapshot
 import sqlite3
 import struct
 import subprocess
@@ -51,7 +52,7 @@ schema=b"#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STR
 def flags(names,typ):return ["--allow-"+typ+"=$PROJECT/"+n for n in names]
 def grants(epoch):
     return (flags([T+v for v in (".manifest",f".meta.{epoch}",".meta",f".meta.{epoch+1}",f".tx.{epoch+1}.pending",f".tx.{epoch+1}.commit",".write.lock",".wal",".epoch")],"read")+
-            flags([T+v for v in (".write.lock",".wal",".epoch")],"write"))
+            flags([T+v for v in (".write.lock",".wal",".epoch")],"write")+flags([T+v for v in (".wal",".epoch")],"create"))
 def cmd(root,args,host=sa):
     return subprocess.run([str(host),"db",*args],cwd=root,env=env,capture_output=True,text=True,timeout=20)
 def native(root,role):
@@ -64,9 +65,9 @@ def ref_check(root,expect,epoch):
     assert got["epoch"]==epoch and sorted(map(tuple,got["rows"]))==expect.execute("SELECT ID,CENTS FROM Orders_2026 ORDER BY ID,CENTS").fetchall(),got
     return len(got["rows"])
 def denial(root,run,pattern):
-    before=unchanged(root);ans=run()
+    before=snapshot(root);ans=run()
     assert ans.returncode==1 and ans.stdout=="" and pattern in ans.stderr.lower(),(ans.returncode,ans.stdout,ans.stderr,pattern)
-    assert unchanged(root)==before,"denied request had a persistent side effect"
+    assert snapshot(root)==before,"denied request had a persistent side effect"
 def ack(result,n,e):
     assert result.returncode==0 and result.stderr=="" and result.stdout==f"publication: confirmed\nrows: {n}\nepoch: {e}\n",(result.returncode,result.stdout,result.stderr)
 def manifest(root):return json.loads((root/(T+".manifest")).read_bytes())
@@ -81,10 +82,10 @@ def current(root,epoch,bound,permission,reference,expected_epoch):
     return got["rows"]
 with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd, contextlib.ExitStack() as stack:
     root=Path(wd);(root/(T+".sadb-schema")).write_bytes(schema)
-    created=cmd(root,["create",T+".sadb-schema",*flags([T+x for x in (".sadb-schema",".meta",".wal")],"read"),*flags([T+x for x in (".write.lock",".sai",".meta.0",".manifest")],"write")])
+    created=cmd(root,["create",T+".sadb-schema",*flags([T+x for x in (".sadb-schema",".meta",".wal")],"read"),*[g for op in ("write","create") for g in flags([T+x for x in (".write.lock",".sai",".meta.0",".manifest")],op)]])
     assert created.returncode==0 and "publication: confirmed" in created.stdout,(created.stdout,created.stderr)
     oracle=sqlite3.connect(":memory:");oracle.execute("CREATE TABLE Orders_2026(ID INTEGER NOT NULL,CENTS INTEGER NOT NULL)")
-    base=grants(0);assert len(base)==12
+    base=grants(0);assert len(base)==14
     for i in range(len(base)):
         denial(root,lambda i=i:insert(root,62401,-495,base[:i]+base[i+1:]),"access denied")
     if a.previous_host:denial(root,lambda:insert(root,62401,-495,base,a.previous_host.resolve(strict=True)),"does not support object-bound insert")
@@ -120,7 +121,10 @@ with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd,
     wal=root/(T+".wal");first=wal.read_bytes();wi=wal.stat().st_ino
     sig=root/(T+".epoch");st=sig.stat()
     assert first and st.st_size==0 and manifest(root)["epoch"]==0
-    ack(insert(root,62402,725,base),2,2);oracle.execute(statement,(725,62402))
+    # No fresh entries needed: write grants suffice after both objects exist.
+    update_only=[opt for opt in base if not opt.startswith("--allow-create=")]
+    assert len(update_only)==12
+    ack(insert(root,62402,725,update_only),2,2);oracle.execute(statement,(725,62402))
     assert wi==wal.stat().st_ino and wal.read_bytes().startswith(first) and wal.stat().st_size==2*len(first)
     assert sig.stat().st_ino==st.st_ino and sig.stat().st_mtime_ns>st.st_mtime_ns
     # An acknowledged row in WAL is NOT absent just because a declared
@@ -164,7 +168,7 @@ with tempfile.TemporaryDirectory(dir=work,prefix="managed-order-insert-") as wd,
     assert ref_check(root,oracle,idx["epoch"])==total+1
     oracle.close()
     print(json.dumps({"host_sha256":sha(sa),"installed_sha256":sha(lib),"sqlite_oracle":sqlite3.sqlite_version,
-      "missing_individual_grants_unchanged":12,"previous_host_refused":bool(a.previous_host),"normal_sequential_commits_before_checkpoint":2,
+      "missing_individual_grants_unchanged":len(base),"append_without_new_creation_grants":True,"previous_host_refused":bool(a.previous_host),"normal_sequential_commits_before_checkpoint":2,
       "first_wal_bytes":len(first),"second_wal_bytes":2*len(first),"same_wal_and_signal_inodes":True,
       "concurrent_attempts":2,"concurrent_confirmed":confirmed,"concurrent_definite_nonpublication":clear_refusals,
       "fresh_complete_rows":total+1,"new_checkpoint_base_accepted":True,"precheckpoint_select_was_explicitly_not_current":True,

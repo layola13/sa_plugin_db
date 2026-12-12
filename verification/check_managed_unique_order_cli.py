@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from owned_project_state import snapshot
 import sqlite3
 import subprocess
 import sys
@@ -43,7 +44,7 @@ def grants(root):
     m,data=ctl(root);ep=m["epoch"]
     refs=[t+x for x in (".manifest",f".meta.{ep}",".meta",f".meta.{ep+1}",f".tx.{ep+1}.pending",f".tx.{ep+1}.commit",".write.lock",".wal")]
     reads=flags(refs)
-    writes=reads+flags([t+".epoch"])+flags([t+x for x in (".write.lock",".wal",".epoch")],"write")
+    writes=reads+flags([t+".epoch"])+flags([t+x for x in (".write.lock",".wal",".epoch")],"write")+flags([t+".wal",t+".epoch"],"create")
     keys=[];remaining=[]
     for ix in data["indexes"]:keys+=flags([ix["path"]])
     for s in data["segments"]:
@@ -53,9 +54,9 @@ def one(root,k,v,g,binary=host,key="ID"):
     return run(root,["insert",t,"INSERT INTO Orders_2026(CENTS,ID) VALUES (?1,?2)",
                      "--bind-i64="+str(v),"--bind-i64="+str(k),"--require-unique-u64="+key,*g],binary)
 def refused(root,action,reason):
-    before=durable(root);r=action()
+    before=snapshot(root);r=action()
     assert r.returncode==1 and not r.stdout and reason in r.stderr.lower(),(r.returncode,r.stdout,r.stderr,reason)
-    assert durable(root)==before
+    assert snapshot(root)==before
 def ack(r):
     assert r.returncode==0 and not r.stderr,(r.returncode,r.stdout,r.stderr)
     d=dict(s.split(": ",1) for s in r.stdout.strip().splitlines())
@@ -88,10 +89,10 @@ with tempfile.TemporaryDirectory(dir=work,prefix="owned-managed-unique-") as wd,
     missing_ddl=0;creators=0
     if args.managed_create:
         controls,outputs=fresh_permits()
-        permits=flags(controls)+flags(outputs,"write")
+        permits=flags(controls)+flags(outputs,"write")+flags(outputs,"create")
         def create(perm,key="ID",binary=host):
             return run(root,["create",t+".sadb-schema","--unique-u64="+key,*perm],binary)
-        assert len(permits)==15
+        assert len(permits)==21
         for i in range(len(permits)):
             refused(root,lambda i=i:create(permits[:i]+permits[i+1:]),"access denied");missing_ddl+=1
         refused(root,lambda:create(permits,"CENTS"),"operation is not implemented")
@@ -111,7 +112,7 @@ with tempfile.TemporaryDirectory(dir=work,prefix="owned-managed-unique-") as wd,
         refused(root,lambda:create(permits),"already exists")
     else:
         sr=flags([t+n for n in (".sadb-schema",".meta",".wal")]);sw=flags([t+n for n in (".write.lock",".sai",".meta.0",".manifest")],"write")
-        r=run(root,["create",t+".sadb-schema",*sr,*sw]);assert r.returncode==0 and "publication: confirmed" in r.stdout
+        r=run(root,["create",t+".sadb-schema",*sr,*sw,*(v.replace("--allow-write=", "--allow-create=") for v in sw)]);assert r.returncode==0 and "publication: confirmed" in r.stdout
         _,g,_=grants(root)
         refused(root,lambda:one(root,62401,-495,g),"unsupported managed insert")
         # Separate regression lane: previously predeclared native index. The
@@ -120,6 +121,8 @@ with tempfile.TemporaryDirectory(dir=work,prefix="owned-managed-unique-") as wd,
     rd,wr,keygrants=grants(root);assert len(keygrants)==1
     refused(root,lambda:one(root,62401,-495,[f for f in wr if f!=keygrants[0]]),"access denied")
     refused(root,lambda:one(root,62401,-495,wr,key="CENTS"),"unsupported managed insert")
+    for entry in flags([t+".wal",t+".epoch"],"create"):
+        refused(root,lambda:one(root,62401,-495,[v for v in wr if v!=entry]),"access denied")
     if old:refused(root,lambda:one(root,62401,-495,wr,old),"does not support object-bound unique insert")
     trusted=Native(library,root);h=stack.enter_context(trusted.reader())
     def held():
@@ -173,7 +176,7 @@ with tempfile.TemporaryDirectory(dir=work,prefix="owned-managed-unique-") as wd,
             other=Path(sd)
             (other/(t+".sadb-schema")).write_text("#def MAX_ROWS = 4096\n#def COL_CENTS_STRIDE = 8 // i64\n#def COL_ID_STRIDE = 8 // u64\n")
             other_out=[t+v for v in (".write.lock",".sai",".meta.0",".idx.u64.1.1.dat",".meta.1",".manifest")]
-            d=run(other,["create",t+".sadb-schema","--unique-u64=id",*flags(controls),*flags(other_out,"write")])
+            d=run(other,["create",t+".sadb-schema","--unique-u64=id",*flags(controls),*flags(other_out,"write"),*flags(other_out,"create")])
             assert d.returncode==0 and d.stderr=="" and "publication: confirmed" in d.stdout,(d.returncode,d.stdout,d.stderr)
             m,md=ctl(other);assert m["epoch"]==1 and md["indexes"][0]["column_index"]==1
             columns=[c["name"] for c in md["columns"]];assert columns==["CENTS","ID"]

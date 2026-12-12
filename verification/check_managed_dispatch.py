@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from owned_project_state import snapshot
 from check_shipped_statement_abi import check_managed,sha
 from check_retained_statement_abi import common,run_current
 
@@ -28,15 +29,6 @@ def inventory(src,so):
         groups[group]+=1
     assert sum(groups.values())==len(names)
     return groups
-
-def snapshot(root):
-    # Ordinary own direct files; include inode, both change times and bytes, not read access time.
-    out={}
-    for p in root.rglob("*"):
-        st=p.lstat()
-        out[str(p.relative_to(root))]=[st.st_dev,st.st_ino,st.st_mode,st.st_nlink,st.st_mtime_ns,st.st_ctime_ns,
-                                        hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None]
-    return out
 
 def main():
     p=argparse.ArgumentParser()

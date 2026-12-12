@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from owned_project_state import snapshot
 import subprocess
 import sys
 import tempfile
@@ -26,14 +27,14 @@ if a.index_existing:
 if (home/'installed/db/current/libdb.so').resolve(strict=True)!=lib: raise SystemExit('actual installed DB binary required')
 env=os.environ.copy();env.update(SA_PLUGIN_DEV='1',SA_PLUGINS_HOME=str(home),SA_PLUGINS_PATH=str(home/'installed/db/current'))
 read=[T+x for x in ('.sadb-schema','.meta','.wal')];write=[T+x for x in ('.write.lock','.sai','.meta.0','.manifest')]
-grants=['--allow-read=$PROJECT/'+s for s in read]+['--allow-write=$PROJECT/'+s for s in write]
+grants=['--allow-read=$PROJECT/'+s for s in read]+['--allow-write=$PROJECT/'+s for s in write]+['--allow-create=$PROJECT/'+s for s in write]
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def files(root):return {p.name:sha(p) for p in root.iterdir() if p.is_file()}
 def call(root,opts=grants,host=sa,sub='create'):
     return subprocess.run([str(host),'db',sub,source,*opts],cwd=root,env=env,text=True,capture_output=True,timeout=25)
 def unchanged_denial(root,opts,expect,host=sa):
-    before=files(root); result=call(root,opts,host); assert result.returncode!=0 and result.stdout=='', (result.returncode,result.stdout,result.stderr)
-    assert expect in result.stderr.lower() and before==files(root), (opts,result.stderr)
+    before=snapshot(root); result=call(root,opts,host); assert result.returncode!=0 and result.stdout=='', (result.returncode,result.stdout,result.stderr)
+    assert expect in result.stderr.lower() and before==snapshot(root), (opts,result.stderr)
 def fixture(base,name):
     root=base/name; root.mkdir();(root/source).write_bytes(schema);return root
 
@@ -69,6 +70,6 @@ with tempfile.TemporaryDirectory(dir=a.work.resolve(),prefix='managed-first-crea
     refusals=[r for r in answers if r.returncode!=0 and not r.stdout and 'already exists' in r.stderr.lower()]
     assert (len(wins),len(refusals))==(1,1),[(r.returncode,r.stdout,r.stderr) for r in answers]
     assert files(racing)[source]==original[source] and set(files(racing))=={source,*write}
-    print(json.dumps({'host':sha(sa),'installed_plugin':sha(lib),'missing_grant_cases':8,'older_host_refused':bool(a.previous_host),
+    print(json.dumps({'host':sha(sa),'installed_plugin':sha(lib),'missing_grant_cases':1+len(grants),'older_host_refused':bool(a.previous_host),
         'created_private_new_files':4,'duplicate_creators':{'confirmed':1,'refused':1},'existing_iface_or_table_unchanged':True,
         'fresh_native_rows':256,'fresh_epoch':2,'verified_all_ids_and_cents':True,'tested_platform':'Linux x86_64','hardware_power_loss_test':False},sort_keys=True))

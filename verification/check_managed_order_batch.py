@@ -12,7 +12,7 @@ def verify_batch(*,t,host,work,library,previous,catalog,flags,run,grants,refused
         root=Path(area)/"product";root.mkdir()
         (root/(t+".sadb-schema")).write_text("#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n")
         read,write=catalog()
-        built=run(root,["create",t+".sadb-schema","--unique-u64=ID",*flags(read),*flags(write,"write")])
+        built=run(root,["create",t+".sadb-schema","--unique-u64=ID",*flags(read),*flags(write,"write"),*flags(write,"create")])
         assert built.returncode==0 and "publication: confirmed" in built.stdout,(built.stdout,built.stderr)
         oracle=sqlite3.connect(Path(area)/"reference.sqlite",isolation_level=None)
         assert oracle.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower()=="wal"
@@ -34,6 +34,8 @@ def verify_batch(*,t,host,work,library,previous,catalog,flags,run,grants,refused
             assert answer.returncode==0 and not answer.stderr and answer.stdout==f"publication: confirmed\ninserted: {count}\nrows: {rows}\nepoch: {epoch}\n",answer
         rd,wr,keys=grants(root);assert len(keys)==1
         initial=[(8001,-71),(8002,42)]
+        for missing in flags([t+".wal",t+".epoch"],"create"):
+            refused(root,lambda:submit(initial,[v for v in wr if v!=missing]),"access denied")
         if previous:
             refused(root,lambda:submit(initial,wr,previous),"does not support an object-bound atomic order batch")
         reader=Native(library,root);handle=stack.enter_context(reader.reader())

@@ -157,10 +157,11 @@ def check_managed(host,home,where,expected):
         return r.stdout
     (where/(name+".sadb-schema")).write_text("#def MAX_ROWS = 4096\n#def COL_ID_STRIDE = 8 // u64\n#def COL_CENTS_STRIDE = 8 // i64\n")
     read=flags([".sadb-schema",".meta",".wal",".epoch",".meta.2",".tx.1.pending",".tx.1.commit",".tx.2.pending",".tx.2.commit"])
-    out=flags([".write.lock",".sai",".meta.0",".idx.u64.0.1.dat",".meta.1",".manifest"],"write")
+    new_entries=[".write.lock",".sai",".meta.0",".idx.u64.0.1.dat",".meta.1",".manifest"]
+    out=flags(new_entries,"write")+flags(new_entries,"create")
     assert "publication: confirmed" in call(["create",name+".sadb-schema","--unique-u64=ID",*read,*out])
     view=flags([".manifest",".meta.1",".meta",".meta.2",".tx.2.pending",".tx.2.commit",".write.lock",".wal"])
-    write=view+flags([".epoch",".idx.u64.0.1.dat"])+flags([".write.lock",".wal",".epoch"],"write")
+    write=view+flags([".epoch",".idx.u64.0.1.dat"])+flags([".write.lock",".wal",".epoch"],"write")+flags([".wal",".epoch"],"create")
     sql="INSERT INTO Orders_2026(CENTS,ID) VALUES(?1,?2)"
     def binds(rows):return [f"--bind-i64={v}" for row in rows for v in (row["CENTS"],row["ID"])]
     a=call(["insert-batch",name,sql,"--rows=2",*binds(expected[:2]),"--require-unique-u64=ID",*write])

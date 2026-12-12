@@ -1,19 +1,19 @@
 # Managed DB boundary and native SDK (Linux x86-64)
 
-This is a dispatch and authority inventory, not a claim that native machine code is sandboxed. It applies to this DB branch with the [SCI scoped broker](https://github.com/layola13/sci/tree/dot-db-scoped-root) supporting operation 15 or later. No database was migrated or reset.
+This is a dispatch and authority inventory, not a claim that native machine code is sandboxed. It applies to this DB branch with the [SCI scoped broker](https://github.com/layola13/sci/tree/dot-db-scoped-root) supporting operations 15–20. No database was migrated or reset.
 
 ## The entry that actually runs
 
 SCI’s `src/plugins/runtime_dispatch.zig` installs the loaded package policy and per-invocation host authorization in the plugin broker; it invokes the published `PluginDescriptor.handle_command`. In DB that descriptor calls `runDbCommandAbi`. Every DB request through that descriptor, including one made by an older host or without callbacks, is **managed**. The classifier in [managed_dispatch.zig](../src/managed_dispatch.zig) and the exhaustive switch in [plugin.zig](../src/plugin.zig) are the single routing point. There is no `--trusted` switch; supplying grant-shaped arguments does not make a handler trusted. Without a usable broker the valid managed shapes refuse to access storage. Missing/mistyped arguments may instead return a syntax error, still without storage access.
 
-The broker's pinned project-directory object and generated/validated leaf names select actual storage. Host and manifest policies must both agree; a manifest describes a ceiling rather than an OS-wide sandbox. Linux scoped broker operations are numbered 7–15 in the current ABI.
+The broker's pinned project-directory object and generated/validated leaf names select actual storage. Host and manifest policies must both agree; a manifest describes a ceiling rather than an OS-wide sandbox. Linux scoped broker operations are numbered 7–20 in the current ABI.
 
 | Available hosted shape | Bound storage operation | Not implied |
 |---|---|---|
 | `init SCHEMA --stdout` | Read that schema leaf (7), emit only to caller stream | No table or output file is created |
 | `init SCHEMA` | Same read; publish the generated interface (15) | No implicit overwrite: SCI checks host and manifest write/create, plus delete on both before replacing an existing interface |
-| `create SCHEMA [--unique-u64=KEY]` | Read exact schema/required catalog leaves, exclusively create catalog (9/13); unique form also creates its empty declared index | Not a reset, delete, recovery or grant to unrelated tables |
-| `insert`, `insert-batch` | Existing parameterized planner + host-verified append/unique/unique-batch (10/12/14); receipts only on confirmation | Not general UPDATE/DELETE, cross-table SQL, or a guarantee an uncertain commit rolled back |
+| `create SCHEMA [--unique-u64=KEY]` | Read exact schema/required catalog leaves, exclusively create catalog (16/17); unique form also creates its empty declared index | Not a reset, delete, recovery or grant to unrelated tables |
+| `insert`, `insert-batch` | Existing parameterized planner + host-verified append/unique/unique-batch (18/19/20); receipts only on confirmation | Not general UPDATE/DELETE, cross-table SQL, or a guarantee an uncertain commit rolled back |
 | `ingest T leaf.csv --managed-csv --require-unique-u64=KEY` | Read that exact project CSV and submit one verified native batch | Not the old CSV/JSONL importer; names, 32 KiB and 64-row limits remain |
 | `select T --current …` | Verify current catalog/WAL via held root, cooperating table lock and snapshot operation (11) | No checkpoint substituted for a current miss |
 | `select T --checkpointed …`, `row T N --checkpointed`, `status T --checkpointed` | Read the authorized manifest, generation metadata and requested column objects as required | Checkpointed status is not full verification or a current view |
@@ -24,7 +24,19 @@ Replacing it additionally requires `'--allow-delete=$PROJECT/Orders.sai'`.
 The caller grants are for that exact entry of the bound project; the plugin manifest must also grant the operation.
 There is no managed arbitrary-delete entry, no fallback to operation 8, and no implicit creation even with broad write.
 For read-only generation use `--stdout` plus the read grant alone.
-This revision covers the generated interface only; the host's independent entry grants for the table and WAL remain separate work.
+For a new **table** grant both write and create on each new output leaf:
+`.write.lock`, `.sai`, `.meta.0`, `.manifest`, plus `.meta.1` and the declared
+`.idx.u64.COL.1.dat` for a unique order table (COL is the physical key
+column number). These never replace existing entries. Retain the separate
+read grants on the schema and guard leaves.
+
+On **insert** or **managed CSV**, keep the original read grants and writes
+on the lock, WAL and epoch signal. Grant create on each new WAL or epoch
+entry, e.g. `'--allow-create=$PROJECT/Orders.wal'` and
+`'--allow-create=$PROJECT/Orders.epoch'`. When both already exist no new
+caller create grant is necessary. This is decided by the host with its
+writer lock held, not by an existence bit in the plugin. The manifest
+remains a ceiling. No retry through an older operation is attempted.
 
 ## Explicitly unavailable in managed mode
 
@@ -62,3 +74,23 @@ The dispatcher check requires the candidate's specific installed skill marker be
 [Recorded Linux result and artifact fingerprints](../verification/evidence/managed-dispatch.json).
 
 [Installed entry-grant checks and artifact fingerprints](../verification/evidence/project-schema-grants.json).
+
+## Replaying data-entry authorization
+
+After installing, set `LIB="$HOME_DB/installed/db/current/libdb.so"`. Use
+the op-15 host (0bf2fad6) as `OP15` and the pre-managed-CSV home (575efe76)
+as `PRE_CSV` to exercise explicitly unsupported versions on owned fixtures.
+
+```sh
+python3 verification/check_managed_create_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK" --previous-host "$OP15"
+python3 verification/check_managed_insert_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK" --previous-host "$OP15"
+python3 verification/check_managed_unique_order_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK" --managed-create --previous-create-host "$OP15" --previous-host "$OP15"
+python3 verification/check_managed_unique_order_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK" --atomic-batch --previous-batch-host "$OP15"
+python3 verification/check_managed_unique_order_cli.py "$HOST" "$HOME_DB" "$LIB" "$WORK"
+python3 verification/check_managed_csv.py "$HOST" "$HOME_DB" "$PRE_CSV" "$WORK"
+```
+
+[Eight installed checks](../verification/evidence/managed-data-grants.json),
+including the two schema and dispatch checks above, test real old-host refusals
+and missing entry grants. Denials check names, contents, device/inode,
+mode, link counts, mtime and ctime for the owned directory and its entries.

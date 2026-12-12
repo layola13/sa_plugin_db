@@ -1,0 +1,249 @@
+{
+  "atomic": {
+    "actual_io_fault": false,
+    "confirmed_batch_rows": [
+      2,
+      2,
+      64
+    ],
+    "confirmed_epochs": [
+      2,
+      3,
+      4
+    ],
+    "cross_table": false,
+    "final_complete_rows": 68,
+    "final_epoch": 4,
+    "hardware_power_loss_test": false,
+    "held_rows_epoch": [
+      0,
+      1
+    ],
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_sha256": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "losing_only_row_absent": true,
+    "missing_index_or_key_leaf_unchanged": 2,
+    "overlapping_batches_confirmed": 1,
+    "previous_host_refused": true,
+    "reference": "WAL/FULL, one explicit transaction per submission",
+    "single_64row_wal_bytes": 2490,
+    "single_two_row_wal_bytes": 134,
+    "sqlite_oracle": "3.53.1",
+    "timing_claim": false,
+    "whole_batch_refusals": [
+      "duplicate within proposal",
+      "already committed pending WAL",
+      "checkpointed key",
+      "last binding out of unsigned range"
+    ]
+  },
+  "csv": {
+    "batch_receipts": [
+      [
+        3,
+        3,
+        2
+      ],
+      [
+        64,
+        67,
+        3
+      ],
+      [
+        1,
+        68,
+        4
+      ]
+    ],
+    "fresh_final_verified_rows": 68,
+    "hardware_power_loss": false,
+    "host": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "no_side_effects": {
+      "duplicate_key": "error[SA-DB-CLI]: whole batch was not published: conflicting declared order key",
+      "missing_creation_grants": {
+        ".epoch": "error[SA-DB-CLI]: DB path access denied",
+        ".wal": "error[SA-DB-CLI]: DB path access denied"
+      },
+      "missing_input_grant": "error[SA-DB-CLI]: DB path access denied",
+      "missing_output_grant": "error[SA-DB-CLI]: DB path access denied",
+      "over_batch_limit": "error[SA-DB-CLI]: managed CSV exceeds the atomic import limit",
+      "over_byte_limit": "error[SA-DB-CLI]: managed CSV exceeds the atomic import limit"
+    },
+    "oracle": "SQLite 3.53.1 WAL/FULL in a separate synthetic file; one transaction per accepted input",
+    "previous_installed": "7c66cbf8a2d70d9d4ce3557727fb1cc0dfc12421babc0337dd33ed76e023e95e",
+    "previous_not_supported": "error[SA-DB-CLI]: unexpected DB argument",
+    "source": "normal private CSV"
+  },
+  "dispatch": {
+    "all_refusals_preserved_owned_file_names_identity_times_and_contents": true,
+    "checkpointed_before_wal": [
+      0,
+      1
+    ],
+    "current_after_csv": [
+      4,
+      4
+    ],
+    "hardware_power_loss_tested": false,
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "includes_direct_ffi_sandbox": false,
+    "installed_db_sha256": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "managed_command_families": [
+      "init",
+      "create",
+      "ingest",
+      "insert",
+      "insert-batch",
+      "select",
+      "row",
+      "status"
+    ],
+    "named_current_order": [
+      62701,
+      -325
+    ],
+    "refusals_before_storage": 30,
+    "sdk_export_classification_not_authorization": {
+      "conversion_or_owned_buffer": 14,
+      "native_handle": 221,
+      "native_held_owner": 10,
+      "native_root": 75,
+      "process_setting": 1
+    }
+  },
+  "legacy_index": {
+    "actual_io_fault": false,
+    "blind_resubmissions": 0,
+    "caller_receipt": "withheld_after_success",
+    "checkpointed_miss_before_fold": true,
+    "competing_distinct_amounts_same_id_confirmed": 1,
+    "competing_table_creators_confirmed": 0,
+    "decisions": [
+      "confirmed_by_key_and_amount",
+      "confirmed_by_key_and_amount",
+      "conflict_stop",
+      "unresolved_no_replay"
+    ],
+    "declaration": "native unique u64 on ID",
+    "definite_duplicate_unchanged": [
+      "WAL",
+      "checkpointed"
+    ],
+    "final_epoch": 4,
+    "final_reference_rows": 3,
+    "hardware_power_loss_test": false,
+    "held_native_snapshot_rows_epoch": [
+      0,
+      1
+    ],
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_sha256": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "key_on_second_physical_column": false,
+    "managed_precheckpoint_reconciled": true,
+    "missing_individual_ddl_grants_unchanged": 0,
+    "missing_postcheckpoint_key_objects_unchanged": 2,
+    "previous_creation_host_refused": false,
+    "previous_host_refused": false,
+    "sqlite_oracle": "3.53.1"
+  },
+  "plain_create": {
+    "created_private_new_files": 4,
+    "duplicate_creators": {
+      "confirmed": 1,
+      "refused": 1
+    },
+    "existing_iface_or_table_unchanged": true,
+    "fresh_epoch": 2,
+    "fresh_native_rows": 256,
+    "hardware_power_loss_test": false,
+    "host": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_plugin": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "missing_grant_cases": 12,
+    "older_host_refused": true,
+    "tested_platform": "Linux x86_64",
+    "verified_all_ids_and_cents": true
+  },
+  "plain_insert": {
+    "append_without_new_creation_grants": true,
+    "concurrent_attempts": 2,
+    "concurrent_confirmed": 1,
+    "concurrent_definite_nonpublication": 1,
+    "current_missing_read_grants_unchanged": 8,
+    "current_mixed_checkpoint_wal_rows_verified": 2,
+    "current_refused_held_writer": true,
+    "existing_unique_index_refused": true,
+    "first_wal_bytes": 96,
+    "fresh_complete_rows": 4,
+    "held_native_snapshot_rows_epoch": [
+      0,
+      0
+    ],
+    "held_writer_definite_refusal": true,
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_sha256": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "managed_unique_reconciliation": false,
+    "missing_individual_grants_unchanged": 14,
+    "new_checkpoint_base_accepted": true,
+    "normal_sequential_commits_before_checkpoint": 2,
+    "physical_power_loss_test": false,
+    "precheckpoint_current_read_signed_orders": 2,
+    "precheckpoint_select_was_explicitly_not_current": true,
+    "previous_host_refused": true,
+    "previous_view_host_refused": false,
+    "retried_orders": 0,
+    "same_wal_and_signal_inodes": true,
+    "second_wal_bytes": 192,
+    "sqlite_oracle": "3.53.1"
+  },
+  "previous_create_and_append_host": "0bf2fad6da139ea8a0c73b3f62b11cb33a61b541",
+  "schema": {
+    "create_replace_cases": 18,
+    "disk_mode_outputs_on_disk": 1,
+    "grants": "separate read/write/create/delete",
+    "iface_bytes": 124,
+    "old_object_unchanged": true,
+    "previous_host_sha256": "df0732f4d1eee583dbc6b0601a65f8b076985a7fb373b6ed249e38c50ee71b69",
+    "read_only_cases": 4,
+    "sha256_db": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "sha256_sa": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "stdout_mode_outputs_on_disk": 0,
+    "unchanged_denials": 16
+  },
+  "scope": "Linux x86-64. Eight installed CLI checks on ordinary owned objects, not raw native confinement or hardware fault tests.",
+  "unique": {
+    "actual_io_fault": false,
+    "blind_resubmissions": 0,
+    "caller_receipt": "withheld_after_success",
+    "checkpointed_miss_before_fold": true,
+    "competing_distinct_amounts_same_id_confirmed": 1,
+    "competing_table_creators_confirmed": 1,
+    "decisions": [
+      "confirmed_by_key_and_amount",
+      "confirmed_by_key_and_amount",
+      "conflict_stop",
+      "unresolved_no_replay"
+    ],
+    "declaration": "managed create unique u64 on ID",
+    "definite_duplicate_unchanged": [
+      "WAL",
+      "checkpointed"
+    ],
+    "final_epoch": 4,
+    "final_reference_rows": 3,
+    "hardware_power_loss_test": false,
+    "held_native_snapshot_rows_epoch": [
+      0,
+      1
+    ],
+    "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_sha256": "dffb022eaa8158d8665655aedc43c46aa4ef3a5cd21c724c8e904cdbcf0bf0be",
+    "key_on_second_physical_column": true,
+    "managed_precheckpoint_reconciled": true,
+    "missing_individual_ddl_grants_unchanged": 21,
+    "missing_postcheckpoint_key_objects_unchanged": 2,
+    "previous_creation_host_refused": true,
+    "previous_host_refused": true,
+    "sqlite_oracle": "3.53.1"
+  }
+}

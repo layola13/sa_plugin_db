@@ -39,7 +39,7 @@ def empty(host,home,root):
     write=[".write.lock",".sai",".meta.0",".idx.u64.0.1.dat",".meta.1",".manifest"]
     env={**os.environ,"SA_PLUGIN_DEV":"1","SA_PLUGINS_HOME":str(home),"SA_PLUGINS_PATH":str(home/"installed/db/current")}
     create=subprocess.run([str(host),"db","create",name+".sadb-schema","--unique-u64=ID",
-        *["--allow-read=$PROJECT/"+name+o for o in read],*["--allow-write=$PROJECT/"+name+o for o in write]],
+        *["--allow-read=$PROJECT/"+name+o for o in read],*["--allow-"+op+"=$PROJECT/"+name+o for op in ("write","create") for o in write]],
         cwd=root,env=env,capture_output=True,text=True,timeout=25)
     assert create.returncode==0 and not create.stderr and "publication: confirmed" in create.stdout
     old=objects(root);assert not (root/(name+".wal")).exists()
