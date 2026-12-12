@@ -1,0 +1,90 @@
+{
+  "application_write_enabled": false,
+  "atomic_restore": false,
+  "automatic_replay": false,
+  "native_library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "outcomes": {
+    "matched:cutoff-only": 2,
+    "stopped:other-cutoff": 8,
+    "stopped:other-package": 6,
+    "unverified:no-cutoff": 8
+  },
+  "physical_set_hashes_checked": true,
+  "private_closed_books_only": true,
+  "rejected_targets_created": 0,
+  "restored": {
+    "north": {
+      "business": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "head_or_line_mismatches": 0,
+        "header_to_item_total_cents": {
+          "301": 1200,
+          "302": 0,
+          "303": -120,
+          "304": 705
+        },
+        "headers": 4,
+        "index_hits": 11,
+        "index_misses": 10,
+        "items": 7,
+        "orphan_items": 0,
+        "rolled_back_ids_absent": true
+      },
+      "independent_reopens": 2,
+      "packages_verified": {
+        "OrderLines_2026": 12,
+        "Orders_2026": 7
+      },
+      "receipt_cutoff_sha256": "449e994976fc3c8fb036ab647afe8729b2ebf790ee79976f794daec81310316c",
+      "sequence": [
+        "Orders_2026",
+        "OrderLines_2026"
+      ],
+      "source_epochs": {
+        "OrderLines_2026": 4,
+        "Orders_2026": 3
+      }
+    },
+    "south": {
+      "business": {
+        "epochs": {
+          "OrderLines_2026": 5,
+          "Orders_2026": 4
+        },
+        "grand_total_cents": 1785,
+        "head_or_line_mismatches": 0,
+        "header_to_item_total_cents": {
+          "301": 1100,
+          "302": 0,
+          "303": -120,
+          "304": 805
+        },
+        "headers": 4,
+        "index_hits": 11,
+        "index_misses": 10,
+        "items": 7,
+        "orphan_items": 0,
+        "rolled_back_ids_absent": true
+      },
+      "independent_reopens": 2,
+      "packages_verified": {
+        "OrderLines_2026": 12,
+        "Orders_2026": 7
+      },
+      "receipt_cutoff_sha256": "e929950a78d59dad8180108029776420af2a442fc396e5c559d7863b214fe38c",
+      "sequence": [
+        "OrderLines_2026",
+        "Orders_2026"
+      ],
+      "source_epochs": {
+        "OrderLines_2026": 4,
+        "Orders_2026": 3
+      }
+    }
+  },
+  "source_changes": 0
+}

@@ -109,13 +109,13 @@ class Table:
         self.call("tx_commit", (C.c_void_p, C.POINTER(Info)), tx, C.byref(result))
         return {"table": self.name, "epoch": result.epoch, "rows": result.rows}
 
-    def inspect(self, epoch):
+    def inspect(self, epoch, batches=BATCHES):
         handle, data = C.c_void_p(), Snapshot()
         self.call("open_read_table", (*self.fields, C.POINTER(C.c_void_p)), *self.address, C.byref(handle))
         assert handle.value
         try:
             self.call("snapshot_info_handle", (C.c_void_p, C.POINTER(Snapshot)), handle, C.byref(data))
-            expected = [row for batch in BATCHES[self.name] for row in batch]
+            expected = [row for batch in batches[self.name] for row in batch]
             assert (data.epoch, data.rows, data.columns, data.width) == (
                 epoch, len(expected), len(self.columns) + 1, struct.calcsize(FORMATS[self.name]))
             records = []
@@ -154,11 +154,11 @@ def separate(fn, *args):
         return worker.submit(fn, *args).result(timeout=35)
 
 
-def transact(so, root, name):
+def transact(so, root, name, batches=BATCHES):
     table = Table(so, root, name)
     table.setup()
     receipts, total = [], 0
-    for epoch, batch in enumerate(BATCHES[name], 2):
+    for epoch, batch in enumerate(batches[name], 2):
         answer = table.write(batch)
         total += len(batch)
         assert answer == {"table": name, "epoch": epoch, "rows": total}
@@ -167,9 +167,9 @@ def transact(so, root, name):
     return receipts
 
 
-def reconcile(so, root, epochs):
-    headers = Table(so, root, HEAD).inspect(epochs[HEAD])
-    items = Table(so, root, LINES).inspect(epochs[LINES])
+def reconcile(so, root, epochs, batches=BATCHES):
+    headers = Table(so, root, HEAD).inspect(epochs[HEAD], batches)
+    items = Table(so, root, LINES).inspect(epochs[LINES], batches)
     totals = dict(headers)
     assert len(totals) == len(headers)
     lines = {key: {} for key in totals}
@@ -186,11 +186,11 @@ def reconcile(so, root, epochs):
             "rolled_back_ids_absent": True, "orphan_items": 0, "head_or_line_mismatches": 0}
 
 
-def seed(so, root):
+def seed(so, root, batches=BATCHES):
     root.mkdir()
-    receipts = [separate(transact, so, root, name) for name in TABLES]
-    first = separate(reconcile, so, root, EPOCHS)
-    assert separate(reconcile, so, root, EPOCHS) == first
+    receipts = [separate(transact, so, root, name, batches) for name in TABLES]
+    first = separate(reconcile, so, root, EPOCHS, batches)
+    assert separate(reconcile, so, root, EPOCHS, batches) == first
     return {"single_table_receipts": receipts, "single_table_rollbacks": 2,
             "independent_reopens": 2, "application_reconciliation": first,
             "cross_table_transaction_exercised": False}
