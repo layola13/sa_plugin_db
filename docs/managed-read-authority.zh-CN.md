@@ -98,4 +98,21 @@ cmp "$WORK/command.json" verification/evidence/managed-command-authority.json
 
 **仍然不能发布。** [SCI 当前安装记录](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/remote.zig#L120-L143)没有可验证的强制隔离，[正式加载](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/runtime_frontends.zig#L248-L261)仍会拒绝。这里使用编译到测试单元的可信代码，真实插件加载次数为 0。下一步须由受支持宿主建立强制隔离并核实当前实例的插件身份、执行策略和目录对象，然后从正式入口重跑上表及替换拒绝；不能用单元测试结果补写正式凭据。
 
-**另一项 DB 侧限制：** [现读入口](../src/published_status.zig#L228-L254)目前只接收零索引或单一唯一 u64 键（另有行宽、列数和类型限制）。[原生建第二索引成功](first-order-indexes.zh-CN.md)不代表同一张表可用受管现读。若要支持，最小独立步骤是在受信测试中先证明同一代已授权的完整行扫描能给出与原生读相同的结果，且不读未授权的辅助索引文件；未获证明前必须返回不可用，不向旧视图降级。
+## 第二个原生索引：已落地读取可用，现读明确不可用
+
+**没有放宽任何读取。** 在当前钉版上分别用原生 SDK 给两个新账本加一个辅助索引：金额唯一键 `i64` 或订单号与金额联合唯一键 `u64_i64_pair`。每本最初都有一个 `u64` 订单号主键，4 行、2 段。原生建索引回执均为第 4 代 4 行 2 段，前后行字节一致，未留下待处理日志。
+
+| [静态命令检查](../verification/evidence/managed-secondary-authority.json) | 303 号 | 999 号 |
+|---|---|---|
+| 第 3 代，仅主键，已落地和现读 | −120 分 | 真缺席 |
+| 第 4 代，加一个辅助索引，原生独立重开、已落地读取 | −120 分 | 真缺席 |
+| 第 4 代，加一个辅助索引，现读 | 不可用，退出码 1 | 同样不可用，不能当作缺席 |
+
+[测试](../verification/check_managed_secondary_authority.py)每种构建跑 16 个静态命令，12 次精确返回、4 次明确不可用且业务输出为空。原生读者在每组前后分别重开，核对全部订单、现有索引及查无记录。调用方与包策略仍各只声明 6 个已落地或 12 个现读对象，不含任何索引文件。只在每次独立测试命令存续期间，对本账本已核过摘要的索引文件统计 Linux 打开和读取事件，观察到 0 个。每种构建另在命令之后对相同文件做 24 次正常读取正对照，均观察到两种事件。目录与文件快照不变（不计读取时间）。这是受控测试的观察，不是通用文件访问隔离证明。
+
+**为何保留拒绝：** [现读准入](../src/published_status.zig#L228-L254)在请求共享锁视图前就排除了两个索引。[行扫描](../src/published_status.zig#L257-L338)本身依赖经摘要验证的列与日志，现有 [SCI 视图采集](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/project_db_append.zig#L475-L511)也不需要辅助索引文件。这使得将一个已知辅助键只视作元数据成为可评估的只读方向，不构成放行证据。当前测试没有执行双索引现读成功路径，不能由已落地读取推导出现读已验证。最小下一关须在不改变授权的前提下，单独约定有效主键和一个辅助键的列类型与组合、核对同一锁定代次和日志边界，并证明原生结果、缺权拒绝及无额外文件读取。不能让读取规则同时改变写入约束，更不能在现读不可用时自动回退。
+
+```sh
+python3 -B verification/check_managed_secondary_authority.py "$LIB" "$SCI" "$WORK" >"$WORK/secondary.json"
+cmp "$WORK/secondary.json" verification/evidence/managed-secondary-authority.json
+```

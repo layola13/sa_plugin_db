@@ -1,0 +1,210 @@
+{
+  "builds": [
+    "Debug",
+    "ReleaseSafe"
+  ],
+  "formal_calls": 0,
+  "per_build": {
+    "pair": {
+      "base": {
+        "index_objects": 1,
+        "managed": {
+          "checkpointed": {
+            "303": [
+              [
+                -120
+              ]
+            ],
+            "999": []
+          },
+          "current": {
+            "303": [
+              [
+                -120
+              ]
+            ],
+            "999": []
+          }
+        },
+        "native": {
+          "original": {
+            "epoch": 3,
+            "misses": [
+              999,
+              91001
+            ],
+            "rows_and_hits": 4,
+            "sha256": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b",
+            "sum_cents": 1785
+          },
+          "pair_hits": 0,
+          "selected_indexes": [
+            "u64"
+          ],
+          "signed_hits": 0,
+          "verified": [
+            4,
+            2,
+            3,
+            0
+          ]
+        }
+      },
+      "index_receipt": [
+        4,
+        2,
+        4,
+        0
+      ],
+      "with_secondary": {
+        "index_objects": 2,
+        "managed": {
+          "checkpointed": {
+            "303": [
+              [
+                -120
+              ]
+            ],
+            "999": []
+          },
+          "current": {
+            "303": "CurrentSnapshotUnavailable",
+            "999": "CurrentSnapshotUnavailable"
+          }
+        },
+        "native": {
+          "original": {
+            "epoch": 4,
+            "misses": [
+              999,
+              91001
+            ],
+            "rows_and_hits": 4,
+            "sha256": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b",
+            "sum_cents": 1785
+          },
+          "pair_hits": 4,
+          "selected_indexes": [
+            "u64",
+            "u64_i64_pair"
+          ],
+          "signed_hits": 0,
+          "verified": [
+            4,
+            2,
+            4,
+            0
+          ]
+        }
+      }
+    },
+    "signed": {
+      "base": {
+        "index_objects": 1,
+        "managed": {
+          "checkpointed": {
+            "303": [
+              [
+                -120
+              ]
+            ],
+            "999": []
+          },
+          "current": {
+            "303": [
+              [
+                -120
+              ]
+            ],
+            "999": []
+          }
+        },
+        "native": {
+          "original": {
+            "epoch": 3,
+            "misses": [
+              999,
+              91001
+            ],
+            "rows_and_hits": 4,
+            "sha256": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b",
+            "sum_cents": 1785
+          },
+          "pair_hits": 0,
+          "selected_indexes": [
+            "u64"
+          ],
+          "signed_hits": 0,
+          "verified": [
+            4,
+            2,
+            3,
+            0
+          ]
+        }
+      },
+      "index_receipt": [
+        4,
+        2,
+        4,
+        0
+      ],
+      "with_secondary": {
+        "index_objects": 2,
+        "managed": {
+          "checkpointed": {
+            "303": [
+              [
+                -120
+              ]
+            ],
+            "999": []
+          },
+          "current": {
+            "303": "CurrentSnapshotUnavailable",
+            "999": "CurrentSnapshotUnavailable"
+          }
+        },
+        "native": {
+          "original": {
+            "epoch": 4,
+            "misses": [
+              999,
+              91001
+            ],
+            "rows_and_hits": 4,
+            "sha256": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b",
+            "sum_cents": 1785
+          },
+          "pair_hits": 0,
+          "selected_indexes": [
+            "u64",
+            "i64"
+          ],
+          "signed_hits": 4,
+          "verified": [
+            4,
+            2,
+            4,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "per_build_counts": {
+    "commands": 16,
+    "exact_reads": 12,
+    "index_file_positive_controls": 24,
+    "index_open_or_access_events": 0,
+    "unavailable": 4
+  },
+  "pins": {
+    "db_src_tree": "4f2f7d3abfa12cc7184aed0e3a4c13987be40e5e",
+    "library_sha256": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+    "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
+    "sci": "79780b44851da24e4645309305debe830a0df9f7",
+    "sdk_names": 321
+  },
+  "scope": "static DB descriptor + SCI runtime broker; no formal loading"
+}

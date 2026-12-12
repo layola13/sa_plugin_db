@@ -20,11 +20,11 @@ const Case = struct {
     omit: ?struct { side: enum { caller, policy }, op: Op },
 };
 
-const Capture = struct {
+pub const Capture = struct {
     bytes: std.ArrayList(u8) = .empty,
     a: std.mem.Allocator,
 
-    fn stream(c: *Capture) api.HostStream {
+    pub fn stream(c: *Capture) api.HostStream {
         return .{ .ctx = c, .write_all = append };
     }
 
