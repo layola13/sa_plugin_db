@@ -10,9 +10,9 @@ const sci = @import("plugins");
 pub const Loaded = @typeInfo(@FieldType(@FieldType(sci.Runtime, "plugins"), "items")).pointer.child;
 pub const Policy = @FieldType(Loaded, "permission_policy");
 const Permission = @typeInfo(@FieldType(@FieldType(Policy, "fs_permissions"), "items")).pointer.child;
-const Op = @FieldType(Permission, "op");
+pub const Op = @FieldType(Permission, "op");
 const Entry = @typeInfo(@FieldType(sci.RuntimeAuthorizationInput, "project_entries")).pointer.child;
-const Grant = struct { leaf: []const u8, op: Op };
+pub const Grant = struct { leaf: []const u8, op: Op };
 const Intent = enum { read, advance };
 const Layer = enum { caller, policy };
 const Setup = struct {
@@ -81,9 +81,10 @@ fn directory(fd: i32) !linux.Statx {
     return s;
 }
 
-fn preflight(a: std.mem.Allocator, setup: Setup, comptime Next: type) !Next.Result {
+// Each fixture builds its own bounded plan from fixed roles. Only the
+// trusted harness supplies the two independent lists and an owned root.
+pub fn inScope(a: std.mem.Allocator, setup: anytype, plan: []const Grant, comptime Next: type) !Next.Result {
     const owned = try directory(setup.fd);
-    const plan = try requirements(a, setup.intent);
     var reads: std.ArrayList([]const u8) = .empty;
     var writes: std.ArrayList([]const u8) = .empty;
     var entries: std.ArrayList(Entry) = .empty;
@@ -136,29 +137,39 @@ fn preflight(a: std.mem.Allocator, setup: Setup, comptime Next: type) !Next.Resu
         if (!try policy.allowsFs(a, root, rule.op, label)) return .{ .denied = .{ .layer = .policy, .grant = rule } };
     }
 
-    // Only the seven current objects are ever read. No lookup of future
-    // entries, readiness flag or lock. The fixture's marker is checked first.
-    var sha = std.crypto.hash.sha2.Sha256.init(.{});
-    for (selected, 0..) |leaf, i| {
-        const bytes = try host.project_root_object.read(a, leaf);
-        if (i == 0) {
-            const wanted = "private-order-pilot.v1\n".* ++ std.fmt.bytesToHex(setup.owner, .lower) ++ "\n".*;
-            if (!std.mem.eql(u8, &wanted, bytes)) return error.OutsideFixture;
+    return Next.granted(a, &runtime, &policy, setup, plan.len);
+}
+
+fn Original(comptime Next: type) type {
+    return struct {
+        pub const Result = Next.Result;
+
+        pub fn granted(a: std.mem.Allocator, runtime: *sci.Runtime, policy: *const Policy, setup: Setup, n: usize) !Result {
+            // Only the seven current objects are ever read. No lookup of future
+            // entries, readiness flag or lock. The fixture's marker is checked first.
+            var sha = std.crypto.hash.sha2.Sha256.init(.{});
+            for (selected, 0..) |leaf, i| {
+                const bytes = try runtime.host_authorization.project_root_object.read(a, leaf);
+                if (i == 0) {
+                    const wanted = "private-order-pilot.v1\n".* ++ std.fmt.bytesToHex(setup.owner, .lower) ++ "\n".*;
+                    if (!std.mem.eql(u8, &wanted, bytes)) return error.OutsideFixture;
+                }
+                sha.update(leaf);
+                sha.update(&.{0});
+                var hash: [32]u8 = undefined;
+                std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
+                sha.update(&hash);
+            }
+            // Both policies and the checked directory are still alive for the
+            // optional compatibility check. Never hand a grant or FD to a plugin.
+            return Next.complete(a, runtime, policy, .{
+                .intent = setup.intent,
+                .each_layer = n,
+                .objects_read = selected.len,
+                .digest = std.fmt.bytesToHex(sha.finalResult(), .lower),
+            });
         }
-        sha.update(leaf);
-        sha.update(&.{0});
-        var hash: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
-        sha.update(&hash);
-    }
-    // Both policies and the checked directory are still alive for the
-    // optional compatibility check. Never hand a grant or FD to a plugin.
-    return Next.complete(a, &runtime, &policy, .{
-        .intent = setup.intent,
-        .each_layer = plan.len,
-        .objects_read = selected.len,
-        .digest = std.fmt.bytesToHex(sha.finalResult(), .lower),
-    });
+    };
 }
 
 pub fn run(comptime opt: []const u8, comptime Next: type) !void {
@@ -178,7 +189,7 @@ pub fn run(comptime opt: []const u8, comptime Next: type) !void {
     }
     if (n == input.len) return error.OutsideFixture;
     const setup = try std.json.parseFromSliceLeaky(Setup, a, input[0..n], .{});
-    const output = try std.json.Stringify.valueAlloc(a, try preflight(a, setup, Next), .{});
+    const output = try std.json.Stringify.valueAlloc(a, try inScope(a, setup, try requirements(a, setup.intent), Original(Next)), .{});
     try std.Io.File.stdout().writeStreamingAll(t.io, output);
 }
 
