@@ -37,3 +37,51 @@
 没有越过这些条件前，不接入[受管分发](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/plugin.zig#L870-L887)，不增加
 [命令](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/src/managed_dispatch.zig#L24-L45)，不将验证目录当作数据库。即使本项完成，
 替代 SQLite 仍须另过[发布清单 A 至 G](order-sqlite-exit-gate.zh-CN.md)。
+
+## 第一步进展：原生准备器已接入内部测试，未接入产品入口
+
+[实现](../src/order_prepare.zig)在[表引擎内部](../src/table.zig#L31502-L31532)
+复用了原有单列与复合唯一索引的形状校验、检索、编码和块摘要校验。
+[独立测试](../src/order_prepare_test.zig)用原生模式编译器构造 `TableMeta`，
+按真实的 8 字节定宽列和 16 / 24 字节索引项独立编码。订单 304 的两条明细故意按
+2、1 的物理次序存放。准备器还要确认每个业务键指向正确的物理行。
+
+* 限定上述两张表，各有且只有指定的唯一索引，单笔 1 至 64 条明细，两表各至多
+  65536 行且不超过自身容量。两张表的原始版本可以不同，但必须绑定同一根摘要。
+  本次基底由测试构造，没有从磁盘获取、锁定或授权生产根。
+* 输出只含基底标识、请求号与内容摘要、两表列增量和指向绝对行号的索引增量。
+  增量不是已经合并的整份索引，不能直接附加到任意旧索引尾部。准备函数不做 I/O。
+* SHA-256 输入是 ASCII `sa-db.order-append.v1`、一个零字节、订单号、带符号总分、
+  明细条数，以及按行号排序的每组（行号、带符号分值）。数值均为 8 字节小端。
+  请求号在摘要外单列。已知同号同内容返回 `MatchingRequest`，同号不同内容返回
+  `RequestConflict`，两者都不产生增量。调用方必须实际查证过请求状态；
+  准备器没有查询或承诺回执的能力，不能把不确定当作 `checked_absent`。
+
+[结果和版本](../verification/evidence/native-order-plan.json)：ReleaseSafe、Debug 各 3/3。
+每个构建运行 48 条轨迹、96 次准备；按四种结局在**测试私有副本**上保留或丢弃增量，
+各 12 次。检查完整业务行、索引项和原输入摘要。以另一套编码核对 305、306 和同额
+不同拆分的 3 份请求内容摘要。仅比既有 SQLite 参照的行数、合计与每类轨迹数，
+没有重跑 SQLite；没有实装跨表提交。
+
+```sh
+# Linux, Zig 0.17.0；WORK 为独立工作盘目录，../sci 为配套宿主源码。
+for mode in ReleaseSafe Debug; do
+  zig test -O "$mode" --cache-dir "$WORK/cache" --dep sio -Mroot=src/table.zig \
+    -Msio=../sci/src/sa_io.zig -lc --test-filter "native order prepare:"
+done
+# 在改动前后源码上分别执行，下述 OUT、CACHE 分别指向独立构建输出和缓存目录。
+zig build -j2 -Doptimize=ReleaseSafe --cache-dir "$CACHE" --prefix "$OUT"
+bash tests/check_abi_symbols.sh db.sai "$OUT/lib/libdb.so"
+bash tests/check_sal_facade.sh db.sai db.sal
+bash tests/check_manifest_layout.sh sap.json
+```
+
+| 核对项 | 结果 |
+| --- | --- |
+| 发行目标 Linux x86-64 | 改前、改后同配置及改后另用新项目缓存构建，三份库逐字节一致。321 个 `sa_db_*` 名称与声明、门面一致，另有 2 个插件描述符，共 323 个已定义动态导出。 |
+| 额外的 32 位编译检查 | 加 `-Dtarget=x86-linux-musl`，改前改后均为同 7 处 64 位原子操作编译错误，未生成库。32 位导出数未知，不是零，也不算通过。清单未声明此平台。 |
+| 默认入口与宿主 | 未改构建脚本、声明、门面、权限清单、分发或宿主。SCI `79780b44` 的 I/O 源文件与构建输入相同。 |
+
+**下一步仍不是开放写入。** 需要受信内部调用方提供经核准、同一代的两表捕获及请求查证状态，
+再把增量与既有键合并为完整候选，并保持旧读者不变。没有这些条件时，不能从独立单表快照
+拼接输入。根级持久决定、事务回执、检查点和恢复仍未交付。

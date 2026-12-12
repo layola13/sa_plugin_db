@@ -1,0 +1,130 @@
+{
+  "changed_sha256": {
+    "src/order_prepare.zig": "b4712048e47ca66b8b4ea4cb3b70223a9090141d37436e7658ba2adca7b4c1b8",
+    "src/order_prepare_test.zig": "0533f394421c1ecfa16a323c3e823e2b968e0d4fad88f58c54d03eca5ea68baa",
+    "src/table.zig": "e9127ed14763584c959c85d98601ecb360d8349d08625ff8d3e47060568e8acd"
+  },
+  "db_after": "ddef1f4f3e56aa77b21dcbf70b2a85d76359ea84",
+  "db_before": "9e8c12479d62130e09c4c168b22fbc7ab1426309",
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "linux_x86_64": {
+    "clean_is_new_project_cache": true,
+    "defined_dynamic_names": 323,
+    "equal_libraries_all_three": true,
+    "optimize": "ReleaseSafe",
+    "other_exports": [
+      "saasm_plugin_descriptor_v1",
+      "saasm_plugin_descriptor_v1_fn"
+    ],
+    "products": {
+      "clean": {
+        "exports_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+        "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+        "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d"
+      },
+      "post": {
+        "exports_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+        "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+        "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d"
+      },
+      "pre": {
+        "exports_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+        "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+        "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d"
+      }
+    },
+    "sa_db_names": 321,
+    "sa_facade_names": 321
+  },
+  "order_plans": {
+    "independent_content_sha256": {
+      "sale": "832fa20ee89d0f2e2836efc7b48e67e9a733c2f19d3eb88fd6924cf1c5af3c1a",
+      "split": "f76dec9d8c5d477bcb0f5beb61a279c64b6b02f7e1555e150876a8010df4e6de",
+      "zero": "a032e399d5d4e834b6d1a05eb948c853925cadfe100591b57ad2eaa1eef89ac1"
+    },
+    "logical_reference_sha256": "0d9f58cd93d91dc953d34d771b3bc09770d42da5b1c2bedebe90139e77bb0b84",
+    "modes": {
+      "Debug": {
+        "test_log_sha256": "b0de4fe8a02a4c98ea75cea12139a22de6d46648edb49c48b58a7e1dc3aac2b0",
+        "tests": [
+          "1/3 table.test.native order prepare: 48 schedules, signed column and index deltas...OK",
+          "2/3 table.test.native order prepare: request identity, duplicate keys and zero effects...OK",
+          "3/3 table.test.native order prepare: exact schema and selected base...OK"
+        ]
+      },
+      "ReleaseSafe": {
+        "test_log_sha256": "b0de4fe8a02a4c98ea75cea12139a22de6d46648edb49c48b58a7e1dc3aac2b0",
+        "tests": [
+          "1/3 table.test.native order prepare: 48 schedules, signed column and index deltas...OK",
+          "2/3 table.test.native order prepare: request identity, duplicate keys and zero effects...OK",
+          "3/3 table.test.native order prepare: exact schema and selected base...OK"
+        ]
+      }
+    },
+    "plans_per_schedule": 2,
+    "production_receipt_lookup": false,
+    "schedules_per_mode": 48,
+    "sqlite_reference_rerun": false,
+    "test_copy_only_outcomes": {
+      "commit/commit": {
+        "headers": 6,
+        "lines": 10,
+        "staging_orders": 12,
+        "total_cents": 2205
+      },
+      "commit/rollback": {
+        "headers": 5,
+        "lines": 9,
+        "staging_orders": 12,
+        "total_cents": 2205
+      },
+      "rollback/commit": {
+        "headers": 5,
+        "lines": 8,
+        "staging_orders": 12,
+        "total_cents": 1785
+      },
+      "rollback/rollback": {
+        "headers": 4,
+        "lines": 7,
+        "staging_orders": 12,
+        "total_cents": 1785
+      }
+    }
+  },
+  "scope": "pure internal preparation; no native commit, disk protocol, host call or deployment",
+  "unchanged_sha256": {
+    "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+    "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+    "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+    "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+    "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+    "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+    "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+  },
+  "x86_linux_musl": {
+    "after": "compile failed",
+    "before": "compile failed",
+    "executed": false,
+    "export_count": null,
+    "reason": "64-bit atomic operations on 32-bit target",
+    "same_diagnostics": true,
+    "shipping_manifest_target": false,
+    "src_table_zig_lines": [
+      732,
+      1455,
+      2077,
+      3481,
+      8521,
+      9020,
+      9695
+    ]
+  },
+  "zig": "0.17.0"
+}
