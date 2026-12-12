@@ -1,0 +1,138 @@
+{
+  "books": [
+    {
+      "book": "north",
+      "intervals": [
+        {
+          "generation": 2,
+          "other": "not_selected/busy",
+          "phase": "visible",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "c6d1e1ccf4b2945b6bd6755be84e1681ad5a8a16d0b101f26e01a3e3561fc8b5"
+        },
+        {
+          "generation": 2,
+          "other": "not_selected/busy",
+          "phase": "synced",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "c6d1e1ccf4b2945b6bd6755be84e1681ad5a8a16d0b101f26e01a3e3561fc8b5"
+        },
+        {
+          "generation": 2,
+          "other": "not_selected/busy",
+          "phase": "recorded",
+          "preexisting": "historical",
+          "receipt": "f3616f78858d765d2326b073a2b6a28f53812e732bdb89652d709b4f103c39d1",
+          "same_query": "confirmed",
+          "same_retry": "original",
+          "view": "c6d1e1ccf4b2945b6bd6755be84e1681ad5a8a16d0b101f26e01a3e3561fc8b5"
+        },
+        {
+          "generation": 3,
+          "other": "confirmed/original",
+          "phase": "visible",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1"
+        },
+        {
+          "generation": 3,
+          "other": "confirmed/original",
+          "phase": "synced",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1"
+        },
+        {
+          "generation": 3,
+          "other": "confirmed/original",
+          "phase": "recorded",
+          "preexisting": "historical",
+          "receipt": "17c3091890e9faaa5c4364710758d6aaf5a0909fc7a9a9ced7b7572d4ac348a3",
+          "same_query": "confirmed",
+          "same_retry": "original",
+          "view": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1"
+        }
+      ]
+    },
+    {
+      "book": "south",
+      "intervals": [
+        {
+          "generation": 2,
+          "other": "not_selected/busy",
+          "phase": "visible",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "abea7d376029a5e8216c5608d337ebb968307886e77972ff066720f693db3d77"
+        },
+        {
+          "generation": 2,
+          "other": "not_selected/busy",
+          "phase": "synced",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "abea7d376029a5e8216c5608d337ebb968307886e77972ff066720f693db3d77"
+        },
+        {
+          "generation": 2,
+          "other": "not_selected/busy",
+          "phase": "recorded",
+          "preexisting": "historical",
+          "receipt": "0d8c2e6c12a04736e9893fd0f66f3edcb453bb0cee0202c3022626a830ad8aba",
+          "same_query": "confirmed",
+          "same_retry": "original",
+          "view": "abea7d376029a5e8216c5608d337ebb968307886e77972ff066720f693db3d77"
+        },
+        {
+          "generation": 3,
+          "other": "confirmed/original",
+          "phase": "visible",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "4463309744bdc130ff306c8b5512bafccfd69de63e1bdd62c5d305095e7ddd7f"
+        },
+        {
+          "generation": 3,
+          "other": "confirmed/original",
+          "phase": "synced",
+          "preexisting": "historical",
+          "receipt": null,
+          "same_query": "unconfirmed",
+          "same_retry": "unconfirmed",
+          "view": "4463309744bdc130ff306c8b5512bafccfd69de63e1bdd62c5d305095e7ddd7f"
+        },
+        {
+          "generation": 3,
+          "other": "confirmed/original",
+          "phase": "recorded",
+          "preexisting": "historical",
+          "receipt": "cdbefada97c7e6e3f9d0bd9c1861e6cade510745911032b9749d33f4dd4d38ab",
+          "same_query": "confirmed",
+          "same_retry": "original",
+          "view": "4463309744bdc130ff306c8b5512bafccfd69de63e1bdd62c5d305095e7ddd7f"
+        }
+      ]
+    }
+  ],
+  "interruption_or_power_test": false,
+  "owner_record": "volatile independent test ledger",
+  "product_receipt": false,
+  "unchanged_during_each_barrier": true
+}
