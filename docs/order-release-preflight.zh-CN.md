@@ -1,13 +1,14 @@
 # 订单发布预检：原生结果匹配，正式受管读仍阻塞
 
 **重新核对：** [列事务修复](column-order-receipts.zh-CN.md)改动了实际引擎。库本身已变化，导出集合和普通恢复结果未变。预检退出 **3**，不是发版成功码。
-[预检脚本](../verification/check_order_release.py)限定 [DB 7006e9bf 的 src](https://github.com/layola13/sa_plugin_db/tree/7006e9bfe7578da1797c3c6e7b52ac0d3f2c7f69/src)
+[预检脚本](../verification/check_order_release.py)限定 [DB 6eaa5379 的 src](https://github.com/layola13/sa_plugin_db/tree/6eaa53790eeabdc98ced4088d99b4305f7e9f606/src)
 及 [SCI 79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。
 Linux x86-64、Zig 0.17.0、ReleaseSafe 新构建 5/5；发布库与[基线](../verification/evidence/order-pilot-authority.json)
-的摘要分别为 `f8944973…`、`199bbe83…`，321 个 SDK 名称与接口及门面一致，另有两个既有描述符。仅原生测试加载这个库，未安装或启动插件。
+的摘要分别为 `1067834e…`、`199bbe83…`，321 个 SDK 名称与接口及门面一致，另有两个既有描述符。仅原生测试加载这个库，未安装或启动插件。
 
 | 本次实际执行 | 每轮结果 |
 |---|---|
+| [行、列普通提交](column-order-receipts.zh-CN.md) | 独立运行，不计入预检退出码。六组指定交接；另有 12 本账同一事件放行，24 张回执、24 次独立重开，两项对照均逐行、逐索引核实。 |
 | [单表](../verification/check_order_release.py#L98-L147) | 核对 7 张回执、原始和更正后的关闭快照，分别恢复到新根。两条代次链 6→7→8、8→9→10。各自追加 108 单后，独立新读者已读到 648 行，原持有者仍是完整 540 行；共享订单分别为 −501、95502 分。逐行字节及每次扫描 1004 个索引命中/未命中检查与[原基线](../verification/evidence/closed-order-snapshot.json)一致。 |
 | [两张独立快照](../verification/check_order_release.py#L150-L168) | 表头和明细分别保存，按两个顺序恢复，每次独立重开两次。4 单、7 明细、1785 分，11 个命中、10 个未命中、无孤行，逐单与[原基线](../verification/evidence/closed-order-pair.json)一致。不是跨表原子备份。 |
 | [命令分类](../verification/order_release_routes.zig)和内存 SELECT | 8 族、9 条路由，包括 4 种表读；维护用的 verify、snapshot、restore 不属于受管命令。另过 2 条纯内存解析、持有与重新授权单测。不是正式 CLI 读。 |
@@ -39,3 +40,4 @@ python3 -B verification/check_order_release.py "$WORK/release/lib/libdb.so" "$SC
 范围不含全 SDK 行为、设备掉电、现场数据库或迁移。
 
 加入独占列暂存和持锁确认后，发布预检 JSON SHA-256：`5b3aebcef9a4140cf6cf5f0001644cf5e79eecb014894de6b35fdeeb4afbb914`。
+加入行列交接后，发布预检 JSON SHA-256：`34bcb90552f2a9cacb857d7825408ed8613e61821f4a306accfe6f8bd01f29f9`。与上一版相比仅库和源码标识变化。正式加载仍未获支持。
