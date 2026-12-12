@@ -1,0 +1,82 @@
+{
+  "cross_table_atomicity": false,
+  "current_epochs": {
+    "OrderLines_2026": 5,
+    "Orders_2026": 4
+  },
+  "current_review": {
+    "changes": [
+      {
+        "difference_cents": -100,
+        "historical": {
+          "cents": 1200,
+          "details": {
+            "1": 1500,
+            "2": -300
+          }
+        },
+        "latest": {
+          "cents": 1100,
+          "details": {
+            "1": 1400,
+            "2": -300
+          }
+        },
+        "order": 301
+      },
+      {
+        "difference_cents": 100,
+        "historical": {
+          "cents": 705,
+          "details": {
+            "1": 400,
+            "2": 300,
+            "3": 5
+          }
+        },
+        "latest": {
+          "cents": 805,
+          "details": {
+            "1": 500,
+            "2": 300,
+            "3": 5
+          }
+        },
+        "order": 304
+      }
+    ],
+    "net_cents": 0,
+    "status": "stopped",
+    "switch_allowed": false
+  },
+  "cutoff_sha256": "449e994976fc3c8fb036ab647afe8729b2ebf790ee79976f794daec81310316c",
+  "fresh_target_reopens": 2,
+  "held_original_preserved": true,
+  "historical_preflight": "matched:cutoff-only",
+  "incomplete_or_old_evidence": {
+    "changes": null,
+    "net_cents": null,
+    "status": "unverified",
+    "switch_allowed": false
+  },
+  "native_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "native_table_restores": 2,
+  "original_epochs": {
+    "OrderLines_2026": 4,
+    "Orders_2026": 3
+  },
+  "recovery": "restored-privately-not-activated",
+  "recovery_commands": 1,
+  "replays": 0,
+  "restored_epochs": {
+    "OrderLines_2026": 5,
+    "Orders_2026": 4
+  },
+  "source_unchanged_after_last_commit": true,
+  "subsequent_receipt_and_request_sha256": {
+    "OrderLines_2026": "c1e0e4f231b7901898b2ab012e42295ca3a297a25b2bbe51ccb22b659279d5ce",
+    "Orders_2026": "832da68539e9fa42f202f51ee48f0114bb824c4f43ed787e8d75c774f515e287"
+  },
+  "switches": 0,
+  "target_unchanged_after_restores": true
+}

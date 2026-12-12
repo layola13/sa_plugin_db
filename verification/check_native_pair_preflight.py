@@ -135,10 +135,10 @@ def restore(so, plan, target):
     for name in sequence:
         observed = separate(operation, so, target, name, "restore", EPOCHS[name])
         assert observed == dict(epoch=epochs[name], rows=sum(map(len, BATCHES[name])))
+    after = snapshot(target)
     for name in TABLES:
         status = separate(operation, so, target, name, "verify", epochs[name])
         catalog(target, name, status["epoch"], status["rows"])
-    after = snapshot(target)
     expected_totals = {row["id"]: row["cents"] for row in expected(plan.book, 0)["orders"]}
     for _ in range(2):
         result = separate(reconcile, so, target, epochs, orders(plan.book))
