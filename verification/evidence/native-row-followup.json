@@ -1,0 +1,65 @@
+{
+  "insert_receipt_fields": [
+    "rows",
+    "segments",
+    "epoch",
+    "locked"
+  ],
+  "observed": {
+    "earlier": {
+      "epoch": 2,
+      "misses": [
+        5001,
+        91001
+      ],
+      "rows_and_hits": 2,
+      "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+      "sum_cents": 1200
+    },
+    "extra_unchanged_reopens": 2,
+    "first_open_changed_files": true,
+    "full_reopen": {
+      "epoch": 4,
+      "misses": [
+        999,
+        91002
+      ],
+      "rows_and_hits": 111,
+      "sha256": "97e9ca1d58944953e6988b7bab9f9095de50dc77782bf6f37ca04f13532f155f",
+      "sum_cents": 151
+    },
+    "insert_row": [
+      111,
+      2,
+      4,
+      0
+    ],
+    "manifest_and_wal_bytes": {
+      "after_first_open": [
+        4,
+        0
+      ],
+      "after_insert": [
+        4,
+        4162
+      ],
+      "before_insert": [
+        2,
+        4162
+      ]
+    },
+    "tx_commit": {
+      "batch": 5,
+      "epoch": 3,
+      "rows": 110
+    }
+  },
+  "pins": {
+    "db_src_tree": "4f2f7d3abfa12cc7184aed0e3a4c13987be40e5e",
+    "library_sha256": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+    "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
+    "sci": "79780b44851da24e4645309305debe830a0df9f7",
+    "sdk_names": 321
+  },
+  "scope": "ordinary Linux single table, no interruption or fault"
+}
