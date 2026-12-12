@@ -1,0 +1,69 @@
+{
+  "accepted_receipts": 24,
+  "build": "1067834efb0e55cb9026fa816c657fdbc759602b7729558eac9e4fd60cfa60fe",
+  "cases": {
+    "coltx + coltx": {
+      "end_by_observed_order": {
+        "AB": {
+          "epoch": 4,
+          "misses": [
+            999
+          ],
+          "rows_and_hits": 16388,
+          "sha256": "4970a8ba27b9982903803ad9596a1e77b2979250c6858c6a95393ef7dd4fba24",
+          "sum_cents": 86857924
+        },
+        "BA": {
+          "epoch": 4,
+          "misses": [
+            999
+          ],
+          "rows_and_hits": 16388,
+          "sha256": "d2878b298ddf727bc0b9021158052adc7f3d5d1e1252fa123272d238ddf70b67",
+          "sum_cents": 86857924
+        }
+      },
+      "epochs_3_4": {
+        "AB": 2,
+        "BA": 2
+      }
+    },
+    "row + coltx": {
+      "end_by_observed_order": {
+        "BA": {
+          "epoch": 4,
+          "misses": [
+            999
+          ],
+          "rows_and_hits": 8303,
+          "sha256": "fa7c53a36e1db0c47725f5505fc500fb26cdd07a9189e79561a36abde25bfb1c",
+          "sum_cents": 70739616
+        }
+      },
+      "epochs_3_4": {
+        "BA": 4
+      }
+    },
+    "row + ingest_columns": {
+      "end_by_observed_order": {
+        "AB": {
+          "epoch": 4,
+          "misses": [
+            999
+          ],
+          "rows_and_hits": 8303,
+          "sha256": "a205925ec26495093a7dc5fd9f2d780fa894a92492b0ff0a3762c4a16b76e478",
+          "sum_cents": 70739616
+        }
+      },
+      "epochs_3_4": {
+        "AB": 4
+      }
+    }
+  },
+  "independent_reopens": 24,
+  "lock_order_forced": false,
+  "new_books": 12,
+  "power_failure_tested": false,
+  "same_release_event": true
+}
