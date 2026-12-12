@@ -49,3 +49,27 @@
 python3 -B verification/check_managed_read_authority.py "$LIB" "$SCI" "$WORK" >"$WORK/result.json"
 cmp "$WORK/result.json" verification/evidence/managed-read-authority.json
 ```
+
+## 初始化：标准输出、首次创建、替换
+
+这里比上面的 SELECT 单元多走了一层：[静态 ABI 单元](../verification/managed_init_authority.zig)
+调用 DB 的 [handle_command](../src/plugin.zig#L1024-L1082)，经过同一命令表、[runDbInit](../src/plugin.zig#L552-L585)
+及 SCI 的[实际读与发布处理](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/broker_runtime.zig#L517-L576)。
+没有动态加载或安装插件。调用方精确读、写授权由测试给出，创建和删除选项经宿主目录项解析器；包策略是独立的精确子集。不是完整 CLI 选项解析或正式沙箱验收。
+
+| 场景 | 调用方与策略各自需要 | 成功 | 缺一项拒绝 |
+|---|---|---:|---:|
+| 标准输出，生成接口前和已有接口后 | 读取 Orders_2026.sadb-schema | 2 | 4 |
+| 首次创建 Orders_2026.sai | 读 schema；写、创建该接口 | 1 | 6 |
+| 替换该接口 | 以上三项，加该接口的删除权 | 1 | 8 |
+
+[两种构建各 22 例](../verification/evidence/managed-init-authority.json)。
+每个拒绝都为命令退出码 1，明确报拒绝，没有成功输出。18 次拒绝与两次标准输出前后目录和所有对象不变。
+夹具单独把容量由 8 调至 16；只有一次授权替换后新打开才读到新版，先前持有的文件仍为原版。
+只观察到授权的接口和直接父目录变更。该项删除权用于替换一个目录项，不是递归删除许可。
+复用目录对象核对后，前述 SELECT 结果逐字节保持不变。
+
+```sh
+python3 -B verification/check_managed_init_authority.py "$LIB" "$SCI" "$WORK" >"$WORK/init.json"
+cmp "$WORK/init.json" verification/evidence/managed-init-authority.json
+```

@@ -71,12 +71,20 @@ def sources(repo, destination):
         target.write_bytes(payload)
 
 
-def build(work, mode):
-    exe = work / f"read-{mode}"
+def source_units(work, sci, name):
+    assert name in ("read", "init")
+    sources(REPO, work / "db")
+    sources(sci, work / "sci")
+    for path in ("managed_authority_fixture.zig", f"managed_{name}_authority.zig"):
+        shutil.copyfile(HERE / path, work / path)
+
+
+def build(work, mode, name="read", test_filter=FILTER):
+    exe = work / f"{name}-{mode}"
     cmd = ["zig", "test", "-O", mode, "--cache-dir", work / "zig-cache",
-           "--dep", "sio", "--dep", "plugin_api", "-Mroot=managed_read_authority.zig",
+           "--dep", "sio", "--dep", "plugin_api", f"-Mroot=managed_{name}_authority.zig",
            "-Msio=sci/sa_io.zig", "-Mplugin_api=db/plugin_api.zig",
-           "-lc", "--test-filter", FILTER, "--test-no-exec", f"-femit-bin={exe}"]
+           "-lc", "--test-filter", test_filter, "--test-no-exec", f"-femit-bin={exe}"]
     subprocess.run(cmd, cwd=work, check=True, timeout=360)
     return exe
 
@@ -150,9 +158,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="owned-read-contract-", dir=parent) as tmp:
         work = Path(tmp)
         summary = surfaces(lib, work)
-        sources(REPO, work / "db")
-        sources(sci, work / "sci")
-        shutil.copyfile(HERE / "managed_read_authority.zig", work / "managed_read_authority.zig")
+        source_units(work, sci, "read")
         area = work / "owned"
         project = area / "owned-read-authority"
         project.mkdir(parents=True)

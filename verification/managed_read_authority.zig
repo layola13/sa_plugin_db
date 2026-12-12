@@ -2,7 +2,7 @@
 //! pinned DB and SCI sources side by side; neither checkout is modified.
 //! No external inputs beyond the fixture owner's directory and case choices.
 const std = @import("std");
-const linux = std.os.linux;
+const fixture = @import("managed_authority_fixture.zig");
 const t = std.testing;
 const sci = @import("sci/plugins.zig");
 const types = @import("sci/plugins/plugin_types.zig");
@@ -32,23 +32,8 @@ const Case = struct {
     omit: ?struct { side: enum { caller, policy }, name: []const u8 },
 };
 
-fn directory(fd: i32) !linux.Statx {
-    if (fd < 3) return error.NoOwnedRoot;
-    var s: linux.Statx = undefined;
-    while (true) {
-        const rc = linux.statx(fd, "", linux.AT.EMPTY_PATH, .{ .TYPE = true, .INO = true, .MNT_ID = true }, &s);
-        switch (linux.errno(rc)) {
-            .INTR => continue,
-            .SUCCESS => break,
-            else => return error.NoOwnedRoot,
-        }
-    }
-    if (!s.mask.TYPE or !s.mask.INO or !s.mask.MNT_ID or !linux.S.ISDIR(s.mode)) return error.NoOwnedRoot;
-    return s;
-}
-
 fn read(a: std.mem.Allocator, job: Case) !void {
-    const owned = try directory(job.fd);
+    const owned = try fixture.directory(job.fd);
     try t.expectEqualStrings("owned-read-authority", std.fs.path.basename(job.root));
     const flag: []const u8 = if (job.mode == .current) "--current" else "--checkpointed";
     const value: []const u8 = switch (job.key) {
@@ -83,7 +68,7 @@ fn read(a: std.mem.Allocator, job: Case) !void {
     var runtime = try sci.Runtime.initWithAuthorization(a, .{ .project_root = job.root, .allow_read = reads.items });
     defer runtime.deinit();
     const host = &runtime.host_authorization;
-    const bound = try directory(host.project_root_object.fd orelse return error.NoOwnedRoot);
+    const bound = try fixture.directory(host.project_root_object.fd orelse return error.NoOwnedRoot);
     try t.expect(owned.ino == bound.ino and owned.mnt_id == bound.mnt_id and
         owned.dev_major == bound.dev_major and owned.dev_minor == bound.dev_minor);
     try t.expect(!host.dev_mode and !host.allow_read_declared and !host.allow_write_declared);
@@ -113,20 +98,5 @@ fn read(a: std.mem.Allocator, job: Case) !void {
 }
 
 test "owned current read authority: both policies authorize the exact plan" {
-    if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
-    const opt = t.environ.getPosix("SA_DB_READ_CONTRACT") orelse return error.NotEnabled;
-    try t.expectEqualStrings("owned-order-v1", opt);
-    var arena = std.heap.ArenaAllocator.init(t.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var line: [4096]u8 = undefined;
-    var len: usize = 0;
-    while (len < line.len) {
-        len += std.Io.File.stdin().readStreaming(t.io, &.{line[len..]}) catch |err| switch (err) {
-            error.EndOfStream => break,
-            else => return err,
-        };
-    }
-    if (len == line.len) return error.OutsideFixture;
-    try read(a, try std.json.parseFromSliceLeaky(Case, a, line[0..len], .{}));
+    try fixture.run("owned-order-v1", Case, read);
 }

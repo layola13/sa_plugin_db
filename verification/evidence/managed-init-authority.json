@@ -1,0 +1,54 @@
+{
+  "actual_grant_sources": [
+    "caller",
+    "policy"
+  ],
+  "builds": [
+    "Debug",
+    "ReleaseSafe"
+  ],
+  "common": {
+    "allowed": {
+      "create": 1,
+      "replace": 1,
+      "stream": 2
+    },
+    "cases": 22,
+    "cases_sha256": "d4fe46a6ca9d4ae63b553f8ad90dd3d1cfbc397f05f17246e0b76c6dd501e013",
+    "denied": 18,
+    "held_prior_object": true,
+    "omitted_per_policy_source": {
+      "create": 3,
+      "replace": 4,
+      "stream": 2
+    },
+    "prior_sha256": "81dd7c66e7fe7efe75409cee405d6025926a7f7e3cc53ea800e36aa2ca0563bf",
+    "replacement_sha256": "de8ea647b8cf38817e23257988f44e179cc6c7a09bbc7f1c3bb63a27f323229a",
+    "zero_change_checks": 20
+  },
+  "formal_calls": 0,
+  "pins": {
+    "db_src_tree": "6ad7072331463e55a0edacb962964d10ac073bd6",
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
+    "sci": "79780b44851da24e4645309305debe830a0df9f7",
+    "sdk_names": 321
+  },
+  "required": {
+    "create": [
+      "read",
+      "write",
+      "create"
+    ],
+    "replace": [
+      "read",
+      "write",
+      "create",
+      "delete"
+    ],
+    "stream": [
+      "read"
+    ]
+  },
+  "scope": "static command descriptor plus runtime broker; not installed"
+}
