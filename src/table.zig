@@ -31535,3 +31535,6 @@ test "native order prepare: exact schema and selected base" {
 test "native order prepare: complete private images and reverse business keys" {
     try OrderPrepareChecks.candidates();
 }
+test "native order prepare: one pending decision for a checked pair" {
+    try OrderPrepareChecks.pending();
+}

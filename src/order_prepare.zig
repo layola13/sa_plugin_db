@@ -27,21 +27,44 @@ pub fn ForIndex(comptime ix: type) type {
         pub const Part = union(enum) { order: Header, line: Line };
         pub const Version = struct { epoch: u64, rows: u64, schema_sha: Digest };
         pub const Base = struct {
+            database_sha: Digest,
             selected_sha: Digest,
             generation: u64,
             orders: Version,
             details: Version,
         };
         pub const Capture = struct {
+            database_sha: Digest,
             selected_sha: Digest,
             meta: *const db.TableMeta,
             columns: []const db.RawColumnBytes, // verified, flattened, in physical row order
             index: []const u8,
         };
         pub const Identity = struct { number: u64, content_sha: Digest };
-        // Selecting a matching request is the owner's job; missing or
-        // uncertain evidence is never implicitly interpreted as absence.
-        pub const Prior = union(enum) { checked_absent, known: Identity };
+        // Bind the request lookup to the same selected owner, generation
+        // and request number as the input captures. This is supplied evidence,
+        // not a receipt lookup or an authorization decision.
+        pub const Prior = union(enum) { unverified, unavailable, uncertain, checked_absent, known: Identity };
+        pub const Check = struct {
+            parent: Base,
+            number: u64,
+            prior: Prior,
+
+            fn confirm(self: Check, request: Identity) !void {
+                if (self.number != request.number) return error.DifferentRequest;
+                switch (self.prior) {
+                    .unverified => return error.UnverifiedReceipt,
+                    .unavailable => return error.ReceiptUnavailable,
+                    .uncertain => return error.ReceiptUncertain,
+                    .known => |old| {
+                        if (old.number != request.number) return error.DifferentRequest;
+                        if (!std.meta.eql(old.content_sha, request.content_sha)) return error.RequestConflict;
+                        return error.MatchingRequest;
+                    },
+                    .checked_absent => {},
+                }
+            }
+        };
         pub const Plan = struct {
             base: Base,
             request: Identity,
@@ -73,7 +96,8 @@ pub fn ForIndex(comptime ix: type) type {
             const name = if (pair) "OrderLines_2026" else "Orders_2026";
             const names: []const []const u8 = if (pair) &.{ "ORDERID", "LINE", "CENTS" } else &.{ "ID", "TOTAL" };
             const meta = input.meta;
-            if (!std.meta.eql(base.selected_sha, input.selected_sha) or meta.epoch != version.epoch or
+            if (!std.meta.eql(base.database_sha, input.database_sha) or
+                !std.meta.eql(base.selected_sha, input.selected_sha) or meta.epoch != version.epoch or
                 meta.row_count != version.rows) return error.DifferentBase;
             if (meta.locked) return error.Locked;
             if (!std.mem.eql(u8, meta.magic, "sa-db-table-meta") or meta.version != 1 or
@@ -132,7 +156,8 @@ pub fn ForIndex(comptime ix: type) type {
             return index;
         }
 
-        pub fn prepare(base: Base, orders: Capture, details: Capture, number: u64, prior: Prior, parts: []const Part) !Plan {
+        pub fn prepare(observed: Check, orders: Capture, details: Capture, parts: []const Part) !Plan {
+            const base = observed.parent;
             if (parts.len < 2 or parts.len > max_lines + 1) return error.OutsidePlan;
             const n = parts.len - 1;
             var head: ?Header = null;
@@ -176,14 +201,8 @@ pub fn ForIndex(comptime ix: type) type {
             if (total != h.total) return error.ConstraintViolation;
             var sha: Digest = undefined;
             hash.final(&sha);
-            switch (prior) {
-                .known => |old| {
-                    if (old.number != number) return error.DifferentRequest;
-                    if (!std.meta.eql(old.content_sha, sha)) return error.RequestConflict;
-                    return error.MatchingRequest;
-                },
-                .checked_absent => {},
-            }
+            const identity = Identity{ .number = observed.number, .content_sha = sha };
+            try observed.confirm(identity);
             if (base.orders.rows == @min(max_base_rows, orders.meta.max_rows) or
                 n > @min(max_base_rows, details.meta.max_rows) - base.details.rows)
                 return error.OutsidePlan;
@@ -195,7 +214,7 @@ pub fn ForIndex(comptime ix: type) type {
             // or an instruction to append bytes to an existing index file.
             var result = std.mem.zeroes(Plan);
             result.base = base;
-            result.request = .{ .number = number, .content_sha = sha };
+            result.request = identity;
             result.line_count = n;
             put(u64, &result.order_columns[0], 0, h.id);
             put(i64, &result.order_columns[1], 0, h.total);
@@ -218,26 +237,102 @@ pub fn ForIndex(comptime ix: type) type {
             };
         }
 
-        // Both complete images live in the same private allocation. No
-        // selected-generation token or permission to publish is manufactured.
+        fn numberBytes(hash: *Sha256, v: u64) void {
+            var bytes: [8]u8 = undefined;
+            put(u64, &bytes, 0, v);
+            hash.update(&bytes);
+        }
+
+        fn field(hash: *Sha256, bytes: []const u8) void {
+            numberBytes(hash, @intCast(bytes.len));
+            hash.update(bytes);
+        }
+
+        // Each domain specifies its exact column types/order and unique
+        // index layout. Hash the *full* physical bytes, not just the delta,
+        // and never hash struct padding, pointer values or unused capacity.
+        fn imageDigest(comptime role: Role, schema_sha: Digest, image: Image(if (role == .orders) 2 else 3)) !Digest {
+            const pair = role == .details;
+            const idx = image.index;
+            if (!idx.unique or idx.store_name != null or idx.column_index != 0 or
+                idx.column_index2 != (if (pair) @as(?u64, 1) else null) or
+                !std.mem.eql(u8, idx.kind, if (pair) "u64_pair" else "u64")) return error.CandidateMismatch;
+            var sha = Sha256.init(.{});
+            sha.update(if (pair) "sa-db.order-line-image.v1\x00" else "sa-db.order-head-image.v1\x00");
+            sha.update(&schema_sha);
+            numberBytes(&sha, image.rows);
+            for (image.columns) |col| field(&sha, col.bytes);
+            field(&sha, idx.entries);
+            return sha.finalResult();
+        }
+
+        // An immutable in-memory proposal, never a commit receipt. There is
+        // no path to obtain or validate an independent single-table decision.
+        const Pending = struct {
+            parent: Base,
+            next_generation: u64,
+            request: Identity,
+            orders_sha: Digest,
+            details_sha: Digest,
+            decision_sha: Digest,
+
+            fn bind(parent: Base, request: Identity, orders: Image(2), details: Image(3)) !Pending {
+                const next = std.math.add(u64, parent.generation, 1) catch return error.NoNextGeneration;
+                const heads = try imageDigest(.orders, parent.orders.schema_sha, orders);
+                const lines = try imageDigest(.details, parent.details.schema_sha, details);
+                var sha = Sha256.init(.{});
+                sha.update("sa-db.pending-order-root.v1\x00");
+                sha.update(&parent.database_sha);
+                sha.update(&parent.selected_sha);
+                numberBytes(&sha, parent.generation);
+                for ([_]Version{ parent.orders, parent.details }) |version| {
+                    numberBytes(&sha, version.epoch);
+                    numberBytes(&sha, version.rows);
+                    sha.update(&version.schema_sha);
+                }
+                numberBytes(&sha, next);
+                sha.update(&heads);
+                sha.update(&lines);
+                numberBytes(&sha, request.number);
+                sha.update(&request.content_sha);
+                return .{
+                    .parent = parent,
+                    .next_generation = next,
+                    .request = request,
+                    .orders_sha = heads,
+                    .details_sha = lines,
+                    .decision_sha = sha.finalResult(),
+                };
+            }
+
+            // Require a current, explicit observation. Compare complete
+            // freshly hashed images, not pointer identities or cached tags.
+            pub fn verify(self: *const Pending, current: Check, candidate: *const Candidate) !void {
+                if (!std.meta.eql(self.parent, current.parent)) return error.StaleParent;
+                try current.confirm(self.request);
+                const pair = candidate.view;
+                const fresh = try bind(pair.pending.parent, pair.pending.request, pair.orders, pair.details);
+                if (!std.meta.eql(fresh, pair.pending) or !std.meta.eql(fresh, self.*)) return error.CandidateMismatch;
+            }
+        };
+
+        const Pair = struct { orders: Image(2), details: Image(3), pending: Pending };
+        // The one const view and its storage have the same lifetime.
         pub const Candidate = struct {
             owner: std.heap.ArenaAllocator,
-            base: Base,
-            request: Identity,
-            orders: Image(2),
-            details: Image(3),
+            view: *const Pair,
 
             pub fn deinit(self: *Candidate) void {
                 self.owner.deinit();
                 self.* = undefined;
             }
             pub fn orderCents(self: *const Candidate, id: u64) ?i64 {
-                const hit = ix.lookup_single(self.orders.index, id);
-                return if (hit.found) @as(i64, @bitCast(key(self.orders.columns[1].bytes, @intCast(hit.row_index)))) else null;
+                const hit = ix.lookup_single(self.view.orders.index, id);
+                return if (hit.found) @as(i64, @bitCast(key(self.view.orders.columns[1].bytes, @intCast(hit.row_index)))) else null;
             }
             pub fn lineCents(self: *const Candidate, id: u64, line: u64) ?i64 {
-                const hit = ix.lookup_pair(self.details.index, id, line);
-                return if (hit.found) @as(i64, @bitCast(key(self.details.columns[2].bytes, @intCast(hit.row_index)))) else null;
+                const hit = ix.lookup_pair(self.view.details.index, id, line);
+                return if (hit.found) @as(i64, @bitCast(key(self.view.details.columns[2].bytes, @intCast(hit.row_index)))) else null;
             }
         };
 
@@ -263,14 +358,20 @@ pub fn ForIndex(comptime ix: type) type {
 
         // Prepare and consume in one call: no arbitrary or stale delta can
         // be passed in independently. The caller owns one result or neither.
-        pub fn materialize(allocator: std.mem.Allocator, base: Base, orders: Capture, details: Capture, number: u64, prior: Prior, parts: []const Part) !Candidate {
-            const plan = try prepare(base, orders, details, number, prior, parts);
+        pub fn materialize(allocator: std.mem.Allocator, observed: Check, orders: Capture, details: Capture, parts: []const Part) !Candidate {
+            const plan = try prepare(observed, orders, details, parts);
             var owner = std.heap.ArenaAllocator.init(allocator);
             errdefer owner.deinit();
             const a = owner.allocator();
             const head = try assemble(2, a, orders, plan.orderColumns(), &plan.order_index, 1);
             const lines = try assemble(3, a, details, plan.detailColumns(), plan.detailIndex(), @intCast(plan.line_count));
-            return .{ .owner = owner, .base = plan.base, .request = plan.request, .orders = head, .details = lines };
+            const pair = try a.create(Pair);
+            pair.* = .{
+                .orders = head,
+                .details = lines,
+                .pending = try Pending.bind(plan.base, plan.request, head, lines),
+            };
+            return .{ .owner = owner, .view = pair };
         }
     };
 }

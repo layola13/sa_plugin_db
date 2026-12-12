@@ -87,6 +87,12 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             .{ .line = .{ .order = 306, .number = 1, .cents = 0 } },
         };
 
+        const split = [_]P.Part{
+            sale[0],
+            .{ .line = .{ .order = 305, .number = 1, .cents = 520 } },
+            .{ .line = .{ .order = 305, .number = 2, .cents = -100 } },
+        };
+
         fn capture(a: Allocator, comptime pair: bool, rows: anytype, selected: [32]u8, epoch: u64) !P.Capture {
             const name = if (pair) "OrderLines_2026" else "Orders_2026";
             const width = if (pair) 3 else 2;
@@ -126,7 +132,7 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             });
             meta.indexes[0].bytes = ix.len;
             meta.indexes[0].sha256 = try a.dupe(u8, &std.fmt.bytesToHex(hash(ix), .lower));
-            return .{ .selected_sha = selected, .meta = meta, .columns = cols, .index = ix };
+            return .{ .database_sha = hash("ordinary order fixture"), .selected_sha = selected, .meta = meta, .columns = cols, .index = ix };
         }
 
         const Fixture = struct {
@@ -139,6 +145,7 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 // Synthetic owner token, not a production root encoding.
                 const selected = hash(&.{ @intCast(data.count), @intCast(data.lines) });
                 const base: P.Base = .{
+                    .database_sha = hash("ordinary order fixture"),
                     .selected_sha = selected,
                     .generation = generation,
                     .orders = .{ .epoch = 3 + generation, .rows = data.count, .schema_sha = hash(header_source) },
@@ -150,8 +157,14 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                     .details = try capture(a, true, data.details[0..data.lines], selected, base.details.epoch),
                 };
             }
+            fn observation(self: *const @This(), number: u64, prior: P.Prior) P.Check {
+                return .{ .parent = self.base, .number = number, .prior = prior };
+            }
+            fn image(self: *const @This(), current: P.Check, parts: []const P.Part) !P.Candidate {
+                return P.materialize(t.allocator, current, self.orders, self.details, parts);
+            }
             fn plan(self: *const @This(), number: u64, prior: P.Prior, parts: []const P.Part) !P.Plan {
-                return P.prepare(self.base, self.orders, self.details, number, prior, parts);
+                return P.prepare(self.observation(number, prior), self.orders, self.details, parts);
             }
             fn fingerprint(self: *const @This(), a: Allocator) ![32]u8 {
                 var sha = Sha.init(.{});
@@ -166,9 +179,10 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             }
         };
 
+        const six = [_][3]usize{ .{ 0, 1, 2 }, .{ 0, 2, 1 }, .{ 1, 0, 2 }, .{ 1, 2, 0 }, .{ 2, 0, 1 }, .{ 2, 1, 0 } };
+        const two = [_][2]usize{ .{ 0, 1 }, .{ 1, 0 } };
+
         pub fn schedules() !void {
-            const six = [_][3]usize{ .{ 0, 1, 2 }, .{ 0, 2, 1 }, .{ 1, 0, 2 }, .{ 1, 2, 0 }, .{ 2, 0, 1 }, .{ 2, 1, 0 } };
-            const two = [_][2]usize{ .{ 0, 1 }, .{ 1, 0 } };
             var counts: [4]usize = @splat(0);
             for (six) |s| for (two) |z| {
                 for (0..4) |outcome| {
@@ -209,11 +223,6 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             const start = try Fixture.make(a, .{});
             const before = try start.fingerprint(a);
             const first = try start.plan(8305, .checked_absent, &sale);
-            const split = [_]P.Part{
-                sale[0],
-                .{ .line = .{ .order = 305, .number = 1, .cents = 520 } },
-                .{ .line = .{ .order = 305, .number = 2, .cents = -100 } },
-            };
             const alternative = try start.plan(8305, .checked_absent, &split);
             try t.expectEqualStrings(split_sha, &std.fmt.bytesToHex(alternative.request.content_sha, .lower));
             try t.expectError(error.ConstraintViolation, start.plan(8305, .checked_absent, &.{ sale[0], sale[1], sale[1] }));
@@ -282,8 +291,8 @@ pub fn Suite(comptime P: type, comptime init: type) type {
         }
         fn checkView(a: Allocator, candidate: *const P.Candidate, ledger: Ledger) !void {
             const independent = try Fixture.make(a, ledger);
-            try compareImage(independent.orders, candidate.orders);
-            try compareImage(independent.details, candidate.details);
+            try compareImage(independent.orders, candidate.view.orders);
+            try compareImage(independent.details, candidate.view.details);
             // Distinguish a legitimate zero from a missing ID, including
             // keys on either side of the out-of-order insertion.
             for ([_]u64{ 300, 301, 302, 303, 304, 305, 306, 307 }) |id| {
@@ -313,27 +322,27 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 const first_rows = expectedLedger(reverse, 1);
                 const final_rows = expectedLedger(reverse, 2);
                 var final = blk: {
-                    var held = try P.materialize(t.allocator, source.base, source.orders, source.details, first_id, .checked_absent, if (reverse) &zero else &sale);
+                    var held = try source.image(source.observation(first_id, .checked_absent), if (reverse) &zero else &sale);
                     defer held.deinit();
-                    try t.expectEqualDeep(source.base, held.base);
-                    try t.expectEqual(first_id, held.request.number);
+                    try t.expectEqualDeep(source.base, held.view.pending.parent);
+                    try t.expectEqual(first_id, held.view.pending.request.number);
                     try checkView(a, &held, first_rows);
 
                     // Only this test provides the hypothetical next selection.
                     // Borrow the actual materialized columns and index images,
                     // with schema and digests from an independently made oracle.
                     var current = try Fixture.make(a, first_rows);
-                    current.orders.columns = &held.orders.columns;
-                    current.orders.index = held.orders.index.entries;
-                    current.details.columns = &held.details.columns;
-                    current.details.index = held.details.index.entries;
+                    current.orders.columns = &held.view.orders.columns;
+                    current.orders.index = held.view.orders.index.entries;
+                    current.details.columns = &held.view.details.columns;
+                    current.details.index = held.view.details.index.entries;
                     const before = try current.fingerprint(a);
                     const parts: []const P.Part = if (reverse) &sale else &zero;
-                    var next = try P.materialize(t.allocator, current.base, current.orders, current.details, second_id, .checked_absent, parts);
+                    var next = try current.image(current.observation(second_id, .checked_absent), parts);
                     errdefer next.deinit();
-                    try t.expectEqualDeep(current.base, next.base);
-                    try t.expectEqual(second_id, next.request.number);
-                    try t.expectEqualStrings(if (reverse) sale_sha else zero_sha, &std.fmt.bytesToHex(next.request.content_sha, .lower));
+                    try t.expectEqualDeep(current.base, next.view.pending.parent);
+                    try t.expectEqual(second_id, next.view.pending.request.number);
+                    try t.expectEqualStrings(if (reverse) sale_sha else zero_sha, &std.fmt.bytesToHex(next.view.pending.request.content_sha, .lower));
                     try checkView(a, &next, final_rows);
                     try checkView(a, &held, first_rows);
                     try t.expectEqual(before, try current.fingerprint(a));
@@ -345,6 +354,91 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 try checkView(a, &final, final_rows);
                 try t.expectEqual(original, try source.fingerprint(a));
             }
+        }
+
+        // The vectors come from verification/check_pending_order_vectors.py,
+        // a separate row-to-image encoder with no dependency on the native DB.
+        fn digestEqual(expected: []const u8, got: [32]u8) !void {
+            try t.expectEqualStrings(expected, &std.fmt.bytesToHex(got, .lower));
+        }
+
+        pub fn pending() !void {
+            var arena = std.heap.ArenaAllocator.init(t.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const base = try Fixture.make(a, .{});
+            const before = try base.fingerprint(a);
+            const proof = base.observation(8305, .checked_absent);
+            var original = try base.image(proof, &sale);
+            defer original.deinit();
+            const decision = &original.view.pending;
+            try t.expectEqualDeep(base.base, decision.parent);
+            try t.expectEqual(@as(u64, 1), decision.next_generation);
+            try digestEqual("370fb5130e4459564a9e57bb768db63fa3ae299dd18656ac233233891e171204", decision.orders_sha);
+            try digestEqual("1183a6b0661c1168b645c97fcb8b2e27e7b371c46775cadb4f44f0bfe3b33812", decision.details_sha);
+            try digestEqual("219a19e782887d858bd1229b1e5fbc4b56a71d4a6eb6f0de6c67e643fcd61218", decision.decision_sha);
+            try decision.verify(proof, &original);
+            for (six) |s| {
+                var same = try base.image(proof, &.{ sale[s[0]], sale[s[1]], sale[s[2]] });
+                defer same.deinit();
+                try decision.verify(proof, &same);
+                try t.expectEqualDeep(decision.*, same.view.pending);
+            }
+            const second = base.observation(8306, .checked_absent);
+            for (two) |z| {
+                var same = try base.image(second, &.{ zero[z[0]], zero[z[1]] });
+                defer same.deinit();
+                try same.view.pending.verify(second, &same);
+                try digestEqual("b44040b2ac9ff02643ac0d6cbd3d413fcbc698337e9fd461fb003c3c4db08d25", same.view.pending.decision_sha);
+            }
+
+            // Both are legitimate orders with the same header and total.
+            // One identical participant is insufficient to validate a pair.
+            var different = try base.image(proof, &split);
+            defer different.deinit();
+            try t.expectEqual(decision.orders_sha, different.view.pending.orders_sha);
+            try t.expect(!std.meta.eql(decision.details_sha, different.view.pending.details_sha));
+            try digestEqual("4c4427572978a8be9fbd4c6e6f48c65510d185645eb15eee5b75999143eef334", different.view.pending.decision_sha);
+            try t.expectError(error.CandidateMismatch, decision.verify(proof, &different));
+            // Same two images, same request content, different request ID.
+            const another = base.observation(9305, .checked_absent);
+            var renamed = try base.image(another, &sale);
+            defer renamed.deinit();
+            try t.expectEqual(decision.orders_sha, renamed.view.pending.orders_sha);
+            try t.expectEqual(decision.details_sha, renamed.view.pending.details_sha);
+            try t.expectEqual(decision.request.content_sha, renamed.view.pending.request.content_sha);
+            try digestEqual("d4bc5a251526e06872e0f79c63cb9bec845518c74d7adb82b190dbaf26030d97", renamed.view.pending.decision_sha);
+            try t.expectError(error.DifferentRequest, decision.verify(another, &original));
+            try t.expectError(error.CandidateMismatch, decision.verify(proof, &renamed));
+
+            const later = try Fixture.make(a, expectedLedger(true, 1));
+            try t.expectError(error.StaleParent, decision.verify(later.observation(8305, .checked_absent), &original));
+            var sibling = base;
+            const db_id = hash("separate order fixture");
+            sibling.base.database_sha = db_id;
+            sibling.orders.database_sha = db_id;
+            sibling.details.database_sha = db_id;
+            const other = sibling.observation(8305, .checked_absent);
+            var separate = try sibling.image(other, &sale);
+            defer separate.deinit();
+            try t.expect(!std.meta.eql(decision.decision_sha, separate.view.pending.decision_sha));
+            try t.expectError(error.StaleParent, decision.verify(other, &original));
+
+            const outcomes = [_]struct { prior: P.Prior, expected: anyerror }{
+                .{ .prior = .unverified, .expected = error.UnverifiedReceipt },
+                .{ .prior = .unavailable, .expected = error.ReceiptUnavailable },
+                .{ .prior = .uncertain, .expected = error.ReceiptUncertain },
+                .{ .prior = .{ .known = decision.request }, .expected = error.MatchingRequest },
+                .{ .prior = .{ .known = different.view.pending.request }, .expected = error.RequestConflict },
+            };
+            for (outcomes) |case| {
+                const current = base.observation(8305, case.prior);
+                try t.expectError(case.expected, base.image(current, &sale));
+                try t.expectError(case.expected, decision.verify(current, &original));
+            }
+            try decision.verify(proof, &original);
+            try checkView(a, &original, expectedLedger(false, 1));
+            try t.expectEqual(before, try base.fingerprint(a));
         }
     };
 }
