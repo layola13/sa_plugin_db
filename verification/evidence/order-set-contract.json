@@ -1,0 +1,52 @@
+{
+  "activation_allowed": false,
+  "command_sha256": "0c85564b8d29c5f7d161b5b2d7d2381ef743aacb6f68cf3b0a46cfa2da41ee68",
+  "native_setup_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "new_books": {
+    "Batch_72": {
+      "file_counts": {
+        "OrderLines_2026": 15,
+        "Orders_2026": 5
+      },
+      "receipt_sha256": "fd8d1f522d34a92188d961f2e2ada5913fd456eb082314e330f96d49b3b8d9b1",
+      "row_counts": {
+        "OrderLines_2026": 10,
+        "Orders_2026": 6
+      },
+      "table_cutoffs": {
+        "OrderLines_2026": 5,
+        "Orders_2026": 2
+      }
+    },
+    "Studio-241": {
+      "file_counts": {
+        "OrderLines_2026": 9,
+        "Orders_2026": 9
+      },
+      "receipt_sha256": "b212d9de017acfc060e9716b1d02996bd109455adeeb9d2d3faa7cb4961c8fc6",
+      "row_counts": {
+        "OrderLines_2026": 9,
+        "Orders_2026": 5
+      },
+      "table_cutoffs": {
+        "OrderLines_2026": 3,
+        "Orders_2026": 4
+      }
+    }
+  },
+  "new_choices": {
+    "anchors-disagree": 2,
+    "different-catalog": 2,
+    "different-receipts": 8,
+    "historical-bytes-only": 2,
+    "missing-owner-evidence": 14,
+    "not-one-anchored-set": 6,
+    "unavailable-or-unsupported-input": 2
+  },
+  "offline_inputs_unchanged": true,
+  "previous_command_sha256": "f5ce355bfb37439ea76ecba3861035111a98f3ba8fc9147a728904a0a0dbe21e",
+  "previous_exact_stdout_and_code": 32,
+  "reference_sha256": "b448dd8c0eb92d70d1d3c15f2da88d82210310a3dd49a1ded9290e99c67182de",
+  "replays": 0,
+  "restores": 0
+}
