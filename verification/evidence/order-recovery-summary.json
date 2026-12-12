@@ -1,0 +1,180 @@
+{
+  "automatic_retry": false,
+  "books": [
+    {
+      "accepted_ledger_sha256": "5d23da195f961ab57b05f42164bc16cd84200efa7e61e35ade3f3b738060de35",
+      "backup_set_sha256": "53295b1182d56317b7210b055fedf860f66ac8ae180dd33a4feaf9c46d7cad44",
+      "book": "morning",
+      "confirmed_generation": 2,
+      "current_comparison": {
+        "automatic_retry": false,
+        "orders": [
+          {
+            "accepted_receipt_sha256": "9715d778f20df0eccda5bd24fb3c7bd444044beac4f933ed45b05a08a88d69e2",
+            "backup_cents": 687,
+            "ledger_cents": 687,
+            "line_cents": [
+              850,
+              -163
+            ],
+            "order_id": 9573777015,
+            "reason": "receipt_and_rows_match",
+            "request": 1229,
+            "signed_delta_cents": 0,
+            "status": "matched"
+          },
+          {
+            "accepted_receipt_sha256": "3e5511775fed5c16954c194ed7d52fc280c74cfd540d2e0ebe05f350ea50e1c7",
+            "backup_cents": null,
+            "ledger_cents": -150,
+            "line_cents": [
+              23,
+              -170,
+              -3
+            ],
+            "order_id": 20005,
+            "reason": "acknowledged_after_cutoff",
+            "request": 99071,
+            "signed_delta_cents": -150,
+            "status": "stopped"
+          }
+        ],
+        "reason": "reconcile_later_receipts",
+        "receipt_count": 2,
+        "scope": "latest",
+        "signed_delta_cents": -150,
+        "status": "stopped",
+        "write_allowed": false
+      },
+      "cutoff_comparison": {
+        "automatic_retry": false,
+        "orders": [
+          {
+            "accepted_receipt_sha256": "9715d778f20df0eccda5bd24fb3c7bd444044beac4f933ed45b05a08a88d69e2",
+            "backup_cents": 687,
+            "ledger_cents": 687,
+            "line_cents": [
+              850,
+              -163
+            ],
+            "order_id": 9573777015,
+            "reason": "receipt_and_rows_match",
+            "request": 1229,
+            "signed_delta_cents": 0,
+            "status": "matched"
+          }
+        ],
+        "reason": "verified_to_cutoff_only",
+        "receipt_count": 1,
+        "scope": "cutoff",
+        "signed_delta_cents": 0,
+        "status": "matched",
+        "write_allowed": false
+      },
+      "cutoff_generation": 1,
+      "latest_selector_sha256": "c6cade1ac73db618668dabc82268b5b41098ce5eb566e01186dba94fc31d2b56",
+      "missing_evidence_control": {
+        "automatic_retry": false,
+        "orders": null,
+        "reason": "current_source_or_requests_unavailable",
+        "receipt_count": 2,
+        "scope": "latest",
+        "signed_delta_cents": null,
+        "status": "unverified",
+        "write_allowed": false
+      },
+      "owner_sha256": "69ba07d540e61de575da2ab91a89ea8a47223f05c2f8de155e6110ea473924b1"
+    },
+    {
+      "accepted_ledger_sha256": "1359c3691b6d1fa8633168c03be4ea266d520e8687ac1e66164d9636fb574bc9",
+      "backup_set_sha256": "39c1b7e4a4040e5c8ca658e0935aabef1940d53f1f3c1d87fe668028b8097b88",
+      "book": "evening",
+      "confirmed_generation": 2,
+      "current_comparison": {
+        "automatic_retry": false,
+        "orders": [
+          {
+            "accepted_receipt_sha256": "c375ce3fc26f42282c7d9b2d10dc36f499a8f423f26def1a8129c862a0cdf03d",
+            "backup_cents": 787,
+            "ledger_cents": 787,
+            "line_cents": [
+              950,
+              -163
+            ],
+            "order_id": 930017,
+            "reason": "receipt_and_rows_match",
+            "request": 99071,
+            "signed_delta_cents": 0,
+            "status": "matched"
+          },
+          {
+            "accepted_receipt_sha256": "ed12103904c9af9b2c8a226120cc3a58f3a885b658aeafa44f254e6d2bce1a4c",
+            "backup_cents": null,
+            "ledger_cents": -250,
+            "line_cents": [
+              23,
+              -270,
+              -3
+            ],
+            "order_id": 110024,
+            "reason": "acknowledged_after_cutoff",
+            "request": 1229,
+            "signed_delta_cents": -250,
+            "status": "stopped"
+          }
+        ],
+        "reason": "reconcile_later_receipts",
+        "receipt_count": 2,
+        "scope": "latest",
+        "signed_delta_cents": -250,
+        "status": "stopped",
+        "write_allowed": false
+      },
+      "cutoff_comparison": {
+        "automatic_retry": false,
+        "orders": [
+          {
+            "accepted_receipt_sha256": "c375ce3fc26f42282c7d9b2d10dc36f499a8f423f26def1a8129c862a0cdf03d",
+            "backup_cents": 787,
+            "ledger_cents": 787,
+            "line_cents": [
+              950,
+              -163
+            ],
+            "order_id": 930017,
+            "reason": "receipt_and_rows_match",
+            "request": 99071,
+            "signed_delta_cents": 0,
+            "status": "matched"
+          }
+        ],
+        "reason": "verified_to_cutoff_only",
+        "receipt_count": 1,
+        "scope": "cutoff",
+        "signed_delta_cents": 0,
+        "status": "matched",
+        "write_allowed": false
+      },
+      "cutoff_generation": 1,
+      "latest_selector_sha256": "ced4ae09f6f0dd823ecedc1ae4408463a3aa722c99e9989dc46081e1f8c39bf1",
+      "missing_evidence_control": {
+        "automatic_retry": false,
+        "orders": null,
+        "reason": "current_source_or_requests_unavailable",
+        "receipt_count": 2,
+        "scope": "latest",
+        "signed_delta_cents": null,
+        "status": "unverified",
+        "write_allowed": false
+      },
+      "owner_sha256": "61b125e6e8079cb805a3771a868de35bb665c973f6ff76e473c74a073d46521c"
+    }
+  ],
+  "comparison": "accepted minus verified backup",
+  "currency_unit": "cent",
+  "independent_reads_per_root": 2,
+  "schema": "owned-recovery-review/1",
+  "scope": "synthetic closed books only",
+  "status": "stopped",
+  "write_allowed": false
+}

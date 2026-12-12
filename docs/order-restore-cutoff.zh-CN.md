@@ -73,3 +73,27 @@ cmp "$WORK/review-Debug.json" "$WORK/review-ReleaseSafe.json"
 ```
 
 复核报告 SHA-256：`e1cb2d9574e8883716446f8fac83ea865bac455f22eacf3cda8d4432abf67986`。不代表设备故障恢复或生产启写通过。
+
+### 机读交接
+
+[下载本次只读报告](../verification/evidence/order-recovery-summary.json)。
+[生成器](../verification/check_order_recovery_summary.py)先在工作盘建立一次性合成样例，随后报告阶段只读独立备份集、提交请求、回执和完整源账；
+报告包含库、备份集、完整回执账以及每一笔回执的 SHA-256 标识，不接受真实业务文件。
+两次重开均对照预先给出的订单和逐行金额，不从恢复结果反推期望值。
+
+| 字段 | 状态和边界 |
+|---|---|
+| `cutoff_comparison` | `matched` 仅证明截至第一代有原回执和一致的业务行，不表示已经追平源账。 |
+| `missing_evidence_control` | 当前源账或独立请求记录不可用时，`unverified` 不给出订单列表或差额，二者均为 null 而非空数组或零。 |
+| `current_comparison` | 对齐所有已确认回执时，任一未覆盖项即 `stopped`，即使总差额为零。本轮两本账分别为 −150、−250 分，逐单差额按“已确认减备份”计算。已证实不在旧副本的行用 `backup_cents: null`，不冒充金额为零的订单。 |
+
+任何状态都不允许启写或自动重试。用前述专用二进制和空白工作盘执行：
+
+```sh
+set -eu
+: "${WORK:?}"
+for mode in Debug ReleaseSafe; do
+  python3 -B verification/check_order_recovery_summary.py "$WORK/read-$mode" "$WORK/flat-$mode" "$WORK" >"$WORK/summary-$mode.json"
+  cmp "$WORK/summary-$mode.json" verification/evidence/order-recovery-summary.json
+done
+```
