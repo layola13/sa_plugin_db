@@ -1,0 +1,30 @@
+# 订单发布预检：原生结果匹配，正式受管读仍阻塞
+
+两次各自生成新账本，输出逐字节相同，退出码均为 **3**。这不是发版成功码。
+[预检脚本](../verification/check_order_release.py)限定 [DB 6629abe4 的 src](https://github.com/layola13/sa_plugin_db/tree/6629abe46172e4dd9a196fa156c7de936ec03de6/src)
+及 [SCI 79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。
+Linux x86-64、Zig 0.17.0、ReleaseSafe 新构建 5/5；发布库与[基线](../verification/evidence/order-pilot-authority.json)
+逐字节相同，321 个 SDK 名称与接口及门面一致。仅原生测试加载这个库，未安装或启动插件。
+
+| 本次实际执行 | 每轮结果 |
+|---|---|
+| [单表](../verification/check_order_release.py#L94-L143) | 核对 7 张回执、原始和更正后的关闭快照，分别恢复到新根。两条代次链 6→7→8、8→9→10。各自追加 108 单后，独立新读者已读到 648 行，原持有者仍是完整 540 行；共享订单分别为 −501、95502 分。逐行字节及每次扫描 1004 个索引命中/未命中检查与[原基线](../verification/evidence/closed-order-snapshot.json)一致。 |
+| [两张独立快照](../verification/check_order_release.py#L146-L164) | 表头和明细分别保存，按两个顺序恢复，每次独立重开两次。4 单、7 明细、1785 分，11 个命中、10 个未命中、无孤行，逐单与[原基线](../verification/evidence/closed-order-pair.json)一致。不是跨表原子备份。 |
+| [命令分类](../verification/order_release_routes.zig)和内存 SELECT | 8 族、9 条路由，包括 4 种表读；维护用的 verify、snapshot、restore 不属于受管命令。另过 2 条纯内存解析、持有与重新授权单测。不是正式 CLI 读。 |
+
+正式业务读本轮执行 **0 次**。使用[已钉版的正式加载诊断](../verification/evidence/order-pilot-lifetime.json)标明宿主缺口；
+没有把未运行的用例换成开发路径或原生结果。缺少[正式隔离执行能力](order-pilot-companion.zh-CN.md)时，无论原生结果如何都不能批准切换。
+
+在 DB 检出目录运行，`SCI` 是上述配套检出，`WORK` 是工作盘上的空白专用目录，二者均用绝对路径：
+
+```sh
+set -eu
+: "${SCI:?}" "${WORK:?}"
+export TMPDIR="$WORK" ZIG_GLOBAL_CACHE_DIR="$WORK/zig-cache"
+zig build -j2 -Doptimize=ReleaseSafe -Dsa-repo-root="$SCI" --cache-dir "$WORK/build" --prefix "$WORK/release"
+python3 -B verification/check_order_release.py "$WORK/release/lib/libdb.so" "$SCI" "$WORK"
+```
+
+标准输出 JSON 的 SHA-256：`43fc880aae25c8757fd890845996f9a7ce15be861225355eaf1f438c042a1142`。
+仅“记录完整、原生匹配且正式阻塞”返回 3，其他异常需独立查明。制品或源树变动须重新核准基线，不自动接受。
+范围不含全 SDK 行为、设备掉电、现场数据库或迁移。
