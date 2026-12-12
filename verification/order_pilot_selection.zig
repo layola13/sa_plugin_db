@@ -73,7 +73,7 @@ fn requirements(a: Allocator, setup: Setup) ![]const gate.Grant {
     return plan.items;
 }
 
-fn readDocument(comptime T: type, a: Allocator, root: Root, name: []const u8) !T {
+fn readDocument(comptime T: type, a: Allocator, root: anytype, name: []const u8) !T {
     const raw = try root.read(a, name);
     const data = try std.json.parseFromSliceLeaky(T, a, raw, .{});
     try t.expectEqualStrings(raw, try canonical(a, data));
@@ -82,7 +82,7 @@ fn readDocument(comptime T: type, a: Allocator, root: Root, name: []const u8) !T
 fn selected(a: Allocator, owner: Digest, item: Decision) !Selection {
     return .{ .generation = item.record.generation, .owner = owner, .receipt_sha = hash(try canonical(a, item)) };
 }
-fn readGroup(a: Allocator, root: Root, owner: Digest, generation: u64, images: *Image) !Decision {
+fn readGroup(a: Allocator, root: anytype, owner: Digest, generation: u64, images: *Image) !Decision {
     const names = if (generation == 1) old_names else new_names;
     const item = try readDocument(Decision, a, root, names[4]);
     try t.expectEqual(generation, item.record.generation);
@@ -104,11 +104,11 @@ fn checkSizes(images: Image, generation: u64, first_lines: u64, last_lines: u64)
 // The single selector read fixes the view. An unselected higher generation
 // cannot become visible simply by being complete, and missing access never
 // means "no newer generation".
-fn observe(a: Allocator, root: Root, owner: Digest) !View {
+pub fn observe(a: Allocator, root: anytype, owner: Digest) !View {
     return readPinned(a, root, owner, null);
 }
 
-fn readPinned(a: Allocator, root: Root, owner: Digest, expected_parent: ?Digest) !View {
+fn readPinned(a: Allocator, root: anytype, owner: Digest, expected_parent: ?Digest) !View {
     const top = try readDocument(Selection, a, root, selector);
     if (expected_parent) |pin| {
         // Only the named historical view is allowed with seven read rights.
