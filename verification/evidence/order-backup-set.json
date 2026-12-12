@@ -1,0 +1,138 @@
+{
+  "binary_sha256": {
+    "Debug": "193a4e6583dd5ab2b6169aaa9e92af5397ac65c51ce1f92eae0e946e31c0c5d6",
+    "ReleaseSafe": "560a933c6ddbdcbbc55a0b202a7a5b2853b0767ea6712514d63bcddcbcb329c9"
+  },
+  "choices": [
+    {
+      "catalog": "north",
+      "details": "north",
+      "orders": "north",
+      "result": "matched"
+    },
+    {
+      "catalog": "north",
+      "details": "south",
+      "orders": "north",
+      "result": "mixed-members"
+    },
+    {
+      "catalog": "north",
+      "details": "north",
+      "orders": "south",
+      "result": "mixed-members"
+    },
+    {
+      "catalog": "north",
+      "details": "south",
+      "orders": "south",
+      "result": "other-catalog"
+    },
+    {
+      "catalog": "south",
+      "details": "north",
+      "orders": "north",
+      "result": "other-catalog"
+    },
+    {
+      "catalog": "south",
+      "details": "south",
+      "orders": "north",
+      "result": "mixed-members"
+    },
+    {
+      "catalog": "south",
+      "details": "north",
+      "orders": "south",
+      "result": "mixed-members"
+    },
+    {
+      "catalog": "south",
+      "details": "south",
+      "orders": "south",
+      "result": "matched"
+    }
+  ],
+  "counts": {
+    "matched": 2,
+    "mixed-members": 4,
+    "other-catalog": 2
+  },
+  "durability_exercised": false,
+  "independent_reopens_per_match": 2,
+  "production_engine": false,
+  "raw_result_sha256": "591df68f8222ab03bc3436e3310f87798377d3827072b0270edf5868071b179f",
+  "rejected_destinations_created": 0,
+  "scope": "owner-created private set membership; no product restore or live backup",
+  "sets": {
+    "north": {
+      "generation": 1,
+      "grand_total_cents": 2205,
+      "headers": 5,
+      "lines": 9,
+      "parts": {
+        "details": {
+          "bytes": 399,
+          "epoch": 5,
+          "role": "details",
+          "rows": 9,
+          "sha256": "6d24a951fe43602d00d6fa3f47b08654c4d9a8fd1091d22d2bf1c46261a29c05"
+        },
+        "orders": {
+          "bytes": 208,
+          "epoch": 4,
+          "role": "orders",
+          "rows": 5,
+          "sha256": "ccc684c1473cb687b29776e3ec63d269032ea5e71688e29547136ab038c6b527"
+        }
+      },
+      "per_order_cents": {
+        "301": 1200,
+        "302": 0,
+        "303": -120,
+        "304": 705,
+        "305": 420
+      },
+      "set_id": "59672b19a91f75166b168f4ff7ba2ff80333e4b9df140c05ce34f3b46b1ec59b"
+    },
+    "south": {
+      "generation": 1,
+      "grand_total_cents": 2205,
+      "headers": 5,
+      "lines": 9,
+      "parts": {
+        "details": {
+          "bytes": 399,
+          "epoch": 5,
+          "role": "details",
+          "rows": 9,
+          "sha256": "d6a3fc14cebc9df3b58a9b33f11088d5240a2bf20ff0be4dd8f238ffa2ed7924"
+        },
+        "orders": {
+          "bytes": 208,
+          "epoch": 4,
+          "role": "orders",
+          "rows": 5,
+          "sha256": "166e5590a75e0e85892fcd905db44d83ef37c75eb96da2399cb1646d21bb9b5c"
+        }
+      },
+      "per_order_cents": {
+        "301": 1100,
+        "302": 0,
+        "303": -120,
+        "304": 805,
+        "305": 420
+      },
+      "set_id": "7e5f24f8c9d22296e991a39c0d0bfbf87d97f51ba6c47e3e375defe23da3e997"
+    }
+  },
+  "sources_and_sets_unchanged": true,
+  "sources_sha256": {
+    "verification/check_order_backup_set.py": "f840689bdaa80acd6a67ae5fde64230356c47316c0db311b5075cdabb02ae8c1",
+    "verification/check_order_pair_namespace.py": "72a7d62578d1580c3978b0d38385c2a56043039ac65d88b2da5ea4bd031db4bf",
+    "verification/order_pair_namespace.zig": "978b2595103eae6af92cf5f6b21c10eb7f12a5a3fa46b645d9c10ceee763329d",
+    "verification/owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "verification_base": "42cb8a53bd8f7fe4af8b764f6b22d4d2aceb9e74",
+  "zig": "0.17.0"
+}
