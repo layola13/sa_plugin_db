@@ -790,3 +790,11 @@ python3 verification/check_managed_writer_recovery.py "$SA" "$SA_PLUGINS_HOME" "
 首次受管查询直接核对共享订单 6104。两种指定顺序及同时起步，每轮 11 个业务号与两个新进程重开后一致，六次缺授权拒绝和正常读取均未改变对象。旧读者仍看到未纠正的 756 单。与上一节未先做检查点的结果按最后回执比较，业务结果和整表摘要分别相同。仅新增验收，不改运行时代码。
 
 [实装证据](../verification/evidence/current-checkpointed-orders.json) · [复跑](managed-db-boundary.md#original-orders-already-checkpointed)
+
+### P0-B：收到成功回执后，写进程直接退出
+
+与并发写入的验收分开。本次每次只启动一个测试写者，提交成功后，父进程把回执存入表目录外的独立文件，同步并回读。随后写进程自行退出，跳过正常退出清理。父进程核实退出状态后，立即用原有受管读取权限查 11 个业务号。前一个写者已退出，后一个才开始。
+
+先落盘与未先落盘的两条路径各按两种顺序验证，共四组、八次确认后退出、88 次业务号读取。每组最后由两个全新原生进程独立核对 756 行、版本 10 的顺序、金额和索引。已持有的旧快照不变。结果与前一节按回执顺序得到的整表摘要一致。仅覆盖成功回执之后的进程退出，不代表提交中断、系统崩溃、介质故障或断电测试。
+
+[实装记录](../verification/evidence/post-receipt-exit.json) · [复跑](managed-db-boundary.md#independent-process-exit-after-receipt)

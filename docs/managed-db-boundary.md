@@ -189,3 +189,20 @@ replacements. Compare results by last receipt, not process start order.
 agree in each order. This validates the existing synchronous path; it does
 **not** add a decoder for WAL edits addressing physical rows, make unavailable
 equivalent to a miss, or expand any grant.
+
+### Independent process exit after receipt
+
+```sh
+python3 verification/check_post_receipt_exit.py "$HOST" "$HOME_DB" "$WORK"
+```
+
+Run on the same pair as above. This separate [installed check](../verification/evidence/post-receipt-exit.json)
+starts each correcting writer in its own process. The parent validates the
+successful receipt, records it in a separate file outside the table directory,
+syncs and rereads that file, then tells the writer to exit immediately using
+`os._exit(86)`. The parent verifies that exact exit status before any current
+lookup. No other process is terminated. There is no blind retry or write-back
+during verification. The first writer has exited before its successor starts.
+After both writers have exited, two fresh native processes verify the complete
+table, row order and unique index. This covers a specific process lifetime
+boundary, **not** failure during commit, OS crash, lost storage, or power loss.
