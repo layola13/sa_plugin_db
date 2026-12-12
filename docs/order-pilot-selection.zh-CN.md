@@ -90,7 +90,7 @@ SQLite 可替换性。
   固定父选择器。用专属名排他创建并读回新对象与暂存选择器。此时另起进程，
   在五个新对象均完整的情况下，仍只读到第 1 代的两表、两索引与旧回执。
 * 持锁者再核对父代、锁和暂存项身份，重新核验新组后
-  [只改名一次](../verification/order_pilot_selection.zig#L198-L214)。
+  [只改名一次](https://github.com/layola13/sa_plugin_db/blob/723e813ced57215168800e27aea57331e2018622/verification/order_pilot_selection.zig#L198-L214)。
   新选择器的设备和 inode 与暂存项一致、与旧选择器不同。两次独立重开都读到第 2 代完整组；
   中间原封不动地重提同一候选，只得到原回执、没有第二次写入。本次仅测试完全相同的重提。
 * Debug 与 ReleaseSafe 两份报告逐字节相同，合计 4 次普通单步切换、4 次暂存后独立旧视图读取、
@@ -128,3 +128,5 @@ for mode in Debug ReleaseSafe; do
 done
 cmp "$WORK/flat-Debug.json" "$WORK/flat-ReleaseSafe.json"
 ```
+
+后续产品边界见[双表订单的出货停止条件](order-pilot-shipment.zh-CN.md)。
