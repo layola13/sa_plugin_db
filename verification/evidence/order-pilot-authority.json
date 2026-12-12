@@ -1,0 +1,247 @@
+{
+  "additional_unchanged_sha256": {
+    "LICENSE": "9568a2b155e66ac3e0ba1fd80b52b827b9460e6cf6f233125e7cbca8e206ddc3",
+    "NOTICE": "369b2d06db22fa4bc22b8b44b9b97d967aad744d72143f666876009161a57238",
+    "src/order_prepare.zig": "8dd692476ce0362ae1d28caa13c2137951a2e0be158bdc2d8b1b6fabceca4bfd",
+    "src/table.zig": "72273040c7ddaf3f91123d2a9e66e823b093711f5cfdde1841655c385493f955"
+  },
+  "caller_omissions": [
+    "marker",
+    "selector",
+    "first receipt",
+    "second details index",
+    "prior-only seven reads"
+  ],
+  "checked_outcomes": 64,
+  "checks": "Stable intervals around independent reader dispatches; when a separate legitimate selection overlaps, compare snapshots before and after the writer separately. Excludes setup, builds and intentional writer changes.",
+  "core_release_unchanged": true,
+  "durability_claim": false,
+  "external_identity_input": false,
+  "formal_runtime": "SA-PLUGIN-SANDBOX-NOT-ENFORCED; zero loaded, no command",
+  "host_input_fields": [
+    "kind",
+    "fd",
+    "label",
+    "step",
+    "omit"
+  ],
+  "host_modes": {
+    "Debug": {
+      "memory_sha256": "086250f3a5a62b89f1058a4a8176efdb0d5eabecae07112cc7536a021b61aa2d",
+      "reports_sha256": {
+        "authority": "14e6f8dd09fb6dcb30820577f40c21436391630cf844826d20aabd8a83f7dbaa",
+        "flat": "8a6448de29e1d1c1f7c788b09258efb630d71850a5566da5a7d0f0dfa8703227",
+        "paired": "3cb934ba45ee4b848f61bf0a62e532d32f88a76302342dd0209f56c55442a203",
+        "result": "e566b2774a7c5dfc6383887ce937f5f5a4baf5de2ec7f0f645186003c92b6f8f"
+      },
+      "test_programs_sha256": {
+        "authority": "fecf6bbb563a8d7f84f0a92ca2ad722986c38d795d0eab9d61da8d4ccff1c633",
+        "observer": "a8d4c9def6487f5bcc9111886fcd8f27e46800ad134212797b35a00c1650498c",
+        "selection": "9e8a1843b38b6de12b67bedbffbf7286682d332bd0d657167b7c3de8eac05e58"
+      },
+      "workspace_plugin_sha256": [
+        "c7094dd89e4d035d2913bfa1970470c6313714c81159b3b77303eaf1fa7dbeee",
+        "71893185ab04e28d424eabb38119dc434ac1c3fc9bfcc6d6469c80dd8edd571e",
+        "c0b6d34f596f647092b905a4e40b3900db86b09d91030474282a059c063cc89e",
+        "3686ae3d31915b4049457efc7db62517fba18e91ec65777834c31ddc6d280a46",
+        "091d3641b08614d021c6677a4874e45250d1984ea846dbb46324be67bbf76c63",
+        "b3f5bfe6aab07cc815c6063f4a992f76a2155d5680b0dae376081c6f45a5c54c"
+      ]
+    },
+    "ReleaseSafe": {
+      "memory_sha256": "eae1a33b749ee5f6cd1d25d3e8bdfe57e911812fe4832dd2834b272bd20bf213",
+      "reports_sha256": {
+        "authority": "07511c073a5f55f2a028c5bac53cd5da932c152a71f0fdd9ff698a86e9010bc6",
+        "flat": "8a6448de29e1d1c1f7c788b09258efb630d71850a5566da5a7d0f0dfa8703227",
+        "paired": "3cb934ba45ee4b848f61bf0a62e532d32f88a76302342dd0209f56c55442a203",
+        "result": "b6f887e18d26c440ed94425633d463c3e437ebaec874349041f1e5435fc4aa93"
+      },
+      "test_programs_sha256": {
+        "authority": "23149b4fae44c9a45fa711b8c924f8dd173d01541dcb586ed63ec3129c27d1e0",
+        "observer": "89803dcf7b9ef8aaae526d32a0097f4e86a35387fbaebdaea5d34225aafa3a00",
+        "selection": "ce868ab3c00cab976e844cf84b1843819f264a9b41da43657d7c3ea0ee8960e1"
+      },
+      "workspace_plugin_sha256": [
+        "8052e6dd073709e975d4e00bc941d6f059b220c37e2758de626a8d512101f585",
+        "11ee184fc6b91f90c787767d72c40c0e25798e33fb7e7a27d7e6d5580566e89d",
+        "44a0fbe48a0d2daff6167ecdd145743ee8f646d58fe2bc1f56e11401ddd1e6b7",
+        "555e6e8db0df3ecd9c64ccce363ddfab4b5003bff3d396f39fcacced4cb7ba4c",
+        "f579d78bf684556417bc5f17116dfe16b8a0389efe202c40b8f4f7433aa4d1fb",
+        "fe77211c79e782a7fe93ab86507c9db166c04a08e2d115c3876e16ba6c80f9de"
+      ]
+    }
+  },
+  "host_selection_source": "SCI-bound marked root, pilot.selected, exact fixed roles only. One host selection, second selector read only to corroborate the same decision via the DSO.",
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "d9bcda3b36b2e3b0e0ee6565f5734596f31ce812",
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "not_proven": [
+    "formal sandbox",
+    "product db route",
+    "arbitrary generation history",
+    "request absence",
+    "cross-process view handoff or reclamation",
+    "durability"
+  ],
+  "previous": "d5826394bba6b0b19222a37b61b8b90404efdee4",
+  "production_claim": false,
+  "regressions": "flat and paired reports match prior bytes. Previous owner-supplied observer results match other than per-build shared object hashes; readelf -x .text unchanged.",
+  "result_counts_across_modes": {
+    "caller_refused": 20,
+    "changed_before_check": 4,
+    "first": 4,
+    "formal_unavailable": 12,
+    "fresh_reopens": 8,
+    "held": 4,
+    "manifest_refused": 8,
+    "prepared_still_first": 4
+  },
+  "scope": "Isolated trusted Linux test host, actual native selected root, ordinary SCI workspace test command, post-authorization hold within one process only.",
+  "shared_reports_per_mode": [
+    {
+      "book": "morning",
+      "caller_refused": 5,
+      "changed_before_check": 1,
+      "first": 1,
+      "formal_unavailable": 1,
+      "fresh_reopens": 2,
+      "held": 1,
+      "new_sha256": "6ee75960cfba57a56c34ec0966bc7480105370c584471f53c28c6b91a86c6747",
+      "old_sha256": "4b56f70fa6697f20da8badc1ec647ef1913472066eeabbb64d9969341e435333",
+      "omitted": null,
+      "prepared_still_first": 1,
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e",
+      "receipts": [
+        "9715d778f20df0eccda5bd24fb3c7bd444044beac4f933ed45b05a08a88d69e2",
+        "3e5511775fed5c16954c194ed7d52fc280c74cfd540d2e0ebe05f350ea50e1c7"
+      ],
+      "selected_sha256": "c6cade1ac73db618668dabc82268b5b41098ce5eb566e01186dba94fc31d2b56"
+    },
+    {
+      "book": "evening",
+      "caller_refused": 5,
+      "changed_before_check": 1,
+      "first": 1,
+      "formal_unavailable": 1,
+      "fresh_reopens": 2,
+      "held": 1,
+      "new_sha256": "a5482c82a4c516754f8f29e6d80d8f8e9ab22fed44d316bacd5d21786780be6c",
+      "old_sha256": "d200b119f40b8b01bf2fe8f2da06727b5437e3305b8c05159c5e00c3f1be2881",
+      "omitted": null,
+      "prepared_still_first": 1,
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e",
+      "receipts": [
+        "c375ce3fc26f42282c7d9b2d10dc36f499a8f423f26def1a8129c862a0cdf03d",
+        "755f01f0cb55e3cc9be54995e0af6576ca2b8d0f294857541a4a69534aaf29e9"
+      ],
+      "selected_sha256": "df858112abaf8e8d4f14da2bee7bd814bdc7b9ec75a79563924dc8608ee8c5f9"
+    },
+    {
+      "book": "morning",
+      "formal_unavailable": 1,
+      "manifest_refused": 1,
+      "omitted": "private-order-flat.identity",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e"
+    },
+    {
+      "book": "morning",
+      "formal_unavailable": 1,
+      "manifest_refused": 1,
+      "omitted": "pilot.selected",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e"
+    },
+    {
+      "book": "morning",
+      "formal_unavailable": 1,
+      "manifest_refused": 1,
+      "omitted": "pilot.g1.receipt",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e"
+    },
+    {
+      "book": "morning",
+      "formal_unavailable": 1,
+      "manifest_refused": 1,
+      "omitted": "pilot.g2.details.index",
+      "readelf_text_sha256": "c8f9e6da6acfdccb3cdc51653aa66e6a4b85b4a73ef291ef6ac7315714bbae4e"
+    }
+  ],
+  "snapshots_exclude": [
+    "atime"
+  ],
+  "snapshots_include": [
+    "root",
+    "parent",
+    "caller",
+    "all entries",
+    "device",
+    "inode",
+    "mode",
+    "links",
+    "mtime_ns",
+    "ctime_ns",
+    "content_sha256"
+  ],
+  "sources_sha256": {
+    "src/order_pilot_test.zig": "8bfbcf6410b4c8e97fbbfa7e3c1d068454c60e0627aed510fc9f743a180004f2",
+    "src/order_prepare_test.zig": "11e119aeed745d7b6d4686a61a4e3327efabe906c37828e12e040facb1acc045",
+    "verification/check_native_order_pilot.py": "5f3721405f9c64c275dde6a03e94591283d016ec699c0169be9236dddbd5f846",
+    "verification/check_order_pilot_authority.py": "dba7e2a0baa82589606dd4bb20d522bbb30886a236d49d2d6e102701c3ba6480",
+    "verification/check_order_pilot_observer.py": "f7085312e6fbc1c2574b283f9ec3caa50126cf0517489208c6dde6c747b82b99",
+    "verification/check_order_pilot_selection.py": "f8768fba6ae0a490e9ac1614c864a81a0a0ac0a07be8a280bd4f3792a98d2895",
+    "verification/check_order_pilot_writers.py": "e5ba6a5c275787aaa04c081c961914b96999c9f694bd20ecbaaf9e8d267d8da1",
+    "verification/check_pending_order_vectors.py": "d533b535264de3059590d6007a12a524ef91c47738a2636a105e83efc725abdd",
+    "verification/observe_fixture/build.zig": "afe1a752abb8c277510e61e8e37b75d89aa8536532d919298fb0c03778500586",
+    "verification/observe_fixture/src/plugin.zig": "2429f254d2ef1a69e3dd574d00bbea7b9c7ce61edeadd3c0306b1b375cc293ef",
+    "verification/order_pilot_authority.zig": "09239f569608ef12f1e133d3da9c0aacd1408ada56df00a63a10bae83fff4912",
+    "verification/order_pilot_observer.zig": "5800dd856883c5dece26abd46613a978681e39f884d7e45e291aa6ccc45fcb52",
+    "verification/order_pilot_preflight.zig": "f3d4e3295f44e10cedff04b26a76cc9ac33b91e66474be01eade28931676ecef",
+    "verification/order_pilot_selection.zig": "cfd911cfa03ec38ca5c84b4723dfe7dd19bd929476b71209083e46694eab8734",
+    "verification/owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "verified_host_blobs": {
+    "src/plugins.zig": "ae874156ab5fc1dd6648e1ce0592f91628352ed8",
+    "src/plugins/broker.zig": "47f6c9e2440587dbeecffcf0bbf688827a3c480f",
+    "src/plugins/broker_runtime.zig": "d91d295626403f068b52434d94cff54ce4950de5",
+    "src/plugins/fetch.zig": "75ea4e70ecd606acd113e7f9b67d30282b9aa606",
+    "src/plugins/install.zig": "8dbafd3a62201e49dcc1dfa0723add0ad8cf0b07",
+    "src/plugins/permission.zig": "07b3c61ee6bcaf5588498c9ad551683566ceb15c",
+    "src/plugins/permissions.zig": "7867c04336513b91b0965dc45a199da9717da286",
+    "src/plugins/plugin_types.zig": "7de6fdae128c8009e104fa7a06d7629be8dc334d",
+    "src/plugins/project_entry_grants.zig": "87153d49cd8c33114059a26d380986ff4c453910",
+    "src/plugins/project_root_object.zig": "6ffaa0ce1f64505fec9e8ec306f5a653c175191d",
+    "src/plugins/remote.zig": "b6e737d763a442157b905537c2c72c69df7e4417",
+    "src/plugins/runtime.zig": "1e87912bd087025f9fc08bb0b2b27590571eaa92",
+    "src/plugins/runtime_dispatch.zig": "dd6670488f76bd99fa3cd22173e42156abbf4fbe",
+    "src/plugins/runtime_frontends.zig": "506d5815da0b4a1d534121f848390268e4ea5ade",
+    "src/plugins/runtime_init.zig": "1112407fa8ffd30f54209d42eaac4bbdbce9d4d8",
+    "src/plugins/runtime_load.zig": "d5695656b18ad330fac319cdac2499907dbd62df",
+    "src/plugins/util.zig": "63f942eac680c229a790a56e037882b2b4df02b6",
+    "src/sa_io.zig": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5"
+  },
+  "workspace_plugin_mode": "ReleaseFast",
+  "x86_32_rebuilt": false
+}

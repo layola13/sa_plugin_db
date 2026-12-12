@@ -5,6 +5,8 @@
 它由单次试验的独立工作区从源码构建、加载并调度，不进全局插件目录或产品命令表。
 [结果记录](../verification/evidence/order-pilot-observer.json)分开列出读回、拒绝和版本核对。
 
+后续[宿主自主选择验证](order-pilot-authority.zh-CN.md)已去掉对外部答案的依赖，仍限工作区试验。
+
 ## 读到了什么，没证明什么
 
 测试所有者在新目录里准备订单 9573777015，金额 687 分（850、−163）；
@@ -16,7 +18,7 @@
 [所有者驱动](../verification/check_order_pilot_observer.py#L27-L47)用 Python 业务模型和原生内存产物
 先行相互核对，在写者启动前算出预期值。摘要以带版本域区分的前缀开始，按固定次序纳入每个
 角色名、零分隔符和内容 SHA-256。它由测试所有者独立提供，不从待测目录读取。
-[宿主测试](../verification/order_pilot_observer.zig#L51-L105)核对实际宿主绑定的根对象和所有者
+[宿主测试](../verification/order_pilot_observer.zig#L37-L103)核对实际宿主绑定的根对象和所有者
 已持有的目录一致。工作区内声明的命令走 `loadWorkspacePlugins → dispatchCommand`；
 动态库仅通过 [DB 既有单文件接口](../src/plugin_api.zig#L99-L129)读取固定角色，
 核对命名空间、选择器与回执及整组预期摘要后才提交一次输出。测试动态库自行管理有界缓冲区，
