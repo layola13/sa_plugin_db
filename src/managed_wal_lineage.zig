@@ -38,6 +38,14 @@ pub fn startsEarlier(wal: []const u8, epoch: u64) bool {
     return (startEpoch(h.payload) orelse return false) < epoch;
 }
 
+/// Only a current SELECT may interpret pending-row edits. If the captured
+/// stream also contains history, keep both parts on the stricter original
+/// path, including its byte-for-byte corroboration against authorized columns.
+pub fn captureForRead(a: std.mem.Allocator, count: u64, epoch: u64, max: u64, width: u64, wal: []const u8) !Captured {
+    if (startsEarlier(wal, epoch)) return capture(a, count, epoch, max, width, wal);
+    return .{ .live = try table.currentReadRows(a, count, epoch, max, width, wal) };
+}
+
 pub fn capture(a: std.mem.Allocator, count: u64, epoch: u64, max: u64, width: u64, wal: []const u8) !Captured {
     if (wal.len > 1024 * 1024 or count > max) return error.BoundAppendUnsupported;
     const head = peek(wal, 0);

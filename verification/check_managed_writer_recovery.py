@@ -13,7 +13,7 @@ from check_writer_recovery import COUNT, TABLE, TX_BYTES, digest, orders, run, w
 from owned_project_state import snapshot
 
 
-def request(host, home, root, key, amount=None):
+def request(host, home, root, key, amount=None, *, omit_reads=()):
     mf = json.loads((root / (TABLE + ".manifest")).read_bytes())
     meta = json.loads((root / mf["meta_path"]).read_bytes())
     e = mf["epoch"]
@@ -29,7 +29,8 @@ def request(host, home, root, key, amount=None):
         cmd = [str(host), "db", "insert", TABLE, "INSERT INTO Orders_2026(CENTS,ID) VALUES (?1,?2)",
                f"--bind-i64={amount}", f"--bind-i64={key}", "--require-unique-u64=ID",
                *["--allow-write=$PROJECT/" + x for x in writes]]
-    cmd.extend("--allow-read=$PROJECT/" + x for x in reads)
+    assert set(omit_reads) <= set(reads)
+    cmd.extend("--allow-read=$PROJECT/" + x for x in reads if x not in omit_reads)
     env = {**os.environ, "SA_PLUGIN_DEV": "1", "SA_PLUGINS_HOME": str(home),
            "SA_PLUGINS_PATH": str(home / "installed/db/current")}
     return subprocess.run(cmd, cwd=root, env=env, text=True, capture_output=True, timeout=25)

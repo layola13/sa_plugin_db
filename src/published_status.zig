@@ -224,7 +224,7 @@ fn select(ctx: *const plugin.Context, a: std.mem.Allocator, table_name: []const 
 
 /// Present state at a successful shared-lock capture during this invocation.
 /// Immutable checkpoint bytes read afterwards must verify against this exact
-/// generation; missing grants/older hosts/busy or mixed logs cannot yield a miss.
+/// generation; missing grants or unverified log shapes cannot yield a miss.
 fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const u8,plan:sql.Plan,binding:sql.Binding)!prepared.Snapshot {
     if(!schema.isTableIdentifier(name) or !std.ascii.eqlIgnoreCase(plan.from,name))return error.UnsupportedSelect;
     const leaf=try std.fmt.allocPrint(a,"{s}.manifest",.{name});defer a.free(leaf);
@@ -249,7 +249,7 @@ fn selectCurrent(ctx:*const plugin.Context,a:std.mem.Allocator,name:[]const u8,p
     if(width!=m.row_bytes)return error.VerifyFailed;
     var sha:[32]u8=undefined;std.crypto.hash.sha2.Sha256.hash(bytes,&sha,.{});
     const wal=try plugin.projectCurrentWal(ctx,a,name,m.epoch,sha);defer a.free(wal);
-    const view=@import("managed_wal_lineage.zig").capture(a,m.row_count,m.epoch,m.max_rows,m.row_bytes,wal) catch |err|
+    const view=@import("managed_wal_lineage.zig").captureForRead(a,m.row_count,m.epoch,m.max_rows,m.row_bytes,wal) catch |err|
         return if(err==error.OutOfMemory)error.OutOfMemory else error.CurrentSnapshotUnavailable;
     defer view.deinit(a);
     if(view.live.tip_rows>1024*1024)return error.SelectLimit;

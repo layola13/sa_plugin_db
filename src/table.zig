@@ -31083,22 +31083,34 @@ pub const BoundAppendPlan = struct {
 const BoundAppendFrontier = struct { rows: u64, epoch: u64 };
 
 fn plainAppendFrontier(a: std.mem.Allocator, v: TableMeta, wal: []const u8) !BoundAppendFrontier {
-    return walkPlainWal(a,v.row_count,v.epoch,v.max_rows,v.row_bytes,wal,null);
+    return walkPlainWal(a,v.row_count,v.epoch,v.max_rows,v.row_bytes,wal,null,.append_only);
 }
 
 /// Row slices borrow the immutable captured WAL. The list never escapes unless
 /// *every* record and transaction was checked; no incomplete prefix is a view.
 pub const PlainView = struct { rows: [][]const u8, tip_rows:u64, tip_epoch:u64 };
 pub fn currentPlainRows(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,width:u64,wal:[]const u8)!PlainView {
+    return plainRows(a, base_rows, base_epoch, max_rows, width, wal, .append_only);
+}
+
+/// Restricted to the read view captured under the host's shared lock. No
+/// catalog row can be replaced, removed, or shifted in this reconstruction.
+pub fn currentReadRows(a: std.mem.Allocator, base_rows: u64, base_epoch: u64, max_rows: u64, width: u64, wal: []const u8) !PlainView {
+    return plainRows(a, base_rows, base_epoch, max_rows, width, wal, .read_pending_edits);
+}
+
+const PlainWalMode = enum { append_only, read_pending_edits };
+
+fn plainRows(a: std.mem.Allocator, base_rows: u64, base_epoch: u64, max_rows: u64, width: u64, wal: []const u8, mode: PlainWalMode) !PlainView {
     if(width==0 or width>64 or base_rows>max_rows)return error.BoundAppendUnsupported;
     var rows:std.ArrayList([]const u8)=.empty;
     defer rows.deinit(a);
-    const tip=try walkPlainWal(a,base_rows,base_epoch,max_rows,width,wal,&rows);
+    const tip=try walkPlainWal(a,base_rows,base_epoch,max_rows,width,wal,&rows,mode);
     if(tip.rows-base_rows!=rows.items.len)return error.VerifyFailed;
     return .{.rows=try rows.toOwnedSlice(a),.tip_rows=tip.rows,.tip_epoch=tip.epoch};
 }
 
-fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,width:u64,wal:[]const u8,rows:?*std.ArrayList([]const u8))!BoundAppendFrontier {
+fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,width:u64,wal:[]const u8,rows:?*std.ArrayList([]const u8),mode:PlainWalMode)!BoundAppendFrontier {
     if (wal.len > 1024 * 1024) return error.BoundAppendUnsupported;
     const parsed = try walParseValidPrefix(a, wal);
     defer a.free(parsed.records);
@@ -31110,7 +31122,11 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
     if (!walAtCommitBoundary(parsed, wal.len)) return error.ManagedWalBoundaryUnknown;
     var tip = BoundAppendFrontier{ .rows = base_rows, .epoch = base_epoch };
     var started: ?u64 = null;
+    // Surviving inserts in this transaction, not all rows in the captured WAL.
     var staged: u64 = 0;
+    // Bound the cumulative move cost of order-preserving deletion separately
+    // from the existing 1 MiB limit on input bytes.
+    var shifts_left: usize = 1024 * 1024;
     for (parsed.records) |r| {
         const p = r.payload;
         switch (r.tag) {
@@ -31121,12 +31137,38 @@ fn walkPlainWal(a:std.mem.Allocator,base_rows:u64,base_epoch:u64,max_rows:u64,wi
                 staged = 0;
             },
             WAL_RECORD_ROW => {
-                if (started == null or p.len != 10 + width or p[1] != WAL_ROW_OP_INSERT or
-                    std.mem.readInt(u64, p[2..10], .little) != tip.rows or tip.rows >= max_rows)
+                if (started == null or p.len < 10) return error.BoundAppendUnsupported;
+                const index = std.mem.readInt(u64, p[2..10], .little);
+                if (p[1] == WAL_ROW_OP_INSERT) {
+                    if (p.len != 10 + width or index != tip.rows or tip.rows >= max_rows)
+                        return error.BoundAppendUnsupported;
+                    if (rows) |output| try output.append(a, p[10..]);
+                    tip.rows += 1;
+                    staged += 1;
+                    continue;
+                }
+                if (mode != .read_pending_edits or index < tip.rows - staged or index >= tip.rows)
                     return error.BoundAppendUnsupported;
-                if(rows)|output|try output.append(a,p[10..]);
-                tip.rows += 1;
-                staged += 1;
+                // Every earlier unit and all checkpointed rows remain immutable.
+                const output = rows orelse return error.BoundAppendUnsupported;
+                const pos: usize = @intCast(index - base_rows);
+                if (pos >= output.items.len) return error.VerifyFailed;
+                switch (p[1]) {
+                    WAL_ROW_OP_REPLACE => {
+                        if (p.len != 10 + width) return error.BoundAppendUnsupported;
+                        output.items[pos] = p[10..];
+                    },
+                    WAL_ROW_OP_DELETE => {
+                        if (p.len != 10) return error.BoundAppendUnsupported;
+                        const moves = output.items.len - pos - 1;
+                        if (moves > shifts_left) return error.BoundAppendUnsupported;
+                        shifts_left -= moves;
+                        _ = output.orderedRemove(pos);
+                        tip.rows -= 1;
+                        staged -= 1;
+                    },
+                    else => return error.BoundAppendUnsupported,
+                }
             },
             WAL_RECORD_TX_COMMIT => {
                 const id = started orelse return error.BoundAppendUnsupported;

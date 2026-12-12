@@ -1,0 +1,348 @@
+{
+  "focused_zig_tests": 16,
+  "full_directory_object_snapshot_on_each_read": true,
+  "held_during_reads_and_rechecked": true,
+  "installed_regressions": [
+    "schema",
+    "dispatch",
+    "plain_create",
+    "plain_insert",
+    "unique",
+    "atomic",
+    "csv",
+    "legacy_index",
+    "previous-contract"
+  ],
+  "no_write_create_delete_grants_in_read": true,
+  "previous_db": "8b8516c7b387c1847f2adc75027d23c30586fc7c",
+  "release_safe_steps": 18,
+  "runs": {
+    "held": {
+      "business_id_8001_before_native_recovery": [
+        {
+          "next_transaction_bytes": 0,
+          "observed": "absent"
+        },
+        {
+          "next_transaction_bytes": 4133,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8084,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8085,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8129,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8173,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8249,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8325,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8353,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8354,
+          "observed": "corrected"
+        }
+      ],
+      "fresh_native_after_checkpoint": {
+        "epoch": 8,
+        "rows": 756,
+        "sha256": "df6eb8e957b83140896b8305ed620dd50a1e16079a904450d86a577ff6f40127",
+        "shared_cents": -501
+      },
+      "held_before_release": true,
+      "held_reader_before_and_after": {
+        "epoch": 6,
+        "rows": 540,
+        "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "shared_cents": -501
+      },
+      "managed": {
+        "before_fold": {
+          "answers": {
+            "17001": [],
+            "5001": [
+              [
+                5001,
+                -501
+              ]
+            ],
+            "6001": [
+              [
+                6001,
+                -60001
+              ]
+            ],
+            "6105": [],
+            "6205": [
+              [
+                6205,
+                18315
+              ]
+            ],
+            "7001": [
+              [
+                7001,
+                -70001
+              ]
+            ],
+            "7105": [],
+            "7205": [
+              [
+                7205,
+                21315
+              ]
+            ]
+          },
+          "epoch": 8,
+          "missing_grant_denials": 6,
+          "no_index_or_signal_grant": true,
+          "previous_unavailable": 8,
+          "unchanged": true,
+          "write_unpublished": true
+        },
+        "settled": {
+          "answers": {
+            "17001": [],
+            "5001": [
+              [
+                5001,
+                -501
+              ]
+            ],
+            "6001": [
+              [
+                6001,
+                -60001
+              ]
+            ],
+            "6105": [],
+            "6205": [
+              [
+                6205,
+                18315
+              ]
+            ],
+            "7001": [
+              [
+                7001,
+                -70001
+              ]
+            ],
+            "7105": [],
+            "7205": [
+              [
+                7205,
+                21315
+              ]
+            ]
+          },
+          "epoch": 8,
+          "no_index_or_signal_grant": true,
+          "unchanged": true
+        }
+      },
+      "manifest_epoch_before_fold": 6,
+      "receipts": [
+        {
+          "batch": 7,
+          "epoch": 7,
+          "rows": 648
+        },
+        {
+          "batch": 6,
+          "epoch": 8,
+          "rows": 756
+        }
+      ],
+      "wal_bytes_before_fold": 16708
+    },
+    "simultaneous": {
+      "business_id_8001_before_native_recovery": [
+        {
+          "next_transaction_bytes": 0,
+          "observed": "absent"
+        },
+        {
+          "next_transaction_bytes": 4133,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8084,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8085,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8129,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8173,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8249,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8325,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8353,
+          "observed": "unavailable"
+        },
+        {
+          "next_transaction_bytes": 8354,
+          "observed": "corrected"
+        }
+      ],
+      "fresh_native_after_checkpoint": {
+        "epoch": 8,
+        "rows": 756,
+        "sha256": "c787509c2936745612fb69a6ce9c0e5bbd72cf3d051d11386651f6bbc6b709af",
+        "shared_cents": -501
+      },
+      "held_before_release": false,
+      "held_reader_before_and_after": {
+        "epoch": 6,
+        "rows": 540,
+        "sha256": "c5e914f103b1c234a4d28155fb80ad2773b8ca30112feff52809049744e83516",
+        "shared_cents": -501
+      },
+      "managed": {
+        "before_fold": {
+          "answers": {
+            "17001": [],
+            "5001": [
+              [
+                5001,
+                -501
+              ]
+            ],
+            "6001": [
+              [
+                6001,
+                -60001
+              ]
+            ],
+            "6105": [],
+            "6205": [
+              [
+                6205,
+                18315
+              ]
+            ],
+            "7001": [
+              [
+                7001,
+                -70001
+              ]
+            ],
+            "7105": [],
+            "7205": [
+              [
+                7205,
+                21315
+              ]
+            ]
+          },
+          "epoch": 8,
+          "missing_grant_denials": 6,
+          "no_index_or_signal_grant": true,
+          "previous_unavailable": 8,
+          "unchanged": true,
+          "write_unpublished": true
+        },
+        "settled": {
+          "answers": {
+            "17001": [],
+            "5001": [
+              [
+                5001,
+                -501
+              ]
+            ],
+            "6001": [
+              [
+                6001,
+                -60001
+              ]
+            ],
+            "6105": [],
+            "6205": [
+              [
+                6205,
+                18315
+              ]
+            ],
+            "7001": [
+              [
+                7001,
+                -70001
+              ]
+            ],
+            "7105": [],
+            "7205": [
+              [
+                7205,
+                21315
+              ]
+            ]
+          },
+          "epoch": 8,
+          "no_index_or_signal_grant": true,
+          "unchanged": true
+        }
+      },
+      "manifest_epoch_before_fold": 6,
+      "receipts": [
+        {
+          "batch": 6,
+          "epoch": 7,
+          "rows": 648
+        },
+        {
+          "batch": 7,
+          "epoch": 8,
+          "rows": 756
+        }
+      ],
+      "wal_bytes_before_fold": 16708
+    }
+  },
+  "sci_paired": "79780b44851da24e4645309305debe830a0df9f7",
+  "scope": "Linux x86_64 owned fixture, shared-lock operation 11, complete current transactions editing only their own newly inserted rows. No grant expansion, managed mutation or physical-failure claim.",
+  "sha256": {
+    "host": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+    "installed_db": "7a3b30a7d71132895ecc60172784b7610e5a150808025fa3f0f582640cc6384d",
+    "previous_installed_db": "cbd51e661c5f2ea970426667f7136eb7597c0e848133ebc38bfc51071f182e94",
+    "release_safe_db": "bca84e75dfb4104942a88183650299bcd2a5078d8ffa3b8c04aee99882ecbc74"
+  },
+  "source_sha256": {
+    "src/managed_wal_lineage.zig": "685d9da201cfbfade399a48dd7b9037642b07efd9f47585b10dc753741f5adcd",
+    "src/published_status.zig": "ad6f52e2ede5d86a4c7793d1efd7beb5e591e18b5abcc1fd3ac955b446737b9d",
+    "src/table.zig": "9b0831f89d0f0030a430e46b4697a0e701d8faff99964b7de2663412025b7ab4",
+    "verification/check_managed_writer_recovery.py": "f24ebbecb82d369a40d4a893ec6597fed4f38b035c7580d88f41ffeb47f0b6a3",
+    "verification/check_mixed_order_recovery.py": "49ba9c590980a7e63d34f0b04e91b559ed69075142752cf592d2b44c6852f4d5"
+  }
+}

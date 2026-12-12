@@ -207,7 +207,35 @@ def check(lib, root, batches):
     return want
 
 
-def models(lib, source, area, batches, prefix):
+def narrow_read(project):
+    # A managed scan needs the declared projection and WAL, not the index
+    # bytes or process notification signal. Never add writable grants.
+    manifest = json.loads((project / MANIFEST).read_bytes())
+    meta = json.loads((project / manifest["meta_path"]).read_bytes())
+    assert len(meta["indexes"]) == 1 and meta["segments"]
+    omit = (TABLE + ".epoch", meta["indexes"][0]["path"])
+    return omit, meta["segments"][0]["files"][1]["path"]
+
+
+def before_recovery(pair, project, n):
+    from check_managed_writer_recovery import request
+    from owned_project_state import snapshot
+    host, home, _ = pair
+    before = snapshot(project)
+    omit, _ = narrow_read(project)
+    result = request(host, home, project, 8001, omit_reads=omit)
+    assert snapshot(project) == before
+    if 0 < n < TX_BYTES:
+        assert result.returncode == 1 and not result.stdout and "current managed read unavailable" in result.stderr
+        return "unavailable"
+    assert result.returncode == 0 and not result.stderr
+    view = json.loads(result.stdout)
+    assert (view["view"], view["wal_tip"], view["epoch"]) == ("current-locked", "read", 9 if n else 8)
+    assert view["rows"] == ([[8001, -80001]] if n else [])
+    return "corrected" if n else "absent"
+
+
+def models(lib, source, area, batches, prefix, pair):
     template = area / "next-normal"
     shutil.copytree(source, template)
     assert child(lib, template, "commit", 8) == {"batch": 8, "epoch": 9, "rows": TOTAL + 3 * COUNT}
@@ -226,40 +254,54 @@ def models(lib, source, area, batches, prefix):
             f.write(candidate[:n])
             f.flush()
             os.fsync(f.fileno())
+        observed = before_recovery(pair, project, n) if pair else None
         order = batches + ([8] if n == TX_BYTES else []) + [9]
         receipt = child(lib, project, "commit", 9)
         assert receipt == {"batch": 9, "rows": TOTAL + len(order) * COUNT, "epoch": 6 + len(order)}, (n, receipt)
-        cases.append({"candidate_bytes": n, "in_doubt_edit_included": n == TX_BYTES, **check(lib, project, order)})
+        cases.append({"candidate_bytes": n, "in_doubt_edit_included": n == TX_BYTES,
+                      "current_before_native": observed, **check(lib, project, order)})
     return cases
 
 
 def managed_gate(pair, project, order, *, before_fold):
     from check_managed_writer_recovery import request
     from owned_project_state import snapshot
-    host, home = pair
+    host, home, previous = pair
     before = snapshot(project)
+    omit, column = narrow_read(project)
+    checks = {}
     if before_fold:
-        # The managed plain-append interpreter is not a recovery engine: a
-        # committed native replace/delete stream cannot safely yield a miss.
-        read = request(host, home, project, 6105)
-        assert read.returncode == 1 and not read.stdout and "current managed read unavailable" in read.stderr
-        assert snapshot(project) == before
+        # Neither a missing grant nor a committed edit stream authorizes a
+        # silent miss, a checkpoint, or an extension by the plain writer.
+        for name in (WAL, column):
+            for key in (6001, 6105, 17001):
+                denied = request(host, home, project, key, omit_reads=(*omit, name))
+                assert denied.returncode == 1 and not denied.stdout and "access denied" in denied.stderr.lower(), denied
+                assert snapshot(project) == before
         write = request(host, home, project, 17001, -19)
         assert write.returncode == 1 and not write.stdout and "unsupported managed INSERT" in write.stderr
         assert snapshot(project) == before
-        return {"read_unavailable": True, "write_unpublished": True, "unchanged": True}
+        checks.update(missing_grant_denials=6, write_unpublished=True)
     expected_rows = dict(reference(order))
     selected = [5001, 17001]
     for b in order:
         selected.extend([b * 1000 + 1, b * 1000 + 105, b * 1000 + 205])
+    answers = {}
     for key in selected:
-        result = request(host, home, project, key)
+        if before_fold and previous:
+            prior = request(host, previous, project, key, omit_reads=omit)
+            assert prior.returncode == 1 and not prior.stdout and "current managed read unavailable" in prior.stderr
+            assert snapshot(project) == before
+        result = request(host, home, project, key, omit_reads=omit)
         assert result.returncode == 0 and not result.stderr, (key, result)
         view = json.loads(result.stdout)
         assert (view["view"], view["wal_tip"], view["epoch"]) == ("current-locked", "read", 8)
         assert view["rows"] == ([[key, expected_rows[key]]] if key in expected_rows else [])
+        answers[str(key)] = view["rows"]
         assert snapshot(project) == before
-    return {"current_keys": selected, "unchanged": True}
+    if before_fold and previous:
+        checks["previous_unavailable"] = len(selected)
+    return {"answers": answers, "no_index_or_signal_grant": True, "epoch": 8, "unchanged": True, **checks}
 
 
 def lane(lib, area, pending, pair, second_first):
@@ -286,11 +328,14 @@ def lane(lib, area, pending, pair, second_first):
         managed = {}
         if pair and pending:
             managed["before_fold"] = managed_gate(pair, root, order, before_fold=True)
-        result = models(lib, root, area, order, prefix) if pending else []
+            assert scan(db, h) == initial
+        result = models(lib, root, area, order, prefix, pair) if pending else []
         assert (root / WAL).read_bytes() == prefix
         final = check(lib, root, order)
         if pair:
             managed["settled"] = managed_gate(pair, root, order, before_fold=False)
+            if pending:
+                assert managed["before_fold"]["answers"] == managed["settled"]["answers"]
         assert scan(db, h) == initial
     assert json.loads((root / MANIFEST).read_bytes())["epoch"] == 8
     return {"unique": True, "managed": managed, "receipts": receipts, "rolled_back_edit": cancel,
@@ -306,6 +351,7 @@ def main():
     p.add_argument("work", type=Path)
     p.add_argument("--host", type=Path)
     p.add_argument("--home", type=Path)
+    p.add_argument("--previous-home", type=Path, help="optional pre-correction plugin, same SCI and same owned data")
     p.add_argument("--second-first", action="store_true",
                    help="hold writer 2 after staging, recheck the old reader, then let writer 1 enter")
     p.add_argument("--role", choices=["scan", "writer", "leading", "following", "commit", "rollback"])
@@ -323,15 +369,18 @@ def main():
         result = edit(lib, args.work, args.batch, args.role)
     else:
         pair = None
-        if args.host or args.home:
+        if args.host or args.home or args.previous_home:
             assert args.host and args.home
-            pair = args.host.resolve(strict=True), args.home.resolve(strict=True)
+            pair = (args.host.resolve(strict=True), args.home.resolve(strict=True),
+                    args.previous_home.resolve(strict=True) if args.previous_home else None)
             assert lib.samefile(pair[1] / "installed/db/current/libdb.so")
         args.work.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=args.work.resolve(), prefix="owned-corrections-") as folder:
             area = Path(folder)
             result = {"native_sha256": hashlib.sha256(lib.read_bytes()).hexdigest(),
                       "host_sha256": hashlib.sha256(pair[0].read_bytes()).hexdigest() if pair else None,
+                      "previous_db_sha256": (hashlib.sha256((pair[2] / "installed/db/current/libdb.so").read_bytes()).hexdigest()
+                                             if pair and pair[2] else None),
                       "second_first_staged_reader_check": args.second_first,
                       "existing_direct": lane(lib, area, False, pair, args.second_first),
                       "pending_wal": lane(lib, area, True, pair, args.second_first),

@@ -99,17 +99,36 @@ mode, link counts, mtime and ctime for the owned directory and its entries.
 
 The paired Linux test uses the trusted native transaction ABI to **update, cancel,
 and replace** ordinary orders. It does not add those commands to the managed CLI.
-A supported managed `select --current` can reconcile the settled orders, but its
-plain-append view must refuse a pending native replacement/deletion WAL. It must
-not report a missing order or append behind a stream it cannot interpret. The
-test checks both refusals without changing the project or its leaf objects. Only
-the trusted native reader performs the checkpoint. The old reader still sees its
-original rows and unique index. See [paired results and explicit scope](../verification/evidence/mixed-order-recovery.json).
+The [previous installed gate](../verification/evidence/mixed-order-recovery.json)
+correctly refused to treat a mixed native WAL as a current miss. The new read
+path handles one more complete, witnessed case **without checkpointing**:
+
+* The existing shared-lock capture (operation 11) still identifies one exact
+  manifest generation, generation metadata and a bounded WAL. All normal grants
+  and projected-column checks apply. This is not a new index grant.
+* In a contiguous current stream, the reader applies inserts plus replacements
+  and order-preserving deletions of rows inserted **in that same transaction**.
+  It mutates only a private list of borrowed row slices. No checkpoint row or
+  prior transaction is editable. Frame checks, commit IDs, epoch continuity and
+  table limits remain mandatory. Cumulative deletion movement is bounded at
+  1,048,576 row references per capture, in addition to the 1 MiB WAL byte cap.
+* Incomplete or unverified captures, edits across transaction boundaries,
+  edits touching physical rows, mixed historical streams and unsupported
+  shapes are still unavailable. No result escapes from a partial scan.
+  Unavailable is not a missing order and does not authorize retry.
+* The writer and historical witness paths stay append-only. Managed INSERT
+  still refuses to extend a correction stream. Only the separate trusted
+  native reader performs the checkpoint in this test.
+
+[Current read and prior-build comparison](../verification/evidence/current-pending-corrections.json)
+uses the same ordinary fixture as before. The old held reader retains its
+original rows and unique index. For the paired run, `PREVIOUS` is an isolated
+installation of DB 8b8516c7, and `HOME_DB` contains this version on the same host.
 
 ```sh
 zig build -Doptimize=ReleaseSafe check-mixed-order-recovery
-python3 verification/check_mixed_order_recovery.py "$LIB" "$WORK" --host "$HOST" --home "$HOME_DB"
-python3 verification/check_mixed_order_recovery.py "$LIB" "$WORK" --host "$HOST" --home "$HOME_DB" --second-first
+python3 verification/check_mixed_order_recovery.py "$LIB" "$WORK" --host "$HOST" --home "$HOME_DB" --previous-home "$PREVIOUS"
+python3 verification/check_mixed_order_recovery.py "$LIB" "$WORK" --host "$HOST" --home "$HOME_DB" --previous-home "$PREVIOUS" --second-first
 ```
 
 The last invocation deliberately stages the second writer first and rechecks
