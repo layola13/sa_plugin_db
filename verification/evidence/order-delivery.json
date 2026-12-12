@@ -1,0 +1,164 @@
+{
+  "books": {
+    "north": {
+      "current_sha": "97fb600a149c7156e6e69397b2f97f89183c6d54e37537a03de4bced2e28f66a",
+      "database_sha": "bd2e9a19c96e7c3caa9cc729eba390ebb8d7aaef9837f7b998152e8d42b879d7",
+      "observations": {
+        "earlier_received": {
+          "action": "report_only",
+          "cents": 0,
+          "client": "received",
+          "evidence": "observed",
+          "generation": 2,
+          "owner": "confirmed",
+          "received_line_sha256": "29ddd95e5b86f22f314820ea83e9fd59e25fb32c758fda237c335c7db3eeddcd",
+          "request": 7
+        },
+        "no_record_supplied": {
+          "action": "stop",
+          "cents": -137,
+          "client": "unknown",
+          "evidence": "not_supplied",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": null,
+          "request": 20409
+        },
+        "other_book_equal_total": {
+          "action": "stop",
+          "cents": -137,
+          "client": "unknown",
+          "evidence": "other_book",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": null,
+          "request": 20409
+        },
+        "other_request": {
+          "action": "stop",
+          "cents": -137,
+          "client": "unknown",
+          "evidence": "other_decision",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": null,
+          "request": 20409
+        },
+        "received": {
+          "action": "report_only",
+          "cents": -137,
+          "client": "received",
+          "evidence": "observed",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": "00c988add7627ec026596d59b781481b2e6defcba34d8d5fd58075f1331779d1",
+          "request": 20409
+        },
+        "received_older_owner_cutoff": {
+          "action": "stop",
+          "cents": -137,
+          "client": "received",
+          "evidence": "observed",
+          "generation": 3,
+          "owner": "visible_unconfirmed",
+          "received_line_sha256": "00c988add7627ec026596d59b781481b2e6defcba34d8d5fd58075f1331779d1",
+          "request": 20409
+        },
+        "seed": {
+          "action": "stop",
+          "cents": 500,
+          "client": "unknown",
+          "evidence": "not_supplied",
+          "generation": 1,
+          "owner": "historical",
+          "received_line_sha256": null,
+          "request": 32971
+        }
+      },
+      "selected_view_sha256": "a162f687d3ee9b5dcc154eceb96404027e2f4090e8fbfc0b969e55dbda16c1e1"
+    },
+    "south": {
+      "current_sha": "f3fc8cad2cdc62556d9b896a15924dce4921738ae09735c29245e12ada89bd48",
+      "database_sha": "7da1c393cde3126c68404241b8b6aaa267d303c208b56292374a05ce8287ca61",
+      "observations": {
+        "earlier_received": {
+          "action": "report_only",
+          "cents": 100,
+          "client": "received",
+          "evidence": "observed",
+          "generation": 2,
+          "owner": "confirmed",
+          "received_line_sha256": "61efd9478c6aee70859ce0a1644a571c35fea7eddd24a8faef98469774a211ac",
+          "request": 64000000013
+        },
+        "no_record_supplied": {
+          "action": "stop",
+          "cents": -137,
+          "client": "unknown",
+          "evidence": "not_supplied",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": null,
+          "request": 32971
+        },
+        "other_book_equal_total": {
+          "action": "stop",
+          "cents": -137,
+          "client": "unknown",
+          "evidence": "other_book",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": null,
+          "request": 32971
+        },
+        "other_request": {
+          "action": "stop",
+          "cents": -137,
+          "client": "unknown",
+          "evidence": "other_decision",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": null,
+          "request": 32971
+        },
+        "received": {
+          "action": "report_only",
+          "cents": -137,
+          "client": "received",
+          "evidence": "observed",
+          "generation": 3,
+          "owner": "confirmed",
+          "received_line_sha256": "3d11d37f08d1463fbd46d99205f2110d2a5665a0ff7c65e28fd8fb7fc855795e",
+          "request": 32971
+        },
+        "received_older_owner_cutoff": {
+          "action": "stop",
+          "cents": -137,
+          "client": "received",
+          "evidence": "observed",
+          "generation": 3,
+          "owner": "visible_unconfirmed",
+          "received_line_sha256": "3d11d37f08d1463fbd46d99205f2110d2a5665a0ff7c65e28fd8fb7fc855795e",
+          "request": 32971
+        },
+        "seed": {
+          "action": "stop",
+          "cents": 400,
+          "client": "unknown",
+          "evidence": "not_supplied",
+          "generation": 1,
+          "owner": "historical",
+          "received_line_sha256": null,
+          "request": 7
+        }
+      },
+      "selected_view_sha256": "e2dd194791ab7c9cd1e32be9374fcefd29073a78ad0a3d9797751efde4f6cf55"
+    }
+  },
+  "new_receipts_issued": 0,
+  "private_client_replies": 4,
+  "read_only": true,
+  "replay": false,
+  "scope": "offline delivery reconciliation after ordinary fixture setup",
+  "writes_permitted": false
+}

@@ -30,6 +30,7 @@
     "unavailable": 4,
     "uncertain": 4
   },
+  "private_client_delivery": "GO",
   "private_owner_directory_confirmation": "GO",
   "private_owner_orderly_reopen": "GO",
   "private_read_only_startup": "GO",
@@ -39,6 +40,7 @@
     "Debug": {
       "native-order-input": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
       "native-order-reprepare": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9",
+      "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
       "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
       "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
       "order-reply-boundary": "cda742f08eb272cf8d2cc82f430e79897a528ec2f3d0dbe0b1863f07e54a9122",
@@ -49,6 +51,7 @@
     "ReleaseSafe": {
       "native-order-input": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
       "native-order-reprepare": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9",
+      "order-delivery": "010ebf23674d9673194c6a815effcc24e20b220b5e4b3b0ea727ce102d345211",
       "order-directory": "09483579c48845e62901db1338c568c88569727fa8fdf076b992890c12986444",
       "order-owner-archive": "b8933440d4706f8ad90fea4593852e35bbc0c6f7d2e5de564db0f43079e761a7",
       "order-reply-boundary": "cda742f08eb272cf8d2cc82f430e79897a528ec2f3d0dbe0b1863f07e54a9122",
