@@ -396,6 +396,32 @@ fn describe(a: Allocator, view_data: anytype) ![]const u8 {
     }, .{ .emit_strings_as_arrays = true });
 }
 
+// The files-only compatibility driver asks for raw history. The owner
+// route must classify a match even when a fresh import already sees it.
+fn existing(a: Allocator, root: Dir, owner: ?Owner, receipt: anytype, reading: bool) !void {
+    if (owner) |o| {
+        const raw = try json(a, Record.from(receipt));
+        switch (try o.lookup(root, receipt.request.number, receipt.generation, hash(raw))) {
+            .historical => return response(a, "historical ", receipt),
+            .unconfirmed => return say("unconfirmed\n"),
+            .confirmed => {},
+        }
+    }
+    return response(a, if (reading) "confirmed " else "original ", receipt);
+}
+
+// This is just a lookup in one checked selection. Not selected is not a
+// receipt of non-commit and never starts preparation or a write.
+pub fn query(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, id: u64) !void {
+    const root = try owned(a);
+    defer root.close(t.io);
+    const owner = try Owner.attach(root);
+    const book = try reopen(P, init, Book, root);
+    defer book.destroy();
+    const receipt = book.read().receipt(id) orelse return say("not_selected\n");
+    return existing(a, root, owner, receipt, true);
+}
+
 // The only writer remains publish() above. Imported books are immutable
 // projections, not memory selections and not independent per-table stores.
 pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, number: ?u64, parts: []const P.Part, confirmation: Confirmation) !void {
@@ -415,20 +441,23 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
         else => return err,
     };
     defer draft.deinit();
-    if (draft == .original) return response(a, "original ", draft.original);
+    if (draft == .original) return existing(a, root, owner, draft.original, false);
     try t.expectError(error.ExternalSelectionOnly, book.select(&draft.pending));
     const candidate = book.forPublisher(&draft.pending) catch |err| switch (err) {
         error.HistoryFull => return say("full\n"),
         else => return err,
     };
 
-    const file = try pinned.lock(t.io, root.handle, "PrivateOrderPair", .nonblocking);
+    const file = pinned.lock(t.io, root.handle, "PrivateOrderPair", .nonblocking) catch |err| switch (err) {
+        error.Locked => if (owner != null) return say("busy\n") else return err,
+        else => return err,
+    };
     defer file.close(t.io);
     defer file.unlock(t.io);
     const current = try reader.openSelectedAt(P, init, a, root);
     const check = current.lookup(id);
     switch (try candidate.reconcile(check)) {
-        .original => |r| return response(a, "original ", r),
+        .original => |r| return existing(a, root, owner, r, false),
         .reprepare => return say("reprepare\n"),
         .candidate_current => {},
     }

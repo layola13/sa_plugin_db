@@ -52,7 +52,48 @@ def advance(writer, code):
     assert writer.stdin.write(code) == 1
 
 
-def confirmed(stack, writer, root, path, before, receipt):
+class Ledger:
+    """One trusted owner per disposable root. Never inferred from a selected file."""
+
+    def __init__(self):
+        self.root_id = self.seed = None
+        self.confirmed = {}
+
+    def bind(self, root, expected):
+        if self.root_id is None:
+            # The driver supplies its original, independent generation-one
+            # oracle before any publish. It is history, not our confirmation.
+            assert expected["generation"] == 1
+            self.root_id, self.seed = identity(root), expected
+        assert self.root_id == identity(root)
+
+    def pending(self, expected):
+        assert self.seed["database_sha"] == expected["database_sha"]
+        assert expected["generation"] == len(self.confirmed) + 2 <= 3
+        number = expected["request"]["number"]
+        assert number != self.seed["request"]["number"] and number not in self.confirmed
+        return [self.seed, *self.confirmed.values(), expected]
+
+    def remember(self, expected):
+        self.pending(expected)
+        self.confirmed[expected["request"]["number"]] = expected
+
+    def classify(self, writer, root, expected):
+        number = expected["request"]["number"]
+        assert event(writer, "receipt", root) == dict(request=number, generation=expected["generation"],
+                                                     receipt=digest(encode(expected)).hex())
+        # Reply to a digest comparison only. The native process must hand
+        # back its own exact record, never a copy provided by this owner.
+        prior = self.confirmed.get(number)
+        if self.seed == expected:
+            advance(writer, b"h")
+        elif prior == expected:
+            advance(writer, b"c")
+        else:
+            advance(writer, b"u")
+
+
+def confirmed(stack, writer, root, path, before, receipt, owner, observe):
     generation = receipt["generation"]
     assert generation in (2, 3)
     # These names are chosen by the owner from the expected generation,
@@ -74,7 +115,8 @@ def confirmed(stack, writer, root, path, before, receipt):
     history = read(space, "history.fixture")
     assert selector["slot"] == slot and selector["selected_sha"] == receipt["selected_sha"]
     assert selector["history_sha"] == list(digest(history))
-    assert json.loads(history)["records"][-1] == receipt
+    expected_records = owner.pending(receipt)
+    assert json.loads(history)["records"] == expected_records
     checksum = digest(pending).hex()
     files = 12 * generation + 14
     assert record == dict(files=files, selector=checksum)
@@ -95,7 +137,15 @@ def confirmed(stack, writer, root, path, before, receipt):
     assert read(root, "selected.fixture") == pending
     assert all(selected[k] == v for k, v in staged.items()
                if k not in (".", "selected.fixture", "pending.fixture"))
+    # The same writer still holds its lock and cannot respond until
+    # all optional normal read/submit observations have finished.
+    observe("visible", expected_records)
+    assert snapshot(path) == selected
     os.fsync(root)
+    observe("synced", expected_records)
+    assert snapshot(path) == selected
+    owner.remember(receipt)
+    observe("recorded", expected_records)
     assert snapshot(path) == selected
     advance(writer, b"d")
     return selected, dict(generation=generation, synced_closed_files=files,
@@ -103,16 +153,25 @@ def confirmed(stack, writer, root, path, before, receipt):
                           selector_sha256=checksum, original_receipt_sha256=digest(encode(receipt)).hex())
 
 
-def trial(exe, area, book):
+def trial(exe, area, book, *, observe=None):
     events = []
+    owner = Ledger()
 
-    def submit(binary, cwd, data, status, expected=None):
+    def checkpoint(phase, history):
+        if observe:
+            observe(phase, history, submit)
+
+    def submit(binary, cwd, data, status, expected=None, *, query=False):
         path = cwd / "owned-order-publisher.v1"
         before = snapshot(path)
         with ExitStack() as held:
             root = hold(held, path)
             assert read(root, "test-only.fixture") == b"private signed order test only\n"
-            env = {"SA_DB_TEST_INPUT_MODE": "store-confirmed", "SA_DB_TEST_ORDER_CALL": encode(data).decode()}
+            owner.bind(root, expected)
+            if query:
+                env = {"SA_DB_TEST_INPUT_MODE": "store-receipt", "SA_DB_TEST_ORDER_QUERY": str(data)}
+            else:
+                env = {"SA_DB_TEST_INPUT_MODE": "store-confirmed", "SA_DB_TEST_ORDER_CALL": encode(data).decode()}
             with subprocess.Popen([binary], cwd=cwd, env=env, close_fds=True, bufsize=0,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as writer:
                 assert event(writer, "attached", root) == {}
@@ -120,18 +179,22 @@ def trial(exe, area, book):
                 advance(writer, b"a")
                 state = before
                 if status == "published":
-                    state, report = confirmed(held, writer, root, path, before, expected)
+                    state, report = confirmed(held, writer, root, path, before, expected, owner, checkpoint)
                     events.append(report)
+                elif status in ("historical", "confirmed", "original", "unconfirmed"):
+                    owner.classify(writer, root, expected)
                 output, errors = writer.communicate()
                 assert writer.returncode == 0 and b"All 1 tests passed." in errors, errors
             assert snapshot(path) == state
             assert os.path.samestat(path.stat(), os.fstat(root))
         line, *rest = output.splitlines()
         label, _, reply = line.partition(b" ")
-        assert label.decode() == status and (json.loads(reply) if reply else None) == expected
+        wanted = None if status == "unconfirmed" else expected
+        assert label.decode() == status and (json.loads(reply) if reply else None) == wanted
         return [json.loads(raw) for raw in rest]
 
-    book_report = exercise(exe, area, book, submit=submit)
+    book_report = exercise(exe, area, book, submit=submit, preseed_status="historical")
+    assert len(owner.confirmed) == 2
     assert [row["generation"] for row in events] == [2, 3]
     assert [row["original_receipt_sha256"] for row in events] == book_report["receipt_sha256"][1:]
     return dict(book=book, stages=events), book_report

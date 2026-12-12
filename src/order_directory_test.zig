@@ -21,14 +21,19 @@ fn identity(dir: Dir) !Id {
 
 // This is the fixture owner's private, synchronous test channel, not a
 // broker or production authentication scheme. No fallback to files only.
-fn exchange(value: anytype, expected: u8) !void {
+fn ask(value: anytype) !u8 {
     const data = try std.json.Stringify.valueAlloc(t.allocator, value, .{});
     defer t.allocator.free(data);
     try std.Io.File.stdout().writeStreamingAll(t.io, data);
     try std.Io.File.stdout().writeStreamingAll(t.io, "\n");
     var ack: [1]u8 = undefined;
-    if (try std.Io.File.stdin().readStreaming(t.io, &.{&ack}) != 1 or ack[0] != expected)
+    if (try std.Io.File.stdin().readStreaming(t.io, &.{&ack}) != 1)
         return error.DirectoryConfirmationUnavailable;
+    return ack[0];
+}
+
+fn exchange(value: anytype, expected: u8) !void {
+    if (try ask(value) != expected) return error.DirectoryConfirmationUnavailable;
 }
 
 pub const Owner = struct {
@@ -38,6 +43,27 @@ pub const Owner = struct {
         const id = try identity(root);
         try exchange(.{ .phase = "attached", .root = id }, 'a');
         return .{ .root = id };
+    }
+
+    pub const State = enum { historical, unconfirmed, confirmed };
+
+    // A selected record establishes identity and contents, not whether the
+    // independent owner confirmed this publication. Only ask about an exact
+    // locally reconstructed record. No receipt can be supplied by the owner.
+    pub fn lookup(self: Owner, root: Dir, number: u64, generation: u64, receipt: Digest) !State {
+        if (!std.meta.eql(self.root, try identity(root))) return error.DifferentDirectory;
+        return switch (try ask(.{
+            .phase = "receipt",
+            .root = self.root,
+            .request = number,
+            .generation = generation,
+            .receipt = std.fmt.bytesToHex(receipt, .lower),
+        })) {
+            'h' => .historical,
+            'u' => .unconfirmed,
+            'c' => .confirmed,
+            else => error.DirectoryConfirmationUnavailable,
+        };
     }
 
     pub fn staged(self: Owner, root: Dir, slot: Dir, space: Dir, seed: Dir, first: Dir, second: ?Dir, files: usize, selector: Digest) !void {

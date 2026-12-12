@@ -63,7 +63,7 @@ def attempt(exe, area, data, status, expected=None):
     return [json.loads(raw) for raw in rest]
 
 
-def exercise(exe, area, book, *, submit=attempt):
+def exercise(exe, area, book, *, submit=attempt, preseed_status="original"):
     root = area / "owned-order-publisher.v1"
     first = root / "first" / SPACE
     first.mkdir(parents=True)
@@ -97,7 +97,8 @@ def exercise(exe, area, book, *, submit=attempt):
             assert call(exe, area, SA_DB_TEST_INPUT_MODE="store-current") == view
         for original, receipt in zip(CALLS[book][:g], history, strict=True):
             retry = dict(original, lines=original["lines"][::-1])
-            assert submit(exe, area, retry, "original", receipt) == []
+            expected_status = preseed_status if receipt["generation"] == 1 else "original"
+            assert submit(exe, area, retry, expected_status, receipt) == []
             assert snapshot(root) == after
     last = snapshot(root)
     # Legitimate alternative line allocation with the same total and number.
@@ -105,7 +106,7 @@ def exercise(exe, area, book, *, submit=attempt):
     changed = request(original["request"], original["order"], original["total"]+1, -1)
     assert submit(exe, area, changed, "conflict") == [] and snapshot(root) == last
     assert submit(exe, area, request(107, 400, -60), "full") == [] and snapshot(root) == last
-    assert submit(exe, area, CALLS[book][0], "original", history[0]) == [] and snapshot(root) == last
+    assert submit(exe, area, CALLS[book][0], preseed_status, history[0]) == [] and snapshot(root) == last
     assert call(exe, area, SA_DB_TEST_INPUT_MODE="store-current") == views[-1]
     return dict(book=book, requests=[r["request"]["number"] for r in history],
                 orders=[r["order_id"] for r in history], line_counts=[r["lines"] for r in history],
