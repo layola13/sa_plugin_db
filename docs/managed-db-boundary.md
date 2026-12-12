@@ -287,3 +287,49 @@ Each rotation checks 19 declared missing-grant refusals and 25 normal reads
 against a same-tree identity/time/content witness, then reconciles all rows
 and the unique index on two independent reopens. Scope remains a trusted
 single-table snapshot in an empty owner destination, not online migration.
+
+## Order headers and line items: where a transaction ends
+
+Scope at DB `4376b97d` and SCI `79780b44`, Linux. A single order and its
+line items cannot be committed or rolled back together through the public
+interfaces checked here. A successful header write says nothing about a
+subsequent line write.
+
+* [README, transaction contract](https://github.com/layola13/sa_plugin_db/blob/4376b97d1f6203f14c62219d320b4ea16fe1e400/README.md#L883-L895)
+  specifies a single-table transaction. [SDK declarations](../db.sai#L45-L89)
+  bind each `tx_begin` or `coltx_begin` to a root and **one** table. Commit
+  and rollback take one handle. The [bound insert helpers](../db.sai#L324-L328)
+  stage on that same handle. [WriteTransaction](../src/table.zig#L401-L424)
+  owns one table lock, table metadata and per-table WAL state. See
+  [begin](../src/db_saasm_api.zig#L1583-L1599) and
+  [commit](../src/db_saasm_api.zig#L2399-L2415).
+* A Qmod [read-source/write-target procedure](../src/db_stub.zig#L4342-L4358)
+  has [one write target](../src/db_stub.zig#L696-L714). Pinning another table
+  for reading does not enlist it in the commit. See the
+  [VM publication contract](vm_concurrency_epoch.md#L110-L124).
+* The [managed command routes](../src/managed_dispatch.zig#L25-L44)
+  expose no transaction coordinator. [Batch insert](../src/plugin.zig#L890-L927)
+  binds several rows to one table, not multiple tables to one receipt.
+
+The [installed witness](../verification/evidence/order-line-receipts.json)
+matches all 321 SDK declarations to dynamic symbols, checks the 43 `tx` and
+4 `coltx` signatures for table/handle scope and lists eight managed families.
+The business test uses **only** supported native row transactions: two
+commits for four headers, three for seven lines, plus one separate rollback
+per table. After all writers close, two fresh processes each check row bytes
+and positions, 11 unique index hits and 10 misses including both rolled-back
+keys, and reconcile every signed line total to its header. The sum is 1,785
+cents. This is application reconciliation, not foreign-key enforcement or
+a test of an unavailable multi-table transaction.
+
+```sh
+python3 verification/check_order_line_receipts.py "$HOST" "$HOME_DB" "$WORK"
+```
+
+Before promising atomic orders, specify a root transaction ID and fixed,
+authorized participant set, take locks in a stable order and stage private
+table generations. Readers and backups must pin one root decision mapping
+all participants to their generations and digests. Acknowledge only after
+that decision is durable. Resolve uncertain outcomes by ID, not blind retry;
+discard uncommitted generations together. This is a design requirement, not
+an implemented API.

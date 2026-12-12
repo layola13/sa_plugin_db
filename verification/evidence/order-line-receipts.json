@@ -1,0 +1,79 @@
+{
+  "application_reconciliation": {
+    "epochs": {
+      "OrderLines_2026": 4,
+      "Orders_2026": 3
+    },
+    "grand_total_cents": 1785,
+    "head_or_line_mismatches": 0,
+    "header_to_item_total_cents": {
+      "301": 1200,
+      "302": 0,
+      "303": -120,
+      "304": 705
+    },
+    "headers": 4,
+    "index_hits": 11,
+    "index_misses": 10,
+    "items": 7,
+    "orphan_items": 0,
+    "rolled_back_ids_absent": true
+  },
+  "cross_table_transaction_exercised": false,
+  "db_runtime_commit": "4376b97d1f6203f14c62219d320b4ea16fe1e400",
+  "declared_sdk_exports": 321,
+  "host_sha256": "493c4df54ec0ca9d30e86358bbd83caf3ab7850c1a1e55f79230bbedf3a2fd85",
+  "identical_independent_runs": 2,
+  "independent_reopens": 2,
+  "installed_db_sha256": "005d1d2af1f91f9e08ff9f922d645b08ad37c83d0f86b90ab1179e987105b917",
+  "managed_command_families": [
+    "init",
+    "create",
+    "ingest",
+    "insert",
+    "insert-batch",
+    "select",
+    "row",
+    "status"
+  ],
+  "raw_result_sha256": "66744422f0308ea09f5b065382aff3f16c10d3d745a039a801a8fbca8209a3bf",
+  "sci_commit": "79780b44851da24e4645309305debe830a0df9f7",
+  "scope": "Separate native table transactions plus application reconciliation only; no cross-table commit or rollback, foreign-key enforcement, migration, or grant change.",
+  "single_table_receipts": [
+    [
+      {
+        "epoch": 2,
+        "rows": 2,
+        "table": "Orders_2026"
+      },
+      {
+        "epoch": 3,
+        "rows": 4,
+        "table": "Orders_2026"
+      }
+    ],
+    [
+      {
+        "epoch": 2,
+        "rows": 2,
+        "table": "OrderLines_2026"
+      },
+      {
+        "epoch": 3,
+        "rows": 4,
+        "table": "OrderLines_2026"
+      },
+      {
+        "epoch": 4,
+        "rows": 7,
+        "table": "OrderLines_2026"
+      }
+    ]
+  ],
+  "single_table_rollbacks": 2,
+  "test_sha256": "79c0eb667132e5bd1377940c02a05f7411b42184de9009a82762bab6aca2928d",
+  "transaction_family_sizes": {
+    "coltx": 4,
+    "tx": 43
+  }
+}
