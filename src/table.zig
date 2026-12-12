@@ -6373,6 +6373,44 @@ fn ingestRawColumnsUnlocked(
     return appendRawColumnsWithLoadedMeta(allocator, root_dir, table_name, &meta, row_count, columns);
 }
 
+// Column publications replace the manifest rather than appending to
+// the row log. An acknowledged row transaction can be ahead of that
+// manifest even when both sessions started on the same base.
+fn loadColumnCommitBase(
+    allocator: std.mem.Allocator,
+    root_dir: []const u8,
+    table_name: []const u8,
+    lock: *const TableWriteLock,
+) TableError!TableMeta {
+    if (comptime builtin.os.tag != .linux) return loadWritableMeta(allocator, root_dir, table_name);
+    if (!lock.requiresDirectoryReceipt()) return loadWritableMeta(allocator, root_dir, table_name);
+    // An active group may own bytes beyond the foldable frontier. Do
+    // not publish a second, independent head over its pending suffix.
+    if (groupWalState(root_dir, table_name).active) return error.Locked;
+    const dir = (lock.receipt_dir orelse return error.StorageUnavailable).fd();
+    const pinned = @import("pinned_wal.zig");
+    if (try pinned.openOverlayWal(dir, table_name)) |held| {
+        defer held.close();
+        if (!held.isCurrent(dir, table_name)) return error.StorageUnavailable;
+        if (held.size != 0) {
+            // The exclusive writer lock is already held. Ordinary native
+            // checkpointing, not a new logical commit or an extra grant.
+            try checkpointWalLocked(allocator, root_dir, table_name);
+            const folded = (try pinned.openOverlayWal(dir, table_name)) orelse return error.StorageUnavailable;
+            defer folded.close();
+            if (folded.size != 0 or !std.meta.eql(held.id, folded.id) or !folded.isCurrent(dir, table_name))
+                return error.StorageUnavailable;
+        }
+    }
+    return loadHeldWriterCatalog(allocator, dir, root_dir, table_name);
+}
+
+fn confirmedColumnWrite(lock: *const TableWriteLock, meta: TableMeta) TableError!TableInfo {
+    // Confirm the manifest directory before releasing this writer's lock.
+    const confirmed = !lock.requiresDirectoryReceipt() or lock.confirmDirectoryReceipt();
+    return confirmedWriteInfo(tableInfo(meta), confirmed);
+}
+
 pub fn ingestRawColumns(
     allocator: std.mem.Allocator,
     root_dir: []const u8,
@@ -6386,7 +6424,7 @@ pub fn ingestRawColumns(
     var write_lock = try acquireTableWriteLock(allocator, root_dir, table_name);
     defer write_lock.release();
 
-    var meta = try loadWritableMeta(allocator, root_dir, table_name);
+    var meta = try loadColumnCommitBase(allocator, root_dir, table_name, &write_lock);
     defer meta.deinit(allocator);
 
     if (meta.locked) return TableError.Locked;
@@ -6404,7 +6442,7 @@ pub fn ingestRawColumns(
     const incremental_ok = try tryAppendIndexesForSegment(allocator, root_dir, &meta, meta.segments.len - 1, previous_row_count, columns);
     if (!incremental_ok) try rebuildIndexes(allocator, root_dir, &meta);
     try writeMeta(allocator, root_dir, table_name, meta);
-    return tableInfo(meta);
+    return confirmedColumnWrite(&write_lock, meta);
 }
 
 pub fn beginColumnIngestSession(
@@ -6492,7 +6530,7 @@ pub fn commitColumnIngestSession(
         const snapshot = session.meta_snapshot.?;
         session.meta_snapshot = null;
         break :blk snapshot;
-    } else try loadWritableMeta(allocator, session.root_dir, session.table_name);
+    } else try loadColumnCommitBase(allocator, session.root_dir, session.table_name, &write_lock);
     defer meta.deinit(allocator);
     if (meta.locked) return TableError.Locked;
     if (meta.columns.len != session.columns_len) return TableError.InvalidFormat;
@@ -6540,10 +6578,7 @@ pub fn commitColumnIngestSession(
 
     if (!incremental_ok) try rebuildIndexes(allocator, session.root_dir, &meta);
     try writeMeta(allocator, session.root_dir, session.table_name, meta);
-    // The manifest is visible. Confirm the directory of this writer's
-    // lock before releasing it, just as for an explicit row transaction.
-    const confirmed = !write_lock.requiresDirectoryReceipt() or write_lock.confirmDirectoryReceipt();
-    return confirmedWriteInfo(tableInfo(meta), confirmed);
+    return confirmedColumnWrite(&write_lock, meta);
 }
 
 pub fn insertRawRow(

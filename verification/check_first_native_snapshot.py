@@ -14,7 +14,7 @@ from struct import unpack
 import sys
 import tempfile
 
-from check_column_order_receipts import BASE, CANDIDATE
+from order_native_builds import REVIEWED
 from check_closed_order_pair import PACKAGES, same_copies
 from check_closed_order_snapshot import closed, exact_rows, manifest, package_digest, sha
 from check_cross_process_order_snapshots import Native
@@ -128,7 +128,7 @@ def main():
     parser.add_argument("work", type=Path)
     args = parser.parse_args()
     lib, work = (p.resolve(strict=True) for p in (args.library, args.work))
-    assert sha(lib) in (BASE, CANDIDATE)
+    assert sha(lib) in REVIEWED
     os.environ["TMPDIR"] = str(work)
     with tempfile.TemporaryDirectory(dir=work, prefix="owned-first-snapshot-") as folder:
         base = Path(folder)

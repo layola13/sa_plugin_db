@@ -923,6 +923,8 @@ pub export fn sa_db_ingest_columns(
     columns_len: u64,
     out_info: ?*SaDbTableInfo,
 ) u32 {
+    const info_slot = out_info orelse return SA_DB_ERR_INVALID_ARGUMENT;
+    info_slot.* = std.mem.zeroes(SaDbTableInfo);
     const root = rootBytes(root_ptr, root_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     const table_name = tableIdentifierBytes(table_ptr, table_len) orelse return SA_DB_ERR_INVALID_ARGUMENT;
     if (columns_len > @as(u64, @intCast(std.math.maxInt(usize)))) return SA_DB_ERR_INVALID_ARGUMENT;
@@ -940,8 +942,7 @@ pub export fn sa_db_ingest_columns(
         raw_columns[idx] = .{ .bytes = inputBytes(input.data, input.len) orelse return SA_DB_ERR_INVALID_ARGUMENT };
     }
 
-    const info = table.ingestRawColumns(allocator, root, table_name, row_count, raw_columns) catch |err| return tableStatus(err);
-    return fillInfo(out_info, info);
+    return explicitCommitReceipt(info_slot, table.ingestRawColumns(allocator, root, table_name, row_count, raw_columns));
 }
 
 pub export fn sa_db_insert_row(
@@ -10443,7 +10444,12 @@ test "db SA ABI creates ingests updates and scans raw columns" {
     try std.testing.expectEqual(SA_DB_OK, sa_db_insert_row(root.ptr, root.len, "members".ptr, "members".len, &row, row.len, &info));
     try std.testing.expectEqual(@as(u64, 4), info.row_count);
     try std.testing.expectEqual(@as(u64, 3), info.epoch);
+    // Verify the table independently. A rejected call returns no receipt.
+    const before_insert_refusal = info;
     try std.testing.expectEqual(SA_DB_ERR_CONSTRAINT, sa_db_insert_row(root.ptr, root.len, "members".ptr, "members".len, &row, row.len, &info));
+    try std.testing.expectEqual(std.mem.zeroes(SaDbTableInfo), info);
+    try std.testing.expectEqual(SA_DB_OK, sa_db_verify(root.ptr, root.len, "members".ptr, "members".len, &info));
+    try std.testing.expectEqual(before_insert_refusal, info);
     try std.testing.expectEqual(@as(u64, 4), info.row_count);
     std.mem.writeInt(u64, row[0..8], 4, .little);
     std.mem.writeInt(u64, row[8..16], 44, .little);
@@ -10454,7 +10460,12 @@ test "db SA ABI creates ingests updates and scans raw columns" {
     try std.testing.expectEqual(@as(u64, 4), info.epoch);
     std.mem.writeInt(u64, row[0..8], 6, .little);
     std.mem.writeInt(u64, row[8..16], 60, .little);
+    const before_upsert_refusal = info;
     try std.testing.expectEqual(SA_DB_ERR_INVALID_FORMAT, sa_db_upsert_row_u64_key(root.ptr, root.len, "members".ptr, "members".len, 0, 4, &row, row.len, &upsert_inserted, &info));
+    try std.testing.expectEqual(std.mem.zeroes(SaDbTableInfo), info);
+    try std.testing.expectEqual(@as(u64, 0), upsert_inserted);
+    try std.testing.expectEqual(SA_DB_OK, sa_db_verify(root.ptr, root.len, "members".ptr, "members".len, &info));
+    try std.testing.expectEqual(before_upsert_refusal, info);
     try std.testing.expectEqual(@as(u64, 4), info.row_count);
     std.mem.writeInt(u64, row[0..8], 5, .little);
     std.mem.writeInt(u64, row[8..16], 50, .little);
@@ -10575,7 +10586,11 @@ test "db SA ABI creates ingests updates and scans raw columns" {
     try std.testing.expectEqual(SA_DB_OK, sa_db_delete_u64_key(root.ptr, root.len, "members".ptr, "members".len, 0, 4, &info));
     try std.testing.expectEqual(@as(u64, 4), info.row_count);
     try std.testing.expectEqual(@as(u64, 7), info.epoch);
+    const before_delete_refusal = info;
     try std.testing.expectEqual(SA_DB_ERR_NOT_FOUND, sa_db_delete_u64_key(root.ptr, root.len, "members".ptr, "members".len, 0, 4, &info));
+    try std.testing.expectEqual(std.mem.zeroes(SaDbTableInfo), info);
+    try std.testing.expectEqual(SA_DB_OK, sa_db_verify(root.ptr, root.len, "members".ptr, "members".len, &info));
+    try std.testing.expectEqual(before_delete_refusal, info);
     try std.testing.expectEqual(@as(u64, 4), info.row_count);
 
     handle = null;

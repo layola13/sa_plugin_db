@@ -1,0 +1,269 @@
+{
+  "candidate": "1067834efb0e55cb9026fa816c657fdbc759602b7729558eac9e4fd60cfa60fe",
+  "candidate_intervening_reads": 0,
+  "cases": {
+    "coltx-capacity": {
+      "column_slot": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "column_status": 5,
+      "final_view": {
+        "epoch": 3,
+        "misses": [
+          999,
+          10000,
+          10003
+        ],
+        "rows_and_hits": 110,
+        "sha256": "3eb052708a91b818a4126a94f8633957827af2b9153c4beeee3ea11ac8bc51b8",
+        "sum_cents": 1254
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "no_staged_files": true,
+      "original_view": {
+        "epoch": 2,
+        "misses": [
+          7001,
+          10000,
+          999
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "previous_with_intervening_read": false,
+      "row_acks": [
+        {
+          "batch": 7,
+          "epoch": 3,
+          "rows": 110
+        }
+      ],
+      "row_wal_bytes": 4162
+    },
+    "coltx-small": {
+      "column_slot": [
+        114,
+        3,
+        4,
+        0
+      ],
+      "column_status": 0,
+      "final_view": {
+        "epoch": 4,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 114,
+        "sha256": "167db059b10e40b807a610190a9e578f7c2447e96debabc5bd47281e594bef4c",
+        "sum_cents": 1254
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "no_staged_files": true,
+      "original_view": {
+        "epoch": 2,
+        "misses": [
+          7001,
+          10000,
+          999
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "previous_with_intervening_read": true,
+      "row_acks": [
+        {
+          "batch": 7,
+          "epoch": 3,
+          "rows": 110
+        }
+      ],
+      "row_wal_bytes": 4162
+    },
+    "coltx-staged": {
+      "column_slot": [
+        8411,
+        3,
+        5,
+        0
+      ],
+      "column_status": 0,
+      "final_view": {
+        "epoch": 5,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 8411,
+        "sha256": "680c99ff498f91173c21fbbf0a1c913672d2d7292b8db7b7e525dbda9f4735bb",
+        "sum_cents": 16119670
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "no_staged_files": true,
+      "original_view": {
+        "epoch": 2,
+        "misses": [
+          7001,
+          10000,
+          999
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "previous_with_intervening_read": true,
+      "row_acks": [
+        {
+          "batch": 7,
+          "epoch": 3,
+          "rows": 110
+        },
+        {
+          "batch": 8,
+          "epoch": 4,
+          "rows": 218
+        }
+      ],
+      "row_wal_bytes": 8324
+    },
+    "ingest_columns-capacity": {
+      "column_slot": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "column_status": 5,
+      "final_view": {
+        "epoch": 3,
+        "misses": [
+          999,
+          10000,
+          10003
+        ],
+        "rows_and_hits": 110,
+        "sha256": "3eb052708a91b818a4126a94f8633957827af2b9153c4beeee3ea11ac8bc51b8",
+        "sum_cents": 1254
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "no_staged_files": true,
+      "original_view": {
+        "epoch": 2,
+        "misses": [
+          7001,
+          10000,
+          999
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "previous_with_intervening_read": false,
+      "row_acks": [
+        {
+          "batch": 7,
+          "epoch": 3,
+          "rows": 110
+        }
+      ],
+      "row_wal_bytes": 4162
+    },
+    "ingest_columns-small": {
+      "column_slot": [
+        114,
+        3,
+        4,
+        0
+      ],
+      "column_status": 0,
+      "final_view": {
+        "epoch": 4,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 114,
+        "sha256": "167db059b10e40b807a610190a9e578f7c2447e96debabc5bd47281e594bef4c",
+        "sum_cents": 1254
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "no_staged_files": true,
+      "original_view": {
+        "epoch": 2,
+        "misses": [
+          7001,
+          10000,
+          999
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "previous_with_intervening_read": true,
+      "row_acks": [
+        {
+          "batch": 7,
+          "epoch": 3,
+          "rows": 110
+        }
+      ],
+      "row_wal_bytes": 4162
+    },
+    "ingest_columns-staged": {
+      "column_slot": [
+        8411,
+        3,
+        5,
+        0
+      ],
+      "column_status": 0,
+      "final_view": {
+        "epoch": 5,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 8411,
+        "sha256": "680c99ff498f91173c21fbbf0a1c913672d2d7292b8db7b7e525dbda9f4735bb",
+        "sum_cents": 16119670
+      },
+      "independent_reopens": 2,
+      "manifest_before": 2,
+      "no_staged_files": true,
+      "original_view": {
+        "epoch": 2,
+        "misses": [
+          7001,
+          10000,
+          999
+        ],
+        "rows_and_hits": 2,
+        "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+        "sum_cents": 1200
+      },
+      "previous_with_intervening_read": true,
+      "row_acks": [
+        {
+          "batch": 7,
+          "epoch": 3,
+          "rows": 110
+        },
+        {
+          "batch": 8,
+          "epoch": 4,
+          "rows": 218
+        }
+      ],
+      "row_wal_bytes": 8324
+    }
+  },
+  "power_failure_tested": false,
+  "previous": "f894497397b11edc2dc8a4c95378c48c20ba56a4a8d7c62a9e0e9028bb194bf4",
+  "scope": "Linux native single table"
+}

@@ -13,7 +13,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from check_column_order_receipts import BASE, CANDIDATE
+from order_native_builds import BASE, REVIEWED
 from check_closed_order_pair import PACKAGES, catalog, operation
 from check_native_corrected_set import archive, assert_readback, current_pair, issue
 from check_native_order_cutoff import COUNTS, FINAL
@@ -179,7 +179,7 @@ def main():
     p.add_argument("work", type=Path)
     args = p.parse_args()
     so, work = (path.resolve(strict=True) for path in (args.library, args.work))
-    assert LIB == BASE and sha(so) in (BASE, CANDIDATE)
+    assert LIB == BASE and sha(so) in REVIEWED
     os.environ["TMPDIR"] = str(work)
     with tempfile.TemporaryDirectory(dir=work, prefix="owned-native-first-append-") as folder:
         print(json.dumps(test(so, Path(folder)), indent=2, sort_keys=True))

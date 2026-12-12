@@ -20,11 +20,10 @@ import tempfile
 from check_cross_process_order_snapshots import Info, Native, Snapshot
 from check_mixed_order_recovery import configure
 from check_order_line_receipts import HEAD, SCHEMAS, Table, sha, span
+from order_native_builds import BASE, COLUMNS, HANDOFF
 from owned_project_state import snapshot
 
 
-BASE = "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd"
-CANDIDATE = "f894497397b11edc2dc8a4c95378c48c20ba56a4a8d7c62a9e0e9028bb194bf4"
 SEED = ((301, 1200), (302, 0))
 CASES = {"inline": (4, 128), "staged": (8193, 32768), "capacity": (4, 8)}
 CTX = multiprocessing.get_context("spawn")
@@ -210,7 +209,8 @@ def main():
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
     assert platform.system() == "Linux" and platform.machine() == "x86_64"
-    assert sha(args.baseline) == BASE and sha(args.candidate) == CANDIDATE != BASE
+    candidate = sha(args.candidate)
+    assert sha(args.baseline) == BASE and candidate in (COLUMNS, HANDOFF) and candidate != BASE
     repo = Path(__file__).resolve().parents[1]
     sdk = set(re.findall(r"^@extern (sa_db_\w+)\(", (repo / "db.sai").read_text(), re.M))
     assert sdk == set(re.findall(r"@(sa_db_\w+)", (repo / "db.sal").read_text()))
@@ -235,7 +235,7 @@ def main():
                     report[key]["rejected_slot"] = {"baseline": original, "candidate": changed}
                 else:
                     assert current == report[key]
-    print(json.dumps({"cases": report, "baseline": BASE, "candidate": CANDIDATE,
+    print(json.dumps({"cases": report, "baseline": BASE, "candidate": candidate,
                       "receipt_fields": ["rows", "segments", "epoch", "locked"],
                       "sdk": len(sdk), "order": "stage A then B from one base; ordered commit permission",
                       "scope": "ordinary Linux native single-table; no device fault tested"},
