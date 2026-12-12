@@ -1,0 +1,51 @@
+# 受管订单读取：一项许可都不能少
+
+**本次新证据是源级只读测试，不是正式宿主验收。** Linux x86-64，DB [45f8af7e 的 src](https://github.com/layola13/sa_plugin_db/tree/45f8af7e51cde7d5ce5705c705cd2b6c1684e341/src)，SCI [79780b44](https://github.com/layola13/sci/tree/79780b44851da24e4645309305debe830a0df9f7)。发行库只用来准备并复读核对本次普通订单。读测试不装载插件、不编辑包、不开启开发模式，也不为正式沙箱作证。
+
+## 哪些入口实际可达
+
+[SCI 命令转交](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/runtime_dispatch.zig#L52-L75)把调用方授权和包策略交给同一 broker。
+[DB 描述符](../src/plugin.zig#L1024-L1082)走[正向命令表](../src/managed_dispatch.zig#L5-L44)和[穷举分发](../src/plugin.zig#L872-L888)。
+[声明](../src/plugin.zig#L336-L349)八个命令族，select 分两条路径，合计九个 DB 路由。
+[DB 调用点](../src/plugin_api.zig#L99-L276)只使用下列八个存储操作编号；枚举中余下的旧编号不能算可达调用。
+
+| 入口 | DB 代码实际调用 | 许可范围 |
+|---|---|---|
+| init | 7，非标准输出时再用 15 | 读取 schema；生成接口文件另需写与创建，替换时另需两侧删除许可。 |
+| create | 7，然后 16 或 17 | 普通表或带指定唯一列的表；只创建原先不存在的目录项，不能替换现有表。 |
+| insert、insert-batch、ingest | 7，然后 18 / 19 / 20 | 普通单行、唯一单行、唯一批量。托管 CSV 也须读取输入，**一行走 19**，多行走 20。写、创建与读取不能互代。 |
+| select --current | 7 和 11 | 读取本代目录与所需列；另须在共同读锁下确认当前增量。 |
+| select --checkpointed、row --checkpointed、status --checkpointed | 7 | 读本代清单和元数据；前两项还读需要的列。status 不证明当前值。 |
+
+[受管入口详表](managed-db-boundary.md)另列未开放的操作。未发现通过这份正向命令表选择原生递归删除的入口。
+[公开 SDK](../db.sai)是另一条信任线：按首参分类为显式根 75、已持句柄 221、已持读取者 10、纯值或自有缓冲 14、进程设置 1。321 个符号和发行库一致，**不是 321 项均已授权隔离**。
+仓库 [sap.json](../sap.json) 的四类文件权限是项目范围的包上限，不自动赋给调用方；本次给测试策略的只是所需的精确读取子集。
+
+## 同一笔应用查询，两种读契约
+
+正常提交四笔订单后得到第 3 代、两个段，WAL 和下一代保护项恰好不存在。
+按 ID 取 TOTAL：首段 301 为 1200，第二段 303 为 −120，未提交过的 399 为真缺席。三种查询都要在输出前核验全部所需对象。
+
+| 模式 | 每侧必需的读许可 | 完整成功 | 仅调用方少一项 | 仅插件策略少一项 |
+|---|---|---:|---:|---:|
+| 已落盘 | 清单、本代元数据、两个段各自的 ID 与 TOTAL，共 6 项 | 3 | 18 次拒绝 | 18 次拒绝 |
+| 当前 | 上述 6 项，另加旧式元数据名、下代元数据名、下代 pending 与 commit、写者锁、WAL，共 12 项 | 3 | 36 次拒绝 | 36 次拒绝 |
+
+[SCI 的第 11 号操作](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/broker_runtime.zig#L485-L515)必须先取得两侧读取许可，才可[在锁内判断是否确实没有 WAL](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/project_db_append.zig#L475-L512)。没有权限与确实不存在是两个结果。两种模式均未给索引、通知文件或任何写入许可。
+
+[测试](../verification/managed_read_authority.zig)在静态链接的单元中直接调用实际分类器、预编译查询、StatementReader、SCI 运行时授权和 broker；不通过正式加载器、描述符或 CLI 参数处理。每例由新进程读取同一份自有数据，并核对宿主根目录与所有者描述符指向同一挂载、设备和 inode。
+[驱动](../verification/check_managed_read_authority.py)每次都检查父目录、表目录和文件名、设备、inode、权限、硬链接数、mtime、ctime 与文件摘要不变（忽略读取时间）。
+拒绝必须明确返回 AccessDenied、无结果快照且无标准输出。即使首段已有命中，第二段缺许可也不能交出首行；真缺席也不能代替拒绝。
+
+[记录](../verification/evidence/managed-read-authority.json)中 Debug 与 ReleaseSafe 各 114 例：6 个完全授权结果，108 个明确拒绝，两种构建逐例一致。只对上述合成表成立。
+[正式预检](order-release-preflight.zh-CN.md)的沙箱限制不变，不能据此宣称全部原生接口、递归文件操作或 SQLite 替换已完成。
+
+## 复验
+
+在 DB 根目录，使用预检已钉版的发行库和 SCI 工作树；WORK 是专用工作盘目录，不传入真实数据库。
+驱动校验已提交的两个源树和库摘要，只把已核准的常规源文件和测试程序复制到独立编译目录；不在任何检出树内安装或改写代码。
+
+```sh
+python3 -B verification/check_managed_read_authority.py "$LIB" "$SCI" "$WORK" >"$WORK/result.json"
+cmp "$WORK/result.json" verification/evidence/managed-read-authority.json
+```

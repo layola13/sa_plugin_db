@@ -1,0 +1,103 @@
+{
+  "absent_current_guards": [
+    ".meta",
+    ".meta.4",
+    ".tx.4.pending",
+    ".tx.4.commit",
+    ".wal"
+  ],
+  "builds": [
+    "Debug",
+    "ReleaseSafe"
+  ],
+  "common": {
+    "checkpointed": {
+      "denied_per_layer": 18,
+      "required_per_layer": 6,
+      "rows": {
+        "301": [
+          [
+            1200
+          ]
+        ],
+        "303": [
+          [
+            -120
+          ]
+        ],
+        "399": []
+      }
+    },
+    "current": {
+      "denied_per_layer": 36,
+      "required_per_layer": 12,
+      "rows": {
+        "301": [
+          [
+            1200
+          ]
+        ],
+        "303": [
+          [
+            -120
+          ]
+        ],
+        "399": []
+      }
+    },
+    "denials": 108,
+    "exact_successes": 6,
+    "per_build_cases": 114,
+    "report_sha256": "72fd3de721607e74deee2d0285867524d025491a3bde69a8f3fc8270272c9fd5",
+    "unchanged_snapshots": 114
+  },
+  "inventory": {
+    "db_call_sites": {
+      "project_append_row_scoped": 18,
+      "project_create_table_scoped": 16,
+      "project_create_unique_table_scoped": 17,
+      "project_publish_interface_scoped": 15,
+      "project_read_leaf": 7,
+      "project_table_snapshot": 11,
+      "project_unique_batch_scoped": 20,
+      "project_unique_row_scoped": 19
+    },
+    "declared_project_ceiling": [
+      "read",
+      "write",
+      "create",
+      "delete"
+    ],
+    "families": [
+      "init",
+      "create",
+      "ingest",
+      "insert",
+      "insert-batch",
+      "select",
+      "row",
+      "status"
+    ],
+    "formal_managed_reads_executed": 0,
+    "harness_policy": "exact read leaves only",
+    "in_memory_select_units": 2,
+    "managed_table_read_shapes": 4,
+    "native_only_maintenance_routes": 3,
+    "routes": 9,
+    "sdk_classification": {
+      "conversion_or_owned_buffer": 14,
+      "native_handle": 221,
+      "native_held_owner": 10,
+      "native_root": 75,
+      "process_setting": 1
+    }
+  },
+  "pins": {
+    "db_src_tree": "6ad7072331463e55a0edacb962964d10ac073bd6",
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "prior_formal_diagnostic": "SA-PLUGIN-SANDBOX-NOT-ENFORCED",
+    "sci": "79780b44851da24e4645309305debe830a0df9f7",
+    "sdk_names": 321
+  },
+  "scope": "source units only; no formal invocation"
+}

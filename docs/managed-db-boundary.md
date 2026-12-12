@@ -6,7 +6,7 @@ This is a dispatch and authority inventory, not a claim that native machine code
 
 SCI’s `src/plugins/runtime_dispatch.zig` installs the loaded package policy and per-invocation host authorization in the plugin broker; it invokes the published `PluginDescriptor.handle_command`. In DB that descriptor calls `runDbCommandAbi`. Every DB request through that descriptor, including one made by an older host or without callbacks, is **managed**. The classifier in [managed_dispatch.zig](../src/managed_dispatch.zig) and the exhaustive switch in [plugin.zig](../src/plugin.zig) are the single routing point. There is no `--trusted` switch; supplying grant-shaped arguments does not make a handler trusted. Without a usable broker the valid managed shapes refuse to access storage. Missing/mistyped arguments may instead return a syntax error, still without storage access.
 
-The broker's pinned project-directory object and generated/validated leaf names select actual storage. Host and manifest policies must both agree; a manifest describes a ceiling rather than an OS-wide sandbox. Linux scoped broker operations are numbered 7–20 in the current ABI.
+The broker's pinned project-directory object and generated/validated leaf names select actual storage. Host and manifest policies must both agree; a manifest describes a ceiling rather than an OS-wide sandbox. This DB source calls **7, 11 and 15–20**. The intervening legacy identifiers are not outgoing calls from this version. See the [two-layer SELECT source contract](managed-read-authority.zh-CN.md) and [checked inventory](../verification/evidence/managed-read-authority.json); the source unit is not a formal plugin load.
 
 | Available hosted shape | Bound storage operation | Not implied |
 |---|---|---|
@@ -14,7 +14,7 @@ The broker's pinned project-directory object and generated/validated leaf names 
 | `init SCHEMA` | Same read; publish the generated interface (15) | No implicit overwrite: SCI checks host and manifest write/create, plus delete on both before replacing an existing interface |
 | `create SCHEMA [--unique-u64=KEY]` | Read exact schema/required catalog leaves, exclusively create catalog (16/17); unique form also creates its empty declared index | Not a reset, delete, recovery or grant to unrelated tables |
 | `insert`, `insert-batch` | Existing parameterized planner + host-verified append/unique/unique-batch (18/19/20); receipts only on confirmation | Not general UPDATE/DELETE, cross-table SQL, or a guarantee an uncertain commit rolled back |
-| `ingest T leaf.csv --managed-csv --require-unique-u64=KEY` | Read that exact project CSV and submit one verified native batch | Not the old CSV/JSONL importer; names, 32 KiB and 64-row limits remain |
+| `ingest T leaf.csv --managed-csv --require-unique-u64=KEY` | Read the exact project CSV (7), then unique row (19) for one row or unique batch (20) for 2–64 | Not the old CSV/JSONL importer; names, 32 KiB and 64-row limits remain |
 | `select T --current …` | Verify current catalog/WAL via held root, cooperating table lock and snapshot operation (11) | No checkpoint substituted for a current miss |
 | `select T --checkpointed …`, `row T N --checkpointed`, `status T --checkpointed` | Read the authorized manifest, generation metadata and requested column objects as required | Checkpointed status is not full verification or a current view |
 
