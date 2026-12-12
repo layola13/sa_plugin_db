@@ -545,6 +545,57 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             return expected;
         }
 
+        fn respond(a: Allocator, value: anytype) !void {
+            // Column, index and digest bytes must round trip even when the
+            // array happens to form valid UTF-8.
+            const json = try std.json.Stringify.valueAlloc(a, value, .{ .emit_strings_as_arrays = true });
+            try std.Io.File.stdout().writeStreamingAll(t.io, json);
+        }
+
+        // Private serial handoff only. The verifier either sees a complete
+        // selected receipt, or obtains both native candidate images together.
+        // No selected file is modified by this test executable.
+        fn handoff(a: Allocator, inputs: anytype) !void {
+            const tip = inputs.tip;
+            const generation: usize = @intCast(tip.base.generation);
+            const expected = try Fixture.make(a, signedLedger(tip.south, generation));
+            for ([_]P.Capture{ expected.orders, expected.details }, [_]P.Capture{ tip.orders, tip.details }) |want, got| {
+                try t.expectEqual(want.meta.row_count, got.meta.row_count);
+                for (want.columns, got.columns) |w, r| try t.expectEqualSlices(u8, w.bytes, r.bytes);
+                try t.expectEqualSlices(u8, want.index, got.index);
+            }
+            const checked = inputs.lookup(8306);
+            const records = inputs.receipts orelse return error.MissingFixture;
+            const first = inputs.first orelse return error.MissingFixture;
+            const source = Fixture{ .base = first.base, .orders = first.orders, .details = first.details };
+            try t.expectEqual(@as(u64, 8305), records[0].request.number);
+            const begin = source.observation(8306, .checked_absent);
+            var candidate = try source.image(begin, &zero);
+            defer candidate.deinit();
+            const result = try candidate.reconcile(checked);
+            switch (result) {
+                .candidate_current => {
+                    try t.expectEqual(@as(usize, 1), generation);
+                    try checkView(a, &candidate, signedLedger(tip.south, 2));
+                    const view = candidate.view;
+                    try respond(a, .{
+                        .previous = records,
+                        .pending = view.pending,
+                        .orders = .{ .rows = view.orders.rows, .columns = view.orders.columns, .index = view.orders.index.entries },
+                        .details = .{ .rows = view.details.rows, .columns = view.details.columns, .index = view.details.index.entries },
+                    });
+                },
+                .original => |receipt| {
+                    try t.expectEqual(@as(usize, 2), generation);
+                    try t.expectEqualDeep(records[1], receipt);
+                    try t.expectEqual(candidate.view.pending.decision_sha, receipt.decision_sha);
+                    try t.expectError(error.MatchingRequest, P.prepare(checked, tip.orders, tip.details, &zero));
+                    try respond(a, .{ .previous = records, .receipt = receipt });
+                },
+                .reprepare => return error.InconsistentFixture,
+            }
+        }
+
         pub fn readFixture() !void {
             var arena = std.heap.ArenaAllocator.init(t.allocator);
             defer arena.deinit();
@@ -561,6 +612,7 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 else => &adjustment,
             };
             const mode = t.environ.getPosix("SA_DB_TEST_INPUT_MODE") orelse return error.MissingFixture;
+            if (std.mem.eql(u8, mode, "handoff")) return handoff(a, &inputs);
             if (std.mem.eql(u8, mode, "current-only")) {
                 try t.expect(inputs.receipts == null and proof.prior == .unavailable);
                 try t.expect(inputs.lookup(8305).prior == .unavailable and inputs.lookup(8306).prior == .unavailable);
@@ -600,7 +652,7 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             defer candidate.deinit();
             try candidate.view.pending.verify(proof, &candidate);
             try t.expectEqualDeep(tip.base, candidate.view.pending.parent);
-            try digestEqual(inputs.expected_decision.?, candidate.view.pending.decision_sha);
+            try digestEqual(inputs.expected_decision orelse return error.MissingFixture, candidate.view.pending.decision_sha);
             try checkView(a, &candidate, signedLedger(tip.south, generation + 1));
             try t.expectEqual(before, try snapshot.fingerprint(a));
         }

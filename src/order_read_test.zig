@@ -156,6 +156,7 @@ fn Captured(comptime P: type) type {
     return struct {
         tip: Snapshot(P),
         seed: ?Snapshot(P) = null,
+        first: ?Snapshot(P) = null,
         receipts: ?[]const P.Receipt = null,
         expected_decision: ?[]const u8 = null,
 
@@ -174,20 +175,52 @@ fn Captured(comptime P: type) type {
     };
 }
 
+// The only selector is a test-owned, fixed leaf. Open exactly one
+// descriptor and one slot. Never choose latest participants separately.
+fn openSelected(comptime P: type, comptime init: type, a: std.mem.Allocator) !Captured(P) {
+    const Selector = struct {
+        tag: enum { private_order_selector_v1 },
+        slot: enum { first, next },
+        selected_sha: Digest,
+        history_sha: Digest,
+    };
+    const cwd = std.Io.Dir.cwd();
+    const bytes = try cwd.readFileAlloc(t.io, "selected.fixture", a, .limited(2048));
+    const selected = try std.json.parseFromSliceLeaky(Selector, a, bytes, .{});
+    const slot = try cwd.openDir(t.io, if (selected.slot == .first) "first" else "next", .{ .follow_symlinks = false });
+    defer slot.close(t.io);
+    const dir = try slot.openDir(t.io, "private-native-order-input.v1", .{ .follow_symlinks = false });
+    defer dir.close(t.io);
+    const inputs = try load(P, init, a, dir, selected.selected_sha, selected.history_sha);
+    try t.expectEqual(@as(u64, if (selected.slot == .first) 1 else 2), inputs.tip.base.generation);
+    return inputs;
+}
+
 pub fn open(comptime P: type, comptime init: type, a: std.mem.Allocator) !Captured(P) {
     if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const mode = t.environ.getPosix("SA_DB_TEST_INPUT_MODE") orelse return error.SkipZigTest;
+    if (std.mem.eql(u8, mode, "handoff")) return openSelected(P, init, a);
     const pinned = t.environ.getPosix("SA_DB_TEST_INPUT_SHA256") orelse return error.SkipZigTest;
     const dir = try std.Io.Dir.cwd().openDir(t.io, "private-native-order-input.v1", .{ .follow_symlinks = false });
     defer dir.close(t.io);
-    const reader = Reader{ .dir = dir, .a = a };
     var selected: Digest = undefined;
     try t.expectEqual(selected.len, (try std.fmt.hexToBytes(&selected, pinned)).len);
+    const history: ?Digest = if (t.environ.getPosix("SA_DB_TEST_HISTORY_SHA256")) |pin| blk: {
+        var sha: Digest = undefined;
+        try t.expectEqual(sha.len, (try std.fmt.hexToBytes(&sha, pin)).len);
+        break :blk sha;
+    } else null;
+    return load(P, init, a, dir, selected, history);
+}
+
+fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: std.Io.Dir, selected: Digest, history_pin: ?Digest) !Captured(P) {
+    const reader = Reader{ .dir = dir, .a = a };
     const tip = try reader.readPair(P, init, selected);
     // A current-only reader has no authenticated history. It cannot infer
     // absence, even if every currently visible row is known to that reader.
-    const history_sha = t.environ.getPosix("SA_DB_TEST_HISTORY_SHA256") orelse return .{ .tip = tip };
+    const history_sha = history_pin orelse return .{ .tip = tip };
     const raw = try reader.read("history");
-    _ = try hex(history_sha, raw);
+    try t.expectEqual(history_sha, digest(raw));
     const History = struct { tag: enum { private_order_receipts_v1 }, selected_sha: Digest, records: []const P.Receipt };
     const history = try std.json.parseFromSliceLeaky(History, a, raw, .{});
     try t.expectEqual(selected, history.selected_sha);
@@ -207,5 +240,5 @@ pub fn open(comptime P: type, comptime init: type, a: std.mem.Allocator) !Captur
         for (history.records[0..i]) |previous| try t.expect(previous.request.number != record.request.number);
         try checkStep(P, chain[i], chain[i + 1], record);
     }
-    return .{ .tip = tip, .seed = chain[0], .receipts = history.records, .expected_decision = t.environ.getPosix("SA_DB_TEST_DECISION_SHA256") orelse return error.MissingFixture };
+    return .{ .tip = tip, .seed = chain[0], .first = if (history.records.len >= 1) chain[1] else null, .receipts = history.records, .expected_decision = t.environ.getPosix("SA_DB_TEST_DECISION_SHA256") };
 }
