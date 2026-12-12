@@ -50,3 +50,50 @@
   与 [DB 已接入的操作](../src/plugin_api.zig#L45-L66)没有双表整根发布；
   现有替换操作只接受接口文件，不应借用它来写选择器。即便权限能同时表达，**预检通过
   也只是必要条件**，不是获准写入、提交成功或已具备产品持久性。
+
+## 实测：两层能同时表达所需权限，仍不能用现有接口提交
+
+[预检代码与独立驱动](https://github.com/layola13/sa_plugin_db/commit/61edab218a23658f50e42420e6f7f1f3789ec9af)，
+[结果与版本指纹](../verification/evidence/order-pilot-preflight.json)。在 Linux x86-64 上，分别用
+Debug 和 ReleaseSafe 对两本测试账（相同笔数和总额、不同的逐笔归属）运行，每例单独启动进程。
+
+| 每种构建、每本账 | 两层完整 | 只缺调用者一项 | 只缺插件一项 | 文件树不变 |
+| --- | ---: | ---: | ---: | ---: |
+| 只读 | 1 通过 | 7 拒绝 | 7 拒绝 | 15/15 |
+| 推进预检 | 1 通过 | 27 拒绝 | 27 拒绝 | 55/55 |
+
+合计 **8 次完整通过，272 次按缺少的层、名称和操作逐一拒绝，280 次目录快照不变**。
+两份构建结果逐字节一致。即使就绪文件已经存在，也没有自动获得任何一个缺项。
+只读检查不持有任何写入、创建、移除权限，其七个已有对象的摘要与推进预检一致，
+也与独立驱动计算的摘要相同。拒绝路径只返回缺项，不读业务文件、不返回摘要。
+快照覆盖样例父目录、调用工作目录、授权根、所有目录项的设备、inode、模式、硬链接数、
+纳秒级修改和状态变更时间及文件内容摘要；不计读取访问时间。
+
+这里直接使用钉版 SCI 的主机授权、目录项集合、运行时插件权限判断和受约束读取。
+测试所有者预先持有专属测试目录，SCI 绑定后的目录与其设备、挂载号、inode 必须一致。
+两份独立的精确清单仅从驱动送入测试进程，没有改已安装清单，没有新增权限或上线入口。
+测试负载不是拟定磁盘格式；没有取写锁、创建新代、替换选择器或实际提交。
+下一步如需写入，仍须有独立、受约束的整组发布操作和暂存边界，不能把这次预检当作写入凭据。
+
+用新项目缓存构建 Linux x86-64 ReleaseSafe，安装 5/5 步通过。与上述单个就绪标志阶段相比，
+`libdb.so` 和 `.text` 逐字节一致，321 个 SA DB 函数加两个描述符、SA 门面、清单及安装布局未变。
+本次没有重测 32 位。
+
+### 复跑
+
+在 DB 代码根目录，先将 `SCI` 设为上述伴随版本的绝对路径，`WORK` 设为工作盘上专用的空目录。
+使用 Zig 0.17.0、Python 3（启用断言）。测试程序仅由驱动调用；驱动在该目录新建并回收自有样例。
+
+```sh
+set -eu
+: "${SCI:?}" "${WORK:?}"
+for mode in Debug ReleaseSafe; do
+  zig test -O "$mode" --cache-dir "$WORK/cache" --dep plugins \
+    -Mroot=verification/order_pilot_preflight.zig --dep sio \
+    -Mplugins="$SCI/src/plugins.zig" -Msio="$SCI/src/sa_io.zig" -lc \
+    --test-filter 'owned order preflight:' --test-no-exec -femit-bin="$WORK/plan-$mode"
+  python3 -B verification/check_order_pilot_preflight.py \
+    "$WORK/plan-$mode" "$WORK" >"$WORK/result-$mode.json"
+done
+cmp "$WORK/result-Debug.json" "$WORK/result-ReleaseSafe.json"
+```
