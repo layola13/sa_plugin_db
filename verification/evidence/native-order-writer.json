@@ -1,0 +1,146 @@
+{
+  "baseline": "native-order-plan.json",
+  "cases_per_mode": [
+    {
+      "book": "north",
+      "confirmed_request": null,
+      "first_input_unchanged": true,
+      "observed_contention": false,
+      "outcome": "cancelled",
+      "receipt_decision_sha256": null,
+      "reopens": 2,
+      "scenario": "cancel",
+      "second_or_cancel_unchanged": true,
+      "selected_sha256": "5ce9900f1cd0750fa4870fe0712969112e760d983c31554a6e864d369a37d1b3"
+    },
+    {
+      "book": "north",
+      "confirmed_request": 8306,
+      "first_input_unchanged": true,
+      "observed_contention": true,
+      "outcome": "original",
+      "receipt_decision_sha256": "12a92cc8a04b4c7e6c00bfe1373c7491b45ada33c7057282c35f1d050cd520d3",
+      "reopens": 2,
+      "scenario": "same",
+      "second_or_cancel_unchanged": true,
+      "selected_sha256": "97d0875d42ecbd96397c401cf9ff56f51b16d1c5ed9bd78b8fbc333eb6d7eb8f"
+    },
+    {
+      "book": "north",
+      "confirmed_request": 8306,
+      "first_input_unchanged": true,
+      "observed_contention": true,
+      "outcome": "reprepare",
+      "receipt_decision_sha256": "12a92cc8a04b4c7e6c00bfe1373c7491b45ada33c7057282c35f1d050cd520d3",
+      "reopens": 2,
+      "scenario": "other",
+      "second_or_cancel_unchanged": true,
+      "selected_sha256": "97d0875d42ecbd96397c401cf9ff56f51b16d1c5ed9bd78b8fbc333eb6d7eb8f"
+    },
+    {
+      "book": "south",
+      "confirmed_request": null,
+      "first_input_unchanged": true,
+      "observed_contention": false,
+      "outcome": "cancelled",
+      "receipt_decision_sha256": null,
+      "reopens": 2,
+      "scenario": "cancel",
+      "second_or_cancel_unchanged": true,
+      "selected_sha256": "e6a29fd2416543587720ae50b107c2a97747769208958e39fa3ce9a96dba66d1"
+    },
+    {
+      "book": "south",
+      "confirmed_request": 8306,
+      "first_input_unchanged": true,
+      "observed_contention": true,
+      "outcome": "original",
+      "receipt_decision_sha256": "1f3b740e25afbed8b24a2471418ef9aed8379f32df3f641dd5853f97da8aae81",
+      "reopens": 2,
+      "scenario": "same",
+      "second_or_cancel_unchanged": true,
+      "selected_sha256": "75ec018b2f58e9814f8b83e47c5bbb6f8db10dd10bc12f61bf049a7395d45543"
+    },
+    {
+      "book": "south",
+      "confirmed_request": 8306,
+      "first_input_unchanged": true,
+      "observed_contention": true,
+      "outcome": "reprepare",
+      "receipt_decision_sha256": "1f3b740e25afbed8b24a2471418ef9aed8379f32df3f641dd5853f97da8aae81",
+      "reopens": 2,
+      "scenario": "other",
+      "second_or_cancel_unchanged": true,
+      "selected_sha256": "75ec018b2f58e9814f8b83e47c5bbb6f8db10dd10bc12f61bf049a7395d45543"
+    }
+  ],
+  "durability_proven": false,
+  "fixture": "owned-order-publisher.v1",
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "f8a495d0e65f66d5421312a5e0bc72a0d5535951",
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "mode_reports": {
+    "Debug": {
+      "native_test_sha256": "eb5c39330b1b0981f065fd55f4e001098e0cb03b150e0cfa21076d5fc24c0869",
+      "prior_handoff_report_sha256": "ba5e2bf95f1f0416e651a2390fe2b715d95660ff18e4ef351c02cd33b2e7bfe4",
+      "prior_read_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "writer_report_sha256": "33f20fbb47b85ddca4e0ef0839ad432c184a6a0a6a43475a8cb6c4abe9e68af4"
+    },
+    "ReleaseSafe": {
+      "native_test_sha256": "3b0d6637e483e8189b07a67c0afadca84f121fea9caa0437a54c3971852bef9a",
+      "prior_handoff_report_sha256": "ba5e2bf95f1f0416e651a2390fe2b715d95660ff18e4ef351c02cd33b2e7bfe4",
+      "prior_read_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "writer_report_sha256": "33f20fbb47b85ddca4e0ef0839ad432c184a6a0a6a43475a8cb6c4abe9e68af4"
+    }
+  },
+  "other_request_8307_published": false,
+  "per_mode_derived_from_asserted_cases": {
+    "cancelled_before_staging": 2,
+    "contending_pairs": 4,
+    "first_published": 4,
+    "independent_final_reopens": 12,
+    "second_required_reprepare": 2,
+    "second_returned_original": 2,
+    "separate_post_publish_retries": 4
+  },
+  "previous": "7df28077e7b717ff66319717abc672ad0870d762",
+  "production_claim": false,
+  "read_snapshots_exclude": "atime",
+  "regression_fixture_report_matches": "native-order-handoff.json",
+  "scope": "Normal Linux test only. Two prepared processes, one controlled winner. Own one writer lock across current request check, full staging, selector rename and readback. No unrelated second publication or durable sync.",
+  "source_sha256": {
+    "src/order_prepare_test.zig": "f016c31e1b743c7d104ac021ea70a151234cfaddd94ee42cd642082105e8f033",
+    "src/order_publish_test.zig": "fdcbb2ec25e93a34683aba8cfbb7e1b58624f4eb3df5f56b566c8d539af9f4c9",
+    "src/order_read_test.zig": "6c2e59be9d309decdda930d267d6913ec7f3e07286b3aaa4508e3497aafe695b",
+    "verification/check_native_order_writer.py": "0d66f5f4d4403306b8e3978da8ec1486c0a35d21ad62515116dbd855bfc70485"
+  },
+  "x86_32_rebuilt": false
+}
