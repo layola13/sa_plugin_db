@@ -1,0 +1,325 @@
+{
+  "baseline": "native-order-plan.json",
+  "cases_per_mode": [
+    {
+      "book": "north",
+      "details": [
+        [
+          301,
+          1,
+          1500
+        ],
+        [
+          301,
+          2,
+          -300
+        ],
+        [
+          302,
+          1,
+          0
+        ],
+        [
+          303,
+          1,
+          -120
+        ],
+        [
+          304,
+          2,
+          300
+        ],
+        [
+          304,
+          1,
+          400
+        ],
+        [
+          304,
+          3,
+          5
+        ],
+        [
+          305,
+          1,
+          500
+        ],
+        [
+          305,
+          2,
+          -80
+        ],
+        [
+          306,
+          1,
+          0
+        ],
+        [
+          307,
+          1,
+          17
+        ],
+        [
+          307,
+          2,
+          -154
+        ]
+      ],
+      "fresh_generation": 3,
+      "independent_reopens": 2,
+      "older_slots_unchanged": true,
+      "orders": [
+        [
+          301,
+          1200
+        ],
+        [
+          302,
+          0
+        ],
+        [
+          303,
+          -120
+        ],
+        [
+          304,
+          705
+        ],
+        [
+          305,
+          420
+        ],
+        [
+          306,
+          0
+        ],
+        [
+          307,
+          -137
+        ]
+      ],
+      "original_no_write_retries": 3,
+      "receipts": [
+        {
+          "decision_sha256": "79005daa4b8f79f06199201e8704072f7a7c30242382cd4dcd3edf0bc49cb44d",
+          "generation": 1,
+          "receipt_sha256": "504d65bead41497b89843c8683eedbf63dd278713b1eae445a3a61a107119c9a",
+          "request": 8305,
+          "selected_sha256": "5ce9900f1cd0750fa4870fe0712969112e760d983c31554a6e864d369a37d1b3"
+        },
+        {
+          "decision_sha256": "12a92cc8a04b4c7e6c00bfe1373c7491b45ada33c7057282c35f1d050cd520d3",
+          "generation": 2,
+          "receipt_sha256": "9f41fa47218f63cbf407ad028953120ef800152d816e07cadece12477341b2a9",
+          "request": 8306,
+          "selected_sha256": "97d0875d42ecbd96397c401cf9ff56f51b16d1c5ed9bd78b8fbc333eb6d7eb8f"
+        },
+        {
+          "decision_sha256": "3f127fa99e04e38b2adc144ce9b2522478213473b1c283d47e76a7c33c21ad4b",
+          "generation": 3,
+          "receipt_sha256": "9d00eda45f11eb38b641bbdba2c5baa7abec9a2a3d46d4ee9d08eb970c296d62",
+          "request": 8307,
+          "selected_sha256": "354c63efca998db10a17e29fe22563a2d850432f2b89147a055e55e17781b853"
+        }
+      ],
+      "stale_no_write": true,
+      "total_cents": 2068,
+      "unchanged_held_generation": 2
+    },
+    {
+      "book": "south",
+      "details": [
+        [
+          301,
+          1,
+          1400
+        ],
+        [
+          301,
+          2,
+          -300
+        ],
+        [
+          302,
+          1,
+          0
+        ],
+        [
+          303,
+          1,
+          -120
+        ],
+        [
+          304,
+          2,
+          300
+        ],
+        [
+          304,
+          1,
+          500
+        ],
+        [
+          304,
+          3,
+          5
+        ],
+        [
+          305,
+          1,
+          500
+        ],
+        [
+          305,
+          2,
+          -80
+        ],
+        [
+          306,
+          1,
+          0
+        ],
+        [
+          307,
+          1,
+          17
+        ],
+        [
+          307,
+          2,
+          -154
+        ]
+      ],
+      "fresh_generation": 3,
+      "independent_reopens": 2,
+      "older_slots_unchanged": true,
+      "orders": [
+        [
+          301,
+          1100
+        ],
+        [
+          302,
+          0
+        ],
+        [
+          303,
+          -120
+        ],
+        [
+          304,
+          805
+        ],
+        [
+          305,
+          420
+        ],
+        [
+          306,
+          0
+        ],
+        [
+          307,
+          -137
+        ]
+      ],
+      "original_no_write_retries": 3,
+      "receipts": [
+        {
+          "decision_sha256": "5ea014dd24a26f58f3f5fb29d53b1d1caf276ed9bffe4e4441e1022abf7baa30",
+          "generation": 1,
+          "receipt_sha256": "ff5257c2c6235d8ed4394250c5ff1dd6d104ceefb2fe340b7b8cd2dc94c32aa3",
+          "request": 8305,
+          "selected_sha256": "e6a29fd2416543587720ae50b107c2a97747769208958e39fa3ce9a96dba66d1"
+        },
+        {
+          "decision_sha256": "1f3b740e25afbed8b24a2471418ef9aed8379f32df3f641dd5853f97da8aae81",
+          "generation": 2,
+          "receipt_sha256": "55c81a8bb7f4483c7803e7d84edefb17f29b7fd1ce01d808f8a5ee63a92ffaa5",
+          "request": 8306,
+          "selected_sha256": "75ec018b2f58e9814f8b83e47c5bbb6f8db10dd10bc12f61bf049a7395d45543"
+        },
+        {
+          "decision_sha256": "273353200c67ea85c18947e8213b6d1c1ed0434c0891ab84431ff9f87c704dbd",
+          "generation": 3,
+          "receipt_sha256": "f0789a67484a50ea4bcf71edf1a46dc1074bfb56c5dba997dc502d73bec0e19f",
+          "request": 8307,
+          "selected_sha256": "231b4bc1151a5f664baadc3577954f683b989fee765e6366e56562176205833a"
+        }
+      ],
+      "stale_no_write": true,
+      "total_cents": 2068,
+      "unchanged_held_generation": 2
+    }
+  ],
+  "durability_proven": false,
+  "fixture": "owned-order-publisher.v1",
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "ca9c3fbca0aea77cb7334e44de7367e522124bea",
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "mode_reports": {
+    "Debug": {
+      "native_test_sha256": "0585b6d2a62f3a92ee3f6d14b85471801325a4f158d199b2b9a70ae76ee76a0f",
+      "prior_handoff_report_sha256": "ba5e2bf95f1f0416e651a2390fe2b715d95660ff18e4ef351c02cd33b2e7bfe4",
+      "prior_read_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "prior_writer_report_sha256": "33f20fbb47b85ddca4e0ef0839ad432c184a6a0a6a43475a8cb6c4abe9e68af4",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "reprepare_report_sha256": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9"
+    },
+    "ReleaseSafe": {
+      "native_test_sha256": "4f5f2e2349fd84abf55c903ebfe6ba6af074fa9db566905156d930126026fb54",
+      "prior_handoff_report_sha256": "ba5e2bf95f1f0416e651a2390fe2b715d95660ff18e4ef351c02cd33b2e7bfe4",
+      "prior_read_report_sha256": "0ee85d0d7d2bc73d834afc2b8a45d187d158b1dd558ad0f476b99ebf202c2ae1",
+      "prior_writer_report_sha256": "33f20fbb47b85ddca4e0ef0839ad432c184a6a0a6a43475a8cb6c4abe9e68af4",
+      "pure_log_sha256": "f0eb1f648575f6b8dbfdd71e8b2690e7c63910829739cf5f9281630b56a4bc7c",
+      "pure_tests": 6,
+      "reprepare_report_sha256": "b6f2659cdb57d166d168e7b13ee29d64db3790dad6830edb17144106a6d480b9"
+    }
+  },
+  "per_mode_derived_from_asserted_cases": {
+    "contending_pairs": 2,
+    "held_generation_two": 2,
+    "independent_final_reopens": 4,
+    "original_no_write_retries": 6,
+    "third_generation_published": 2,
+    "unmodified_before_explicit_reprepare": 2
+  },
+  "previous": "ee18e50a340dcccdec7635f811c9af2022997a3d",
+  "production_claim": false,
+  "read_snapshots_exclude": "atime",
+  "receipt_sha256_encoding": "SHA-256 of compact sorted-key JSON, complete original receipt with digests as numeric byte arrays",
+  "regression_fixture_report_matches": "native-order-writer.json",
+  "scope": "Linux isolated native test. Both submitters began at generation 1. After 8306 publishes, 8307 observes stale, rechecks and prepares anew only on explicit continuation, then publishes generation 3. No production service or durable sync.",
+  "source_sha256": {
+    "src/order_prepare_test.zig": "298a2716c6adff6611b85779d9f687b3ffd049655b8751c203eba0219a8d5138",
+    "src/order_publish_test.zig": "499efe13920fd4525ac4aa87c0eb1c804ed08fb3c39545ac55078bae3bf3c1a7",
+    "src/order_read_test.zig": "d8fe1b97f3e36f0caefd0d264d136d9b483289b1d9efcd5375192060f7a13db1",
+    "verification/check_native_order_reprepare.py": "67efa1fbcf0a3a7943838c6839c99da5c1ecbf74a620c23a2c0c370ceda5790e"
+  },
+  "x86_32_rebuilt": false
+}
