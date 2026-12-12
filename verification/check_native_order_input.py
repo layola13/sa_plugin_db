@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 from check_order_pair_namespace import BOOKS, args_for, expected
-from check_pending_order_vectors import digest, image, u64, vectors
+from check_pending_order_vectors import digest, image, u64
 from owned_project_state import snapshot
 
 
@@ -60,55 +60,105 @@ def ledger(book, generation):
     data = expected(book, min(1, generation))
     orders = [(v["id"], v["cents"]) for v in data["orders"]]
     lines = [(v["id"], v["number"], v["cents"]) for v in data["details"]]
-    if generation == 2:
+    if generation >= 2:
         orders.append((306, 0))
         lines.append((306, 1, 0))
+    if generation == 3:
+        orders.append((307, -137))
+        lines.extend([(307, 1, 17), (307, 2, -154)])
     for order, amount in orders:
         assert sum(v for k, _, v in lines if k == order) == amount
     return orders, lines
 
 
-def read_twice(exe, area, book, generation):
-    root = area / SPACE
-    root.mkdir(parents=True)
+def make_pair(root, book, generation, parent):
+    root.mkdir(exist_ok=True)
     parts = {r: make_member(root, r, generation, rows)
              for r, rows in zip(ROLES, ledger(book, generation))}
     manifest = dict(tag="private_order_input_v1", book=book, generation=generation,
-                    known_requests=[8305] if generation else [], **parts)
-    pin = write(root, "pair", encode(manifest))["sha256"]
-    assert len(list(root.iterdir())) == 12
-    # Compute the full pending decision from the independent row oracle, not
-    # from DB-produced output. Neither digest is read from a product path.
-    parent = digest(f"{SPACE}/{book}".encode()) + bytes.fromhex(pin) + u64(generation)
+                    parent_sha=list(parent) if parent else None, **parts)
+    pin = bytes.fromhex(write(root, "pair", encode(manifest))["sha256"])
+    return manifest, pin
+
+
+def proposal(book, base, selected):
+    """Derive the original transaction and its digest from signed row differences."""
+    generation = base["generation"]
+    parent = digest(f"{SPACE}/{book}".encode()) + selected + u64(generation)
+    successor = ledger(book, generation + 1)
     images = []
-    for role, rows in zip(ROLES, ledger(book, generation + 1)):
-        p = parts[role]
+    for role, rows in zip(ROLES, successor):
+        p = base[role]
         schema = bytes.fromhex(p["schema_sha"])
         parent += u64(p["epoch"]) + u64(p["rows"]) + schema
         images.append(image(rows, schema, role == "details"))
+    heads = successor[0][base["orders"]["rows"]:]
+    lines = successor[1][base["details"]["rows"]:]
+    [(order, total)] = heads
+    assert all(o == order for o, _, _ in lines)
+    content = digest(b"sa-db.order-append.v1\0" + pack("<QqQ", order, total, len(lines))
+                     + b"".join(pack("<Qq", n, v) for _, n, v in sorted(lines)))
     number = 8305 + generation
-    request = bytes.fromhex(vectors()["zero" if generation else "sale"]["request"])
     decision = digest(b"sa-db.pending-order-root.v1\0" + parent + u64(generation + 1)
-                      + b"".join(images) + u64(number) + request).hex()
-    env = dict(SA_DB_TEST_INPUT_SHA256=pin, SA_DB_TEST_DECISION_SHA256=decision)
+                      + b"".join(images) + u64(number) + content)
+    return dict(request=dict(number=number, content_sha=list(content)), headers=len(heads),
+                lines=len(lines), order_id=order, decision_sha=list(decision))
+
+
+def read_twice(exe, area, book, generation):
+    root = area / SPACE
+    root.mkdir(parents=True)
+    prior = None
+    records = []
+    for step in range(generation + 1):
+        location = root if step == generation else root / ("seed" if step == 0 else "first")
+        current = make_pair(location, book, step, prior[1] if prior else None)
+        if prior:
+            records.append(dict(proposal(book, *prior), database_sha=list(digest(f"{SPACE}/{book}".encode())),
+                                selected_sha=list(current[1]), generation=step))
+        prior = current
+    tip, selected = prior
+    history = dict(tag="private_order_receipts_v1", selected_sha=list(selected), records=records)
+    anchor = write(root, "history", encode(history))["sha256"]
+    pending = proposal(book, tip, selected)
+    decision = bytes(pending["decision_sha"]).hex()
     before = snapshot(area)
-    for _ in range(2):
-        run = subprocess.run([str(exe)], env=env, cwd=area, capture_output=True, timeout=30)
-        output = (run.stdout + run.stderr).decode()
-        assert run.returncode == 0 and "native order input:" in output and "All 1 tests passed." in output, output
-        assert snapshot(area) == before
-    return dict(book=book, input_generation=generation, input_sha256=pin, observed_request=number,
-                candidate_sha256=decision, exact_input_state_unchanged=True, fresh_reads=2)
+    modes = ("complete", "current-only") if generation == 2 else ("complete",)
+    for mode in modes:
+        env = dict(SA_DB_TEST_INPUT_SHA256=selected.hex(), SA_DB_TEST_INPUT_MODE=mode)
+        if mode == "complete":
+            env.update(SA_DB_TEST_HISTORY_SHA256=anchor, SA_DB_TEST_DECISION_SHA256=decision)
+        for _ in range(2):
+            run = subprocess.run([str(exe)], env=env, cwd=area, capture_output=True, timeout=30)
+            output = (run.stdout + run.stderr).decode()
+            assert run.returncode == 0 and "native order input:" in output and "All 1 tests passed." in output, output
+            assert snapshot(area) == before
+    summaries = [dict(number=r["request"]["number"], generation=r["generation"], order_id=r["order_id"],
+                      headers=r["headers"], lines=r["lines"], decision_sha256=bytes(r["decision_sha"]).hex())
+                 for r in records]
+    rows = ledger(book, generation + 1)
+    return dict(book=book, input_generation=generation, input_sha256=selected.hex(), history_sha256=anchor,
+                receipts=summaries, checked_absent=pending["request"]["number"],
+                next_rows=[len(r) for r in rows], next_total_cents=sum(v for _, v in rows[0]),
+                candidate_sha256=decision, exact_input_state_unchanged=True, complete_reads=2,
+                current_only_reads=2 if generation == 2 else 0)
 
 
 def main():
     exe, work = args_for(__doc__)
     with tempfile.TemporaryDirectory(dir=work, prefix="private-read-") as d:
-        cases = [read_twice(exe, Path(d) / f"{b}-{g}", b, g) for b in BOOKS for g in (0, 1)]
-    for key in ("input_sha256", "candidate_sha256"):
-        assert len({case[key] for case in cases}) == 4
+        cases = [read_twice(exe, Path(d) / f"{b}-{g}", b, g) for b in BOOKS for g in (0, 1, 2)]
+    for key in ("input_sha256", "history_sha256", "candidate_sha256"):
+        assert len({case[key] for case in cases}) == 6
+    for book in BOOKS:
+        seed, one, two = [c for c in cases if c["book"] == book]
+        assert one["receipts"][0] == two["receipts"][0]
+        assert [r["decision_sha256"] for r in two["receipts"]] == [
+            seed["candidate_sha256"], one["candidate_sha256"]]
+        assert two["next_rows"] == [7, 12] and two["next_total_cents"] == 2068
     print(json.dumps(dict(cases=cases, private_fixture_only=True, publication=False,
-                          fresh_reads=sum(c["fresh_reads"] for c in cases)), indent=2, sort_keys=True))
+                          complete_reads=sum(c["complete_reads"] for c in cases),
+                          unavailable_reads=sum(c["current_only_reads"] for c in cases)), indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

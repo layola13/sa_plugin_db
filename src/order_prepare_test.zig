@@ -24,11 +24,11 @@ fn set(bytes: []u8, i: usize, x: i64) void {
     std.mem.writeInt(i64, bytes[i * 8 ..][0..8], x, .little);
 }
 const Ledger = struct {
-    orders: [6][2]i64 = .{ .{ 301, 1200 }, .{ 302, 0 }, .{ 303, -120 }, .{ 304, 705 }, .{ 0, 0 }, .{ 0, 0 } },
-    details: [10][3]i64 = .{
+    orders: [7][2]i64 = .{ .{ 301, 1200 }, .{ 302, 0 }, .{ 303, -120 }, .{ 304, 705 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 } },
+    details: [12][3]i64 = .{
         .{ 301, 1, 1500 }, .{ 301, 2, -300 }, .{ 302, 1, 0 }, .{ 303, 1, -120 },
         .{ 304, 2, 300 },  .{ 304, 1, 400 },  .{ 304, 3, 5 }, .{ 0, 0, 0 },
-        .{ 0, 0, 0 },      .{ 0, 0, 0 },
+        .{ 0, 0, 0 },      .{ 0, 0, 0 },      .{ 0, 0, 0 },   .{ 0, 0, 0 },
     },
     count: usize = 4,
     lines: usize = 7,
@@ -521,25 +521,88 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expectEqual(before, try initial.fingerprint(a));
         }
 
-        pub fn readFixture() !void {
-            var arena = std.heap.ArenaAllocator.init(t.allocator);
-            defer arena.deinit();
-            const a = arena.allocator();
-            const inputs = try @import("order_read_test.zig").open(P, init, a);
-            const proof = inputs.observation;
-            const parts: []const P.Part = if (proof.parent.generation == 0) &sale else &zero;
-            var candidate = try P.materialize(t.allocator, proof, inputs.orders, inputs.details, parts);
-            defer candidate.deinit();
-            try candidate.view.pending.verify(proof, &candidate);
-            try digestEqual(inputs.expected_decision, candidate.view.pending.decision_sha);
-            var expected = expectedLedger(false, @intCast(proof.parent.generation + 1));
-            if (inputs.south) {
+        const adjustment = [_]P.Part{
+            .{ .order = .{ .id = 307, .total = -137 } },
+            .{ .line = .{ .order = 307, .number = 1, .cents = 17 } },
+            .{ .line = .{ .order = 307, .number = 2, .cents = -154 } },
+        };
+
+        fn signedLedger(south: bool, generation: usize) Ledger {
+            var expected = expectedLedger(false, @min(generation, 2));
+            if (south) {
                 expected.orders[0][1] -= 100;
                 expected.orders[3][1] += 100;
                 expected.details[0][2] -= 100;
                 expected.details[5][2] += 100;
             }
-            try checkView(a, &candidate, expected);
+            if (generation == 3) {
+                expected.orders[6] = .{ 307, -137 };
+                expected.details[10] = .{ 307, 1, 17 };
+                expected.details[11] = .{ 307, 2, -154 };
+                expected.count = 7;
+                expected.lines = 12;
+            }
+            return expected;
+        }
+
+        pub fn readFixture() !void {
+            var arena = std.heap.ArenaAllocator.init(t.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const inputs = try @import("order_read_test.zig").open(P, init, a);
+            const tip = inputs.tip;
+            const snapshot = Fixture{ .base = tip.base, .orders = tip.orders, .details = tip.details };
+            const before = try snapshot.fingerprint(a);
+            const generation: usize = @intCast(tip.base.generation);
+            const proof = inputs.lookup(8305 + generation);
+            const parts: []const P.Part = switch (generation) {
+                0 => &sale,
+                1 => &zero,
+                else => &adjustment,
+            };
+            const mode = t.environ.getPosix("SA_DB_TEST_INPUT_MODE") orelse return error.MissingFixture;
+            if (std.mem.eql(u8, mode, "current-only")) {
+                try t.expect(inputs.receipts == null and proof.prior == .unavailable);
+                try t.expect(inputs.lookup(8305).prior == .unavailable and inputs.lookup(8306).prior == .unavailable);
+                try t.expectError(error.ReceiptUnavailable, snapshot.image(proof, parts));
+                try t.expectEqual(before, try snapshot.fingerprint(a));
+                return;
+            }
+            try t.expectEqualStrings("complete", mode);
+            try t.expect(proof.prior == .checked_absent);
+            const seed = inputs.seed orelse return error.MissingFixture;
+            const records = inputs.receipts orelse return error.MissingFixture;
+            try t.expectEqual(generation, records.len);
+            // The held request can predate the parent on which it actually
+            // succeeded. Only the retained record can give the exact result.
+            for (records, 0..) |receipt, i| {
+                const number: u64 = 8305 + i;
+                const replay: []const P.Part = if (i == 0) &sale else &zero;
+                const start = Fixture{ .base = seed.base, .orders = seed.orders, .details = seed.details };
+                var original = try start.image(start.observation(number, .checked_absent), replay);
+                defer original.deinit();
+                const observed = inputs.lookup(number);
+                const retry = try original.reconcile(observed);
+                try t.expect(retry == .original);
+                try t.expectEqualDeep(receipt, retry.original);
+                try t.expectEqual(i + 1, retry.original.generation);
+                try t.expectEqual(@as(u64, 305 + i), retry.original.order_id);
+                try t.expectError(error.MatchingRequest, snapshot.image(observed, replay));
+                if (i == 0) {
+                    var changed = try start.image(start.observation(number, .checked_absent), &split);
+                    defer changed.deinit();
+                    try t.expectError(error.RequestConflict, changed.reconcile(observed));
+                }
+            }
+            try t.expectEqual(before, try snapshot.fingerprint(a));
+            // One new candidate from the same independently opened pair.
+            var candidate = try snapshot.image(proof, parts);
+            defer candidate.deinit();
+            try candidate.view.pending.verify(proof, &candidate);
+            try t.expectEqualDeep(tip.base, candidate.view.pending.parent);
+            try digestEqual(inputs.expected_decision.?, candidate.view.pending.decision_sha);
+            try checkView(a, &candidate, signedLedger(tip.south, generation + 1));
+            try t.expectEqual(before, try snapshot.fingerprint(a));
         }
     };
 }
