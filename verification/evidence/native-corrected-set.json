@@ -1,0 +1,117 @@
+{
+  "atomic_cross_table_commit": false,
+  "corrected": {
+    "epochs": {
+      "OrderLines_2026": 5,
+      "Orders_2026": 4
+    },
+    "grand_total_cents": 1785,
+    "head_or_line_mismatches": 0,
+    "header_to_item_total_cents": {
+      "301": 1100,
+      "302": 0,
+      "303": -120,
+      "304": 805
+    },
+    "headers": 4,
+    "index_hits": 11,
+    "index_misses": 10,
+    "items": 7,
+    "orphan_items": 0,
+    "rolled_back_ids_absent": true
+  },
+  "corrected_checked_before_and_after_capture": true,
+  "corrected_pair": {
+    "activation_allowed": false,
+    "against_supplied_history": "matched-to-cutoff-only",
+    "changes": [],
+    "delta_cents": 0,
+    "original_status": "matched",
+    "replay_allowed": false,
+    "selected_files": 11,
+    "selected_status": "matched"
+  },
+  "correction_history_sha256": "5eb61ebe8087d2c779bf57981e28bba716271e10beb674abc652f761201c7006",
+  "earlier_view_held": true,
+  "historical_pair": {
+    "activation_allowed": false,
+    "against_supplied_history": "stopped",
+    "changes": [
+      {
+        "delta_cents": -100,
+        "order": 301
+      },
+      {
+        "delta_cents": 100,
+        "order": 304
+      }
+    ],
+    "delta_cents": 0,
+    "original_status": "matched",
+    "replay_allowed": false,
+    "selected_files": 19,
+    "selected_status": "matched"
+  },
+  "initial": {
+    "epochs": {
+      "OrderLines_2026": 4,
+      "Orders_2026": 3
+    },
+    "grand_total_cents": 1785,
+    "head_or_line_mismatches": 0,
+    "header_to_item_total_cents": {
+      "301": 1200,
+      "302": 0,
+      "303": -120,
+      "304": 705
+    },
+    "headers": 4,
+    "index_hits": 11,
+    "index_misses": 10,
+    "items": 7,
+    "orphan_items": 0,
+    "rolled_back_ids_absent": true
+  },
+  "insert_only_base_required": true,
+  "mixed_selection": {
+    "activation_allowed": false,
+    "against_supplied_history": "unverified",
+    "changes": null,
+    "delta_cents": null,
+    "original_status": "matched",
+    "replay_allowed": false,
+    "selected_files": null,
+    "selected_status": "stopped"
+  },
+  "native_library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+  "new_without_verified_history": {
+    "activation_allowed": false,
+    "against_supplied_history": "unverified",
+    "changes": null,
+    "delta_cents": null,
+    "original_status": "matched",
+    "replay_allowed": false,
+    "selected_files": null,
+    "selected_status": "unverified"
+  },
+  "old_without_new_proof": {
+    "activation_allowed": false,
+    "against_supplied_history": "unverified",
+    "changes": null,
+    "delta_cents": null,
+    "original_status": "matched",
+    "replay_allowed": false,
+    "selected_files": 19,
+    "selected_status": "matched"
+  },
+  "reopens_at_each_native_check": 2,
+  "restores": 0,
+  "segment_ids": {
+    "OrderLines_2026": 3,
+    "Orders_2026": 2
+  },
+  "switches": 0,
+  "unchanged_during_review": true,
+  "unchanged_index_bytes": true,
+  "updates_only": true
+}
