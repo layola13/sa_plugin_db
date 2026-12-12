@@ -36,15 +36,15 @@ def ledger(book, generation):
     return orders, lines
 
 
-def reference(book, directory):
+def reference(book, directory, *, rows_for=ledger):
     directory.mkdir()
     receipts, views = [], {}
     previous = None
     for g in range(4):
-        pair = make_pair(directory / str(g), book, g, previous[1] if previous else None, rows_for=ledger)
+        pair = make_pair(directory / str(g), book, g, previous[1] if previous else None, rows_for=rows_for)
         if g:
             number = CALLS[book][g - 1]["request"]
-            decision = proposal(book, *previous, rows_for=ledger, number=number)
+            decision = proposal(book, *previous, rows_for=rows_for, number=number)
             receipts.append(dict(decision, database_sha=list(digest(f"{SPACE}/{book}".encode())),
                                  generation=g, selected_sha=list(pair[1])))
             views[g] = dict(generation=g, selected_sha=list(pair[1]), previous=list(receipts))
@@ -63,13 +63,13 @@ def attempt(exe, area, data, status, expected=None):
     return [json.loads(raw) for raw in rest]
 
 
-def exercise(exe, area, book, *, submit=attempt, preseed_status="original"):
+def exercise(exe, area, book, *, submit=attempt, preseed_status="original", rows_for=ledger):
     root = area / "owned-order-publisher.v1"
     first = root / "first" / SPACE
     first.mkdir(parents=True)
-    seed = make_pair(first / "seed", book, 0, None, rows_for=ledger)
-    _, pin = make_pair(first, book, 1, seed[1], rows_for=ledger)
-    expected = reference(book, area / "reference")
+    seed = make_pair(first / "seed", book, 0, None, rows_for=rows_for)
+    _, pin = make_pair(first, book, 1, seed[1], rows_for=rows_for)
+    expected = reference(book, area / "reference", rows_for=rows_for)
     write(root, "selected", encode(descriptor(root, "first", pin, expected[1]["previous"])))
     write(root, "test-only", b"private signed order test only\n")
     lock = "PrivateOrderPair.write.lock"
@@ -80,7 +80,7 @@ def exercise(exe, area, book, *, submit=attempt, preseed_status="original"):
         before = snapshot(root)
         wanted = expected[g]
         history = wanted["previous"]
-        view = projection(book, wanted, rows_for=ledger)
+        view = projection(book, wanted, rows_for=rows_for)
         submitted = CALLS[book][g-1]
         if g > 1:
             actual = submit(exe, area, submitted, "published", history[-1])

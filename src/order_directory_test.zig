@@ -85,4 +85,22 @@ pub const Owner = struct {
         if (!std.meta.eql(self.root, try identity(root))) return error.DifferentDirectory;
         try exchange(.{ .phase = "selected", .root = self.root, .selector = std.fmt.bytesToHex(selector, .lower) }, 'd');
     }
+
+    // The owner, not a selector or a caller-supplied counter, decides which
+    // of the two closed evidence sets is available for this exact book.
+    pub fn cutoff(self: Owner, root: Dir, database: Digest, generation: u64, selection: Digest) !?u64 {
+        if (!std.meta.eql(self.root, try identity(root))) return error.DifferentDirectory;
+        return switch (try ask(.{
+            .phase = "coverage",
+            .root = self.root,
+            .database = std.fmt.bytesToHex(database, .lower),
+            .generation = generation,
+            .selection = std.fmt.bytesToHex(selection, .lower),
+        })) {
+            '2' => 2,
+            '3' => 3,
+            'u' => null,
+            else => error.DirectoryConfirmationUnavailable,
+        };
+    }
 };

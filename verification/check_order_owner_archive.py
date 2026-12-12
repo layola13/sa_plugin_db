@@ -13,7 +13,7 @@ import tempfile
 
 from check_order_directory import Ledger, hold, identity, read, submitter, trial
 from check_order_store_requests import (BOOKS, CALLS, SPACE, args_for, call, digest, encode,
-                                        request, snapshot)
+                                        ledger, request, snapshot)
 
 
 ARCHIVE = "private-owner-confirmations"
@@ -55,13 +55,13 @@ class Archived(Ledger):
         super().remember(expected)
 
 
-def write_book(exe, area, book):
+def write_book(exe, area, book, *, rows_for=ledger):
     with ExitStack() as stack:
         parent = hold(stack, area)
         os.mkdir(ARCHIVE, 0o700, dir_fd=parent)
         folder = hold(stack, ARCHIVE, parent)
         os.fsync(parent)
-        synced, ordinary = trial(exe, area / "source", book, owner=Archived(folder))
+        synced, ordinary = trial(exe, area / "source", book, owner=Archived(folder), rows_for=rows_for)
         assert len(synced["stages"]) == 2
     return ordinary
 
@@ -116,17 +116,18 @@ def check_book(exe, area, book, cutoff):
                 changed_allocation="conflict", republished=0)
 
 
-def role(channel, exe, area, book, cutoff):
+def role(channel, exe, area, book, cutoff, rows_for):
     with channel:
-        result = write_book(exe, area, book) if cutoff is None else check_book(exe, area, book, cutoff)
+        result = (write_book(exe, area, book, rows_for=rows_for) if cutoff is None
+                  else check_book(exe, area, book, cutoff))
         channel.send_bytes(encode(result))
 
 
-def independently(exe, area, book, cutoff):
+def independently(exe, area, book, cutoff, *, rows_for=ledger):
     # Spawn a fresh interpreter, never fork the previous owner's ledger.
     context = mp.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
-    process = context.Process(target=role, args=(sender, exe, area, book, cutoff))
+    process = context.Process(target=role, args=(sender, exe, area, book, cutoff, rows_for))
     process.start()
     sender.close()
     try:

@@ -473,3 +473,77 @@ pub fn bridge(comptime P: type, comptime init: type, comptime Book: type, a: All
     try say(try describe(a, next.read()));
     try say("\n");
 }
+
+// Read-only, verification-only inventory. A selected record is not an
+// acknowledgement. Never modify even the lock file; never issue a receipt.
+const StartupRow = struct {
+    generation: u64,
+    request: u64,
+    order: u64,
+    cents: i64,
+    lines: u64,
+    status: enum { historical, confirmed, visible_unconfirmed },
+};
+const Inventory = struct {
+    action: enum { stop, report_only } = .stop,
+    state: enum { unavailable, visible_unconfirmed, reconciled } = .unavailable,
+    writes_permitted: bool = false,
+    replay: bool = false,
+    database_sha: ?[64]u8 = null,
+    selected_sha: ?[64]u8 = null,
+    generation: ?u64 = null,
+    covered_through: ?u64 = null,
+    unconfirmed_cents: ?i64 = null,
+    rows: []const StartupRow = &.{},
+};
+
+fn reconcileSelection(a: Allocator, root: Dir, owner: Owner, selected: anytype) !Inventory {
+    const base = selected.base;
+    const cutoff = (try owner.cutoff(root, base.database_sha, base.generation, base.selected_sha)) orelse return .{};
+    if (cutoff > base.generation or selected.receipts.len != base.generation or base.generation > 3) return .{};
+    const entries = try a.alloc(StartupRow, selected.receipts.len);
+    var difference: i64 = 0;
+    for (selected.receipts, entries, 1..) |r, *item, generation| {
+        if (r.generation != generation or !std.mem.eql(u8, &r.database_sha, &base.database_sha)) return .{};
+        const raw = try json(a, Record.from(r));
+        const proof = try owner.lookup(root, r.request.number, r.generation, hash(raw));
+        const expected: Owner.State = if (generation == 1) .historical else if (generation <= cutoff) .confirmed else .unconfirmed;
+        if (proof != expected) return .{}; // Incomplete or inconsistent evidence is not a gap of zero.
+        const cents = selected.orderCents(r.order_id) orelse return .{};
+        if (proof == .unconfirmed) difference = std.math.add(i64, difference, cents) catch return .{};
+        item.* = .{
+            .generation = r.generation,
+            .request = r.request.number,
+            .order = r.order_id,
+            .cents = cents,
+            .lines = r.lines,
+            .status = switch (proof) {
+                .historical => .historical,
+                .confirmed => .confirmed,
+                .unconfirmed => .visible_unconfirmed,
+            },
+        };
+    }
+    // Compare the frontier ordinal, not counts or the net amount of the gap.
+    return .{
+        .action = if (cutoff == base.generation) .report_only else .stop,
+        .state = if (cutoff == base.generation) .reconciled else .visible_unconfirmed,
+        .database_sha = std.fmt.bytesToHex(base.database_sha, .lower),
+        .selected_sha = std.fmt.bytesToHex(base.selected_sha, .lower),
+        .generation = base.generation,
+        .covered_through = cutoff,
+        .unconfirmed_cents = difference,
+        .rows = entries,
+    };
+}
+
+pub fn startup(comptime P: type, comptime init: type, comptime Book: type, a: Allocator) !void {
+    const root = try owned(a);
+    defer root.close(t.io);
+    const owner = try Owner.attach(root);
+    const book = try reopen(P, init, Book, root);
+    defer book.destroy();
+    const report = try reconcileSelection(a, root, owner, book.read());
+    try say(try json(a, report));
+    try say("\n");
+}

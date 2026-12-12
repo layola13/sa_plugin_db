@@ -607,6 +607,8 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             const native = @import("order_publish_test.zig");
             const Book = @import("order_store.zig").ForOrder(P, init, header_source, detail_source);
             if (std.mem.eql(u8, mode, "store-current")) return native.bridge(P, init, Book, a, null, &.{}, .files);
+            if (std.mem.eql(u8, mode, "store-startup"))
+                return native.startup(P, init, Book, a);
             if (std.mem.eql(u8, mode, "store-receipt")) {
                 const raw = t.environ.getPosix("SA_DB_TEST_ORDER_QUERY") orelse return error.MissingRequest;
                 if (raw.len == 0 or raw.len > 20) return error.OutsidePlan;

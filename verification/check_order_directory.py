@@ -13,7 +13,7 @@ import stat
 import subprocess
 import tempfile
 
-from check_order_store_requests import BOOKS, SPACE, args_for, digest, encode, exercise, snapshot
+from check_order_store_requests import BOOKS, SPACE, args_for, digest, encode, exercise, ledger, snapshot
 
 
 def identity(fd):
@@ -198,12 +198,12 @@ def submitter(owner, events, observe=None):
     return submit
 
 
-def trial(exe, area, book, *, observe=None, owner=None):
+def trial(exe, area, book, *, observe=None, owner=None, rows_for=ledger):
     events = []
     if owner is None:
         owner = Ledger()
     submit = submitter(owner, events, observe)
-    book_report = exercise(exe, area, book, submit=submit, preseed_status="historical")
+    book_report = exercise(exe, area, book, submit=submit, preseed_status="historical", rows_for=rows_for)
     assert len(owner.confirmed) == 2
     assert [row["generation"] for row in events] == [2, 3]
     assert [row["original_receipt_sha256"] for row in events] == book_report["receipt_sha256"][1:]
