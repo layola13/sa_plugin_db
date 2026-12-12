@@ -97,3 +97,57 @@ for mode in Debug ReleaseSafe; do
 done
 cmp "$WORK/result-Debug.json" "$WORK/result-ReleaseSafe.json"
 ```
+
+## 连接现有读入口与持锁复核：到哪里必须停
+
+[独立测试程序](https://github.com/layola13/sa_plugin_db/commit/ed007883c3ede5e668f54a67649ed447a93593c1)
+在预检期间保持同一个 SCI 运行时、已绑定的目录对象和两份精确权限清单。
+本次不把“预检通过”或摘要传给第二个进程作为授权。测试程序内嵌一个只读命令，
+通过 [SCI 的实际分发](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/runtime_dispatch.zig#L52-L80)
+调用 [DB 的读取辅助函数](../src/plugin_api.zig#L98-L129)，走现有
+[操作 7](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/broker_runtime.zig#L551-L575)
+读回七个对象。没有安装新插件，也没有注册产品命令。
+
+只读路径不取锁。完整推进权限下，测试宿主用
+[已有对象的打开方式](https://github.com/layola13/sci/blob/79780b44851da24e4645309305debe830a0df9f7/src/plugins/project_root_object.zig#L138-L154)
+打开已有的 `pilot.write.lock`，独占后再核实同一目录项并通过操作 7 重读。
+比较持锁前、持锁内及另一个只读进程重开的七项摘要、选择器原文和第 1 代回执原文。
+这里看到的是**测试所有者预置的旧回执**，不是新的原生事务成功记录。
+
+### 不能直连旧测试写者的三个具体原因
+
+| 旧入口的实际要求 | 本轮权限为什么不满足 |
+| --- | --- |
+| [选择根](../src/order_publish_test.zig#L220-L224)使用进程工作目录下的旧命名空间，[取锁](../src/order_publish_test.zig#L283-L289)使用 `PrivateOrderPair.write.lock`，且[缺锁时可创建](../src/pinned_wal.zig#L48-L65)。 | 测试根必须是已绑定对象，锁名为 `pilot.write.lock` 且只有既有对象的读写权，没有建锁权。 |
+| [写入阶段](../src/order_publish_test.zig#L130-L169)需要创建多个子目录，并在其中写入分列数据、元数据和历史。 | 这里只给五个新叶名授权，不含目录操作。新叶名也不是旧数据格式的别名。 |
+| [选择阶段](../src/order_publish_test.zig#L198-L211)先写 `pending.fixture` 再改名为 `selected.fixture`。 | 没有这两个名称的权限，也没有临时项的创建、移除权限。既有接口发布只适用于 `.sai`，不能挪用。 |
+
+因此**没有调用旧写者，没有切根**。完整清单下的 `publisher_unavailable` 是测试程序在此边界
+明确停止的结果，不是产品返回的错误码，也不是一次提交尝试。下一步须使写者只接受已绑定根并
+使用与授权一致的布局，且在任何新对象写入前明确整个发布操作和暂存范围。改名时不能把源项
+移除权推断为目标替换权，也不能忽略暂存项的独立授权。
+
+[结果](../verification/evidence/order-pilot-readback.json)：两种构建、两本账共 60 个独立进程。
+8 次只读重开，4 次完整权限下的持锁复核，48 次在某一层少一项时被预检拒绝。
+两份报告逐字节一致，60 次文件树快照均不变，零新回执。以上未包含旧的 280 次预检；
+后者作为回归单独核对，输出与上节逐字节一致。Linux x86-64 ReleaseSafe 用新项目缓存构建
+5/5 步通过，产品库、导出、门面、安装布局、清单和授权规则均未改。未重跑 32 位。
+
+### 单独复跑读回检查
+
+与上节相同的环境变量及版本，本次需动态链接 glibc。测试描述符属于当前进程自身，不加载外部插件。
+
+```sh
+set -eu
+: "${SCI:?}" "${WORK:?}"
+for mode in Debug ReleaseSafe; do
+  zig test -O "$mode" --cache-dir "$WORK/cache" --dep plugins --dep plugin_api \
+    -Mroot=verification/order_pilot_readback.zig --dep sio \
+    -Mplugins="$SCI/src/plugins.zig" -Msio="$SCI/src/sa_io.zig" \
+    -Mplugin_api=src/plugin_api.zig -lc --test-filter 'owned order readback:' \
+    --test-no-exec -femit-bin="$WORK/readback-$mode"
+  python3 -B verification/check_order_pilot_readback.py \
+    "$WORK/readback-$mode" "$WORK" >"$WORK/readback-$mode.json"
+done
+cmp "$WORK/readback-Debug.json" "$WORK/readback-ReleaseSafe.json"
+```

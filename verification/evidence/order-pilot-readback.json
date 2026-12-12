@@ -1,0 +1,177 @@
+{
+  "additional_unchanged_sha256": {
+    "LICENSE": "9568a2b155e66ac3e0ba1fd80b52b827b9460e6cf6f233125e7cbca8e206ddc3",
+    "NOTICE": "369b2d06db22fa4bc22b8b44b9b97d967aad744d72143f666876009161a57238",
+    "src/order_prepare.zig": "8dd692476ce0362ae1d28caa13c2137951a2e0be158bdc2d8b1b6fabceca4bfd",
+    "src/table.zig": "72273040c7ddaf3f91123d2a9e66e823b093711f5cfdde1841655c385493f955"
+  },
+  "denied_by_preflight": 48,
+  "durability_proven": false,
+  "host_source": {
+    "branch": "dot-db-scoped-root",
+    "remote": "79780b44851da24e4645309305debe830a0df9f7",
+    "sio_blob": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5",
+    "sio_sha256": "c93327efd6e94cb54a6b4ed70725a45379b13ed77aa258ba1ca8b9c8399ff55a",
+    "tree": "138bb37ae02bce5854d530b32387cbd3c02eb56a"
+  },
+  "implementation": "ed007883c3ede5e668f54a67649ed447a93593c1",
+  "legacy_writer_requirements_not_granted": [
+    {
+      "leaf": "PrivateOrderPair.write.lock",
+      "op": "write"
+    },
+    {
+      "leaf": "next",
+      "op": "create"
+    },
+    {
+      "leaf": "pending.fixture",
+      "op": "create"
+    },
+    {
+      "leaf": "selected.fixture",
+      "op": "delete"
+    }
+  ],
+  "linux_x86_64": {
+    "defined_dynamic_names": 323,
+    "defined_dynamic_names_sha256": "e2308a59b06af8c342505048aa4584c9f7268341b7e8b5e70b4a0cfde1aa43ad",
+    "fresh_project_cache": true,
+    "library_sha256": "199bbe836128edc6e02753aea436a86fecd911c8205e36ce2fc4f5a12e392ddd",
+    "sa_db_names": 321,
+    "sa_facade_names": 321,
+    "text_sha256": "26513fc9addd87d017e3202c8f86d611e32b81206783493e18b1fc703ef8fa9d",
+    "unchanged_sha256": {
+      "build.zig": "be55387d5a0731db0172446730aa779ebdef36bdc89ba40a7d52588996b45e9e",
+      "db.sai": "ba6a0f0086b25f70a018b558d20e2f7ae6bcdb5298f28abe012acc47ca97aefd",
+      "db.sal": "9e4e9b7c5f0e8000d7da5489cde9e8292ff9549dd20fb1198ff26b34140c77a9",
+      "sap.json": "5bc69b9b23d3ee2fac0040e46cb8ed9b17ed6b17b39c47694668b85df452e07d",
+      "src/managed_dispatch.zig": "04ba38852612f1886e2ab7d539af16248f4373d32a142eff27ec55bf5a4a0180",
+      "src/plugin.zig": "4eb90901c0f99c667a6e0f6271c8e4cf7f5e8aeae267d2e2681fdef3dd6ff18b",
+      "src/plugin_api.zig": "75bc2361b1fc31cc5b4fd8e4223e6241457aa4b0a4092dc2da4daa7695152941"
+    },
+    "zig": "0.17.0"
+  },
+  "mode_reports": {
+    "Debug": {
+      "preflight_regression_sha256": "f33982d89c2d8b03270ff38268ff58c6b0d0de8d8f2e2836fb50ae239e2b312b",
+      "report_sha256": "ed4703163cdd6b5dd2d00433cbe8286ad26ccbcb6f635745efd5e2b819164d49",
+      "test_sha256": "a82f3e815d3a46ebc1a167e441d3d20780385d9d176be934f07b2b1f46553636"
+    },
+    "ReleaseSafe": {
+      "preflight_regression_sha256": "f33982d89c2d8b03270ff38268ff58c6b0d0de8d8f2e2836fb50ae239e2b312b",
+      "report_sha256": "ed4703163cdd6b5dd2d00433cbe8286ad26ccbcb6f635745efd5e2b819164d49",
+      "test_sha256": "6634a85473e032993d0060c5a4042262b666025b493b93b0c15c6fa56e0b5e59"
+    }
+  },
+  "per_mode": {
+    "cases": [
+      {
+        "book": "north",
+        "current_receipt_sha256": "668cd705bfaa289c42420f31efee22a1a86ba83e927801603e1c92bbb2c3fd3d",
+        "current_set_sha256": "9b087af416fe6e47871b5e3159d5b99deec68adf46d463e7da33a78a64e93a36",
+        "denials_sha256": "ce98e1150c43b47d2299a3dfffc606a55271b644b8e6232ddf3f86eae3255451",
+        "missing_rights": 12,
+        "publisher_unavailable": 1,
+        "read_only_reopens": 2,
+        "selector_sha256": "085138f678e7b07725c8f2b035707256d3004df969ae8d5eada33aa804217cb7",
+        "unchanged": 15
+      },
+      {
+        "book": "south",
+        "current_receipt_sha256": "521d93180268b5d92ae0981c7c8270cca8c316007174b5717807ade10626bc1e",
+        "current_set_sha256": "3dd019526cc9f24b479a76384a9ddbeeb0ae65380e5158986434248e3e93a224",
+        "denials_sha256": "ce98e1150c43b47d2299a3dfffc606a55271b644b8e6232ddf3f86eae3255451",
+        "missing_rights": 12,
+        "publisher_unavailable": 1,
+        "read_only_reopens": 2,
+        "selector_sha256": "ed58ceef19a59820e44bcd50315dda005b9d14c8267bc2312bc563b14becb6b7",
+        "unchanged": 15
+      }
+    ],
+    "new_receipts": 0,
+    "old_receipt_only": true,
+    "omitted_per_layer": {
+      "advance": [
+        [
+          "read",
+          "pilot.g1.receipt"
+        ],
+        [
+          "write",
+          "pilot.write.lock"
+        ],
+        [
+          "create",
+          "pilot.g2.orders.index"
+        ],
+        [
+          "write",
+          "pilot.selected"
+        ],
+        [
+          "delete",
+          "pilot.selected"
+        ]
+      ],
+      "read": [
+        [
+          "read",
+          "pilot.g1.details.index"
+        ]
+      ]
+    },
+    "root_switches": 0
+  },
+  "previous": "3df949d1ea4f92307ffaafee2e1e205629f2c89d",
+  "prior_regression_cases_separate": 280,
+  "production_claim": false,
+  "read_only_reopens": 8,
+  "scope": "Owned synthetic roots. Test embedded reader uses SCI Runtime and DB projectLeafBytesLimited through operation 7. Compatible under lock reads only. No installed handler, product writer, new grants, selector switch or trial of an unauthorized writer.",
+  "snapshots_exclude": [
+    "atime"
+  ],
+  "snapshots_include": [
+    "root",
+    "parent",
+    "caller",
+    "all entries",
+    "device",
+    "inode",
+    "mode",
+    "links",
+    "mtime_ns",
+    "ctime_ns",
+    "content_sha256"
+  ],
+  "sources_sha256": {
+    "verification/check_order_pair_namespace.py": "72a7d62578d1580c3978b0d38385c2a56043039ac65d88b2da5ea4bd031db4bf",
+    "verification/check_order_pilot_preflight.py": "3566b55bd606c0e206778a2c2a4e7393c3f7fe58fc23da5ad4d95d5a2f234d6e",
+    "verification/check_order_pilot_readback.py": "629e2e3bf0a9b7a1186fe92a7cd66695315359efd7db7c6205d5c5f0d134cd32",
+    "verification/order_pilot_preflight.zig": "07193cc67fffa0d5c2ce0fab4a363043ff92047f7d2102aea0aee2ad657756ec",
+    "verification/order_pilot_readback.zig": "f236d993510a1c437aff255f87c65c8f3c5694d84a8717823fc51bcb6c8ccc95",
+    "verification/owned_project_state.py": "3165980edd030046034dca02b0bfd548a8ad811777556a8ff24c905390146da7"
+  },
+  "unchanged_across_modes": 60,
+  "under_existing_lock": 4,
+  "verified_db_blobs": {
+    "src/order_publish_test.zig": "a67aaed8022707ca5508d6c50e9014322bc8ffba",
+    "src/pinned_wal.zig": "a007be7d16823753878f4bdb7a6046093079c944",
+    "src/plugin_api.zig": "7ce9a4609231c6752755d6fbdfaeb6f7cd2be5d5"
+  },
+  "verified_host_blobs": {
+    "src/plugins.zig": "ae874156ab5fc1dd6648e1ce0592f91628352ed8",
+    "src/plugins/broker.zig": "47f6c9e2440587dbeecffcf0bbf688827a3c480f",
+    "src/plugins/broker_runtime.zig": "d91d295626403f068b52434d94cff54ce4950de5",
+    "src/plugins/permission.zig": "07b3c61ee6bcaf5588498c9ad551683566ceb15c",
+    "src/plugins/plugin_types.zig": "7de6fdae128c8009e104fa7a06d7629be8dc334d",
+    "src/plugins/project_entry_grants.zig": "87153d49cd8c33114059a26d380986ff4c453910",
+    "src/plugins/project_root_object.zig": "6ffaa0ce1f64505fec9e8ec306f5a653c175191d",
+    "src/plugins/runtime.zig": "1e87912bd087025f9fc08bb0b2b27590571eaa92",
+    "src/plugins/runtime_dispatch.zig": "dd6670488f76bd99fa3cd22173e42156abbf4fbe",
+    "src/plugins/runtime_init.zig": "1112407fa8ffd30f54209d42eaac4bbdbce9d4d8",
+    "src/sa_io.zig": "4c4a91e600ecabe64562ca8e4b2d5372f7f109f5"
+  },
+  "writer_status": "publisher_unavailable is the harness stop at the incompatible layout boundary, not an observed product error or a commit response.",
+  "x86_32_rebuilt": false
+}
