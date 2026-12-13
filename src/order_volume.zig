@@ -378,6 +378,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         pub const Observation = union(enum) {
             covered: P.Chosen, // an independently known sync covers the exact record
             selected: P.Chosen, // present; no such evidence supplied
+            different_content, // exact request lookup only; no receipt
             absent_at_boundary, // at this tip only, not a retry instruction
             unknown,
         };
@@ -385,6 +386,16 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         // One shared lock pins the head, both images and the full request
         // prefix. Missing or older owner evidence never proves a later miss.
         pub fn inspect(io: Io, allocator: Allocator, directory: Dir, options: Options, database: Digest, previous: ?Boundary, id: u64) !Observation {
+            return inspectRecord(io, allocator, directory, options, database, previous, id, null);
+        }
+
+        // Resolve a real request without routing an inquiry through submit.
+        // Presence of an ID alone cannot prove its signed detail allocation.
+        pub fn compareRequest(io: Io, allocator: Allocator, directory: Dir, options: Options, database: Digest, previous: ?Boundary, id: u64, parts: []const P.Part) !Observation {
+            return inspectRecord(io, allocator, directory, options, database, previous, id, parts);
+        }
+
+        fn inspectRecord(io: Io, allocator: Allocator, directory: Dir, options: Options, database: Digest, previous: ?Boundary, id: u64, parts: ?[]const P.Part) !Observation {
             const root = try Root.acquire(io, directory, options, .shared);
             defer root.release();
             var arena = std.heap.ArenaAllocator.init(allocator);
@@ -399,6 +410,17 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             const current = (try load(a, root, tip, null)).tx;
             return switch (current.parent.lookup(id).prior) {
                 .chosen => |entry| blk: {
+                    if (parts) |submitted| {
+                        // Use the engine's canonical hash and the same pinned
+                        // pair. A known ID resolves before any new candidate
+                        // is built, including when the volume is full.
+                        var match = current.prepare(allocator, id, submitted) catch |err| switch (err) {
+                            error.RequestConflict => break :blk .different_content,
+                            else => return err,
+                        };
+                        defer match.deinit();
+                        if (match != .chosen or !std.meta.eql(match.chosen, entry)) return error.DifferentHistory;
+                    }
                     if (previous) |boundary| {
                         const proof = Proof.verify(boundary, root, current, entry);
                         if (proof == .confirmed) break :blk .{ .covered = proof.confirmed.chosen };
@@ -441,6 +463,12 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 try self.mutex.lock(io);
                 defer self.mutex.unlock(io);
                 return inspect(io, allocator, directory, options, self.last.database(), self.last, id);
+            }
+
+            pub fn compare(self: *WriterCursor, io: Io, allocator: Allocator, directory: Dir, options: Options, id: u64, parts: []const P.Part) !Observation {
+                try self.mutex.lock(io);
+                defer self.mutex.unlock(io);
+                return compareRequest(io, allocator, directory, options, self.last.database(), self.last, id, parts);
             }
 
             pub fn advance(self: *WriterCursor, io: Io, allocator: Allocator, directory: Dir, options: Options, id: u64, parts: []const P.Part) !Result {

@@ -91,66 +91,75 @@ pub fn append(comptime P: type, comptime init: type) !void {
     };
     var scratch = t.tmpDir(.{ .iterate = true });
     defer scratch.cleanup();
-    const seed = try Store.create(t.io, a, scratch.dir, enabled, 2);
+    try scratch.dir.createDir(t.io, "ledger", .default_dir);
+    const initial = try scratch.dir.openDir(t.io, "ledger", .{ .iterate = true });
+    var initial_open = true;
+    defer if (initial_open) initial.close(t.io);
+    const seed = try Store.create(t.io, a, initial, enabled, 2);
     const id = seed.database();
-    try t.expectError(error.Disabled, Store.inspect(t.io, a, scratch.dir, .{}, id, seed, 1207));
-    try t.expect(try Store.inspect(t.io, a, scratch.dir, enabled, id, seed, 1207) == .absent_at_boundary);
-    try t.expect(try Store.inspect(t.io, a, scratch.dir, enabled, id, null, 1207) == .unknown);
-    var empty = try Store.observe(t.io, a, scratch.dir, enabled, id);
+    try t.expectError(error.Disabled, Store.inspect(t.io, a, initial, .{}, id, seed, 1207));
+    try t.expect(try Store.inspect(t.io, a, initial, enabled, id, seed, 1207) == .absent_at_boundary);
+    try t.expect(try Store.inspect(t.io, a, initial, enabled, id, null, 1207) == .unknown);
+    var empty = try Store.observe(t.io, a, initial, enabled, id);
     defer empty.deinit();
-    try t.expect(try Store.submit(t.io, a, scratch.dir, enabled, null, 1207, &first) == .unconfirmed);
-    try t.expectError(error.Disabled, Store.submit(t.io, a, scratch.dir, .{}, seed, 1207, &first));
-    try t.expectEqual(2, try count(scratch.dir));
+    try t.expect(try Store.submit(t.io, a, initial, enabled, null, 1207, &first) == .unconfirmed);
+    try t.expectError(error.Disabled, Store.submit(t.io, a, initial, .{}, seed, 1207, &first));
+    try t.expectEqual(2, try count(initial));
     {
         var independent = t.tmpDir(.{ .iterate = true });
         defer independent.cleanup();
         const separate = try Store.create(t.io, a, independent.dir, enabled, 2);
         try t.expectError(error.DifferentDatabase, Store.submit(t.io, a, independent.dir, enabled, seed, 1207, &first));
-        try t.expectError(error.DifferentDatabase, Store.observe(t.io, a, scratch.dir, enabled, separate.database()));
+        try t.expectError(error.DifferentDatabase, Store.observe(t.io, a, initial, enabled, separate.database()));
         try t.expectError(error.DifferentDatabase, Store.inspect(t.io, a, independent.dir, enabled, separate.database(), seed, 1207));
         try t.expectEqual(2, try count(independent.dir));
     }
     {
         // Same existing owner legitimately holds a separate writer lease.
-        const lease = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
+        const lease = try initial.openDir(t.io, ".", .{ .iterate = true });
         defer lease.close(t.io);
         const lock: std.Io.File = .{ .handle = lease.handle, .flags = .{ .nonblocking = false } };
         try t.expect(try lock.tryLock(t.io, .exclusive));
-        try t.expectError(error.Busy, Store.submit(t.io, a, scratch.dir, enabled, seed, 1207, &first));
-        try t.expectError(error.Busy, Store.observe(t.io, a, scratch.dir, enabled, id));
-        try t.expectError(error.Busy, Store.inspect(t.io, a, scratch.dir, enabled, id, seed, 1207));
-        try t.expectEqual(2, try count(scratch.dir));
+        try t.expectError(error.Busy, Store.submit(t.io, a, initial, enabled, seed, 1207, &first));
+        try t.expectError(error.Busy, Store.observe(t.io, a, initial, enabled, id));
+        try t.expectError(error.Busy, Store.inspect(t.io, a, initial, enabled, id, seed, 1207));
+        try t.expectEqual(2, try count(initial));
     }
-    const one = (try Store.submit(t.io, a, scratch.dir, enabled, seed, 1207, &first)).published;
+    const one = (try Store.submit(t.io, a, initial, enabled, seed, 1207, &first)).published;
     try t.expectEqual(1, one.chosen.record.generation);
     try t.expectEqual(93017, one.chosen.record.order_id);
     try t.expectEqual(2, one.chosen.record.lines);
-    var held = try Store.observe(t.io, a, scratch.dir, enabled, id);
+    var held = try Store.observe(t.io, a, initial, enabled, id);
     defer held.deinit();
     try t.expectEqualDeep(one.chosen, held.read().chosen(1207).?);
-    try t.expect(try Store.submit(t.io, a, scratch.dir, enabled, seed, 47, &second) == .unconfirmed);
-    try t.expectEqual(3, try count(scratch.dir));
+    try t.expect(try Store.submit(t.io, a, initial, enabled, seed, 47, &second) == .unconfirmed);
+    try t.expectEqual(3, try count(initial));
 
-    const two = blk: {
-        const dir = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
-        defer dir.close(t.io);
-        break :blk (try Store.submit(t.io, a, dir, enabled, one.boundary, 47, &second)).published;
-    };
+    // Keep only the owner's in-process boundary and detached views.
+    // No descriptor for this volume remains open across either handoff.
+    initial.close(t.io);
+    initial_open = false;
+    const resumed = try scratch.dir.openDir(t.io, "ledger", .{ .iterate = true });
+    var resumed_open = true;
+    defer if (resumed_open) resumed.close(t.io);
+    const two = (try Store.submit(t.io, a, resumed, enabled, one.boundary, 47, &second)).published;
     try t.expectEqual(2, two.chosen.record.generation);
     try t.expectEqual(12, two.chosen.record.order_id);
     try t.expectEqual(1, two.chosen.record.lines);
-    try t.expectEqual(4, try count(scratch.dir));
+    try t.expectEqual(4, try count(resumed));
     const names = [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.2.packet" };
     var before: [names.len]std.Io.File.Stat = undefined;
     var digests: [names.len][32]u8 = undefined;
-    const directory = try scratch.dir.statFile(t.io, ".", .{});
+    const directory = try resumed.statFile(t.io, ".", .{});
     for (names, &before, &digests) |name, *stat, *hash| {
-        stat.* = try scratch.dir.statFile(t.io, name, .{});
-        hash.* = try fingerprint(scratch.dir, name);
+        stat.* = try resumed.statFile(t.io, name, .{});
+        hash.* = try fingerprint(resumed, name);
     }
 
+    resumed.close(t.io);
+    resumed_open = false;
     for (0..2) |_| {
-        const dir = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
+        const dir = try scratch.dir.openDir(t.io, "ledger", .{ .iterate = true });
         defer dir.close(t.io);
         var now = try Store.observe(t.io, a, dir, enabled, id);
         defer now.deinit();
@@ -185,6 +194,14 @@ pub fn append(comptime P: type, comptime init: type) !void {
         var split = first;
         split[0].line.cents = -100;
         split[2].line.cents = 520;
+        const ordered = try Store.compareRequest(t.io, a, dir, enabled, id, one.boundary, 1207, &.{ first[1], first[2], first[0] });
+        try t.expectEqualDeep(one.chosen, ordered.covered);
+        const no_proof = try Store.compareRequest(t.io, a, dir, enabled, id, null, 1207, &first);
+        try t.expectEqualDeep(one.chosen, no_proof.selected);
+        try t.expect(try Store.compareRequest(t.io, a, dir, enabled, id, two.boundary, 1207, &split) == .different_content);
+        try t.expect(try Store.compareRequest(t.io, a, dir, enabled, id, null, 1207, &split) == .different_content);
+        try t.expect(try Store.compareRequest(t.io, a, dir, enabled, id, one.boundary, 99071, &other) == .unknown);
+        try t.expect(try Store.compareRequest(t.io, a, dir, enabled, id, two.boundary, 99071, &other) == .absent_at_boundary);
         try t.expect(try Store.submit(t.io, a, dir, enabled, two.boundary, 1207, &split) == .conflict);
         try t.expect(try Store.submit(t.io, a, dir, enabled, two.boundary, 99071, &other) == .full);
         try t.expectEqual(4, try count(dir));
@@ -395,6 +412,19 @@ fn contend(comptime P: type, comptime Store: type, shape: Race, order: Schedule)
             const known = try cursor.inspectRequest(t.io, a, dir, enabled, request);
             try t.expectEqualDeep(chosen, known.covered);
         }
+        const head_hash = try fingerprint(dir, "sa-order-v1.head");
+        for (&workers, 0..) |*worker, i| {
+            const query = try cursor.compare(t.io, a, dir, enabled, worker.number, worker.parts);
+            if (answers[i] == .conflict) {
+                try t.expect(query == .different_content);
+            } else {
+                const selected = view.chosen(worker.number).?;
+                try t.expectEqualDeep(selected, query.covered);
+                const without = try earlier.compare(t.io, a, dir, enabled, worker.number, worker.parts);
+                try t.expectEqualDeep(selected, without.selected);
+            }
+        }
+        try t.expectEqual(head_hash, try fingerprint(dir, "sa-order-v1.head"));
         try t.expect(try cursor.inspectRequest(t.io, a, dir, enabled, 99) == .absent_at_boundary);
         try t.expectEqual(rows + 2, try count(dir));
     }
