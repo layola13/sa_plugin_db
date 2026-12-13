@@ -122,11 +122,10 @@ pub fn ForOrder(comptime P: type) type {
                 if (!std.meta.eql(self.record, observed.records[n])) return error.UnverifiedReceipt;
             }
 
-            // Immediate post-selection check, NOT a retry classifier. The
-            // owner independently reopens and validates one selected pair.
-            // Require the exact proposal, not just its request ID or total.
-            // No sync, durability or delivery evidence is produced here.
-            pub fn readback(self: Placement, original: Head, candidate: *const P.Candidate, observed: Head, pair: Snapshot) !P.Chosen {
+            // Common to staged and selected bytes. Reconstruct the expected
+            // proposal fields in memory only. The staged copy has no authority
+            // to supply an original, chosen result, confirmation or reply.
+            pub fn verifyPrepared(self: Placement, original: Head, candidate: *const P.Candidate, observed: Head, pair: Snapshot) !void {
                 try original.requireSame(self.parent);
                 try self.verify(observed);
                 if (!std.meta.eql(observed.base, pair.base)) return error.DifferentBase;
@@ -134,6 +133,12 @@ pub fn ForOrder(comptime P: type) type {
                 if (!std.meta.eql(expected.base, self.base) or !std.meta.eql(expected.record, self.record))
                     return error.CandidateMismatch;
                 try pair.requireImages(candidate);
+            }
+
+            // Only the independent read through the selected root reaches
+            // this step. A selection is not a durable or delivered result.
+            pub fn readback(self: Placement, original: Head, candidate: *const P.Candidate, observed: Head, pair: Snapshot) !P.Chosen {
+                try self.verifyPrepared(original, candidate, observed, pair);
                 const picked = try candidate.reconcile(observed.lookup(self.record.request.number));
                 if (picked != .chosen or !std.meta.eql(self.record, picked.chosen.record))
                     return error.UnverifiedReceipt;

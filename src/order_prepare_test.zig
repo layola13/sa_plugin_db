@@ -482,6 +482,17 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expect(closed.read().orderCents(306) == 0 and closed.read().lineCents(306, 1) == 0);
             try t.expect(closed.read().orderCents(305) == 420 and closed.read().lineCents(305, 2) == -80);
 
+            // Before selection the exact same physical checks yield no
+            // result value, and the previously held history stays unchanged.
+            const staged = try next.verifyPrepared(chosen.parent, &next_order.pending.pair, complete, final.pair());
+            if (@TypeOf(staged) != void) @compileError("staging must not produce a selection or receipt");
+            try t.expect(chosen.read().chosen(8306) == null);
+            try t.expectEqualDeep(left.record, chosen.read().receipt(8305).?);
+            try t.expectError(error.DifferentHistory, next.verifyPrepared(prior, &follow, other_complete, final.pair()));
+            try t.expectError(error.DifferentHistory, next.verifyPrepared(other_prior, &follow, complete, final.pair()));
+            try t.expectError(error.CandidateMismatch, left.verifyPrepared(seed, &different, prior, first.pair()));
+            try t.expectError(error.DifferentSelection, left.verifyPrepared(seed, &original, complete, final.pair()));
+
             // An immediate readback must be this proposal's own generation.
             // A later view can prove a historical retry (above), not this cut.
             const picked: P.Chosen = try next.readback(chosen.parent, &next_order.pending.pair, closed.parent, closed.capture());

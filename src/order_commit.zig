@@ -143,7 +143,7 @@ fn Selection(comptime P: type) type {
     return struct { placement: state.ForOrder(P).Placement, selector: Digest };
 }
 
-fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate, owner: anytype) !Selection(P) {
+fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, original: state.ForOrder(P).Head, current: anytype, candidate: *const P.Candidate, owner: anytype) !Selection(P) {
     const prior = current.receipts orelse return error.MissingHistory;
     const both = candidate.view;
     const plan = both.pending;
@@ -152,7 +152,9 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
     if ((prior.len != 1 and !third) or current.tip.base.generation != prior.len or
         plan.next_generation != prior.len + 1)
         return error.OutsideFixture;
-    const step = try (try current.head()).advance(candidate);
+    const parent = try current.head();
+    try original.requireSame(parent);
+    const step = try parent.advance(candidate);
     const slot = if (third) try child(root, "next") else try child(root, "first");
     defer slot.close(t.io);
     const from = try child(slot, space);
@@ -203,9 +205,9 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
     });
     try staging.write(to, "history", history);
     const staged = try reader.load(P, init, a, to, selected, hash(history));
-    try placement.verify(try staged.head());
-    const staged_match = try candidate.reconcile(staged.lookup(plan.request.number));
-    if (staged_match != .chosen or !std.meta.eql(receipt, staged_match.chosen.record)) return error.UnverifiedReceipt;
+    // Nothing has been selected. Verify both actual staged images and
+    // the complete request history before even writing a pending selector.
+    try placement.verifyPrepared(original, candidate, try staged.head(), staged.tip.pair());
     const selector = try json(a, .{
         .history_sha = octets(hash(history)),
         .selected_sha = octets(selected),
@@ -231,9 +233,10 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
 // Existing visibility-only compatibility tests hold the same writer lock.
 // They can inspect a selection; the return type carries no confirmation.
 pub fn selectFilesForTest(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate) !P.Chosen {
-    const result = try selectPair(P, init, a, root, current, candidate, null);
+    const original = try current.head();
+    const result = try selectPair(P, init, a, root, original, current, candidate, null);
     const after = try reader.openSelectedAt(P, init, a, root);
-    return result.placement.readback(try current.head(), candidate, try after.head(), after.tip.pair());
+    return result.placement.readback(original, candidate, try after.head(), after.tip.pair());
 }
 
 pub fn Evidence(comptime P: type) type {
@@ -363,7 +366,7 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Tx: type, compti
                 const prior = try Proof.verify(a, self.root, self.owner, .{ .record = r });
                 if (prior == .unconfirmed) return .unconfirmed;
             }
-            const choice = try selectPair(P, init, a, self.root, current, candidate, self.owner);
+            const choice = try selectPair(P, init, a, self.root, self.held.parent, current, candidate, self.owner);
             return self.confirm(a, choice, candidate) catch .uncertain;
         }
     };
