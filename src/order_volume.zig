@@ -70,6 +70,9 @@ const Root = struct {
     dir: Dir,
     id: FileId,
     owner_only: bool = false,
+    // Only the dedicated offline package. The live volume and the
+    // separate owner archive keep their existing permissions.
+    package_only: bool = false,
 
     fn acquire(io: Io, borrowed: Dir, options: Options, comptime mode: std.Io.File.Lock) !Root {
         if (options.mode != .linux_order_v1) return error.Disabled;
@@ -109,7 +112,7 @@ const Root = struct {
         const file = try self.dir.createFile(self.io, leaf, .{
             .exclusive = true,
             .truncate = false,
-            .permissions = .fromMode(0o600),
+            .permissions = .fromMode(if (self.package_only) 0o400 else 0o600),
         });
         defer file.close(self.io);
         const id = try identity(file.handle, false);
@@ -126,6 +129,8 @@ const Root = struct {
         if (self.owner_only) try handoff.requirePrivate(file.handle);
         if (id.mount != self.id.mount) return error.InvalidMember;
         if (expected) |wanted| if (!std.meta.eql(id, wanted)) return error.DifferentMember;
+        if (self.package_only and (try file.stat(self.io)).permissions.toMode() & 0o7777 != 0o400)
+            return error.InvalidMember;
         const length = try file.length(self.io);
         if (length > bound) return error.InvalidMember;
         const bytes = try a.alloc(u8, @intCast(length));
@@ -866,6 +871,10 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         // before supplying any backup bytes; those bytes never choose a
         // database, a generation or a verification key.
         pub const Cutoff = struct {
+            // Negative binding only: a detached package cannot be either
+            // original directory. No handle, lock, cursor or write proof.
+            const Source = struct { uid: linux.uid_t, book: FileId, archive: FileId };
+            source: Source,
             expected: Backup,
             later: []const P.Receipt,
 
@@ -912,6 +921,88 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 return .{ .status = status, .view = try actual.retain(allocator) };
             }
 
+            fn packageRoot(self: *const Cutoff, io: Io, directory: Dir, options: Options, comptime mode: std.Io.File.Lock) !Root {
+                var root = try Root.acquire(io, directory, options, mode);
+                errdefer root.release();
+                try handoff.requirePrivate(root.dir.handle);
+                if (linux.geteuid() != self.source.uid) return error.InvalidOwner;
+                for ([_]FileId{ self.source.book, self.source.archive }) |original| {
+                    if (root.id.device_major == original.device_major and root.id.device_minor == original.device_minor and
+                        root.id.inode == original.inode) return error.InvalidOwner;
+                }
+                root.owner_only = true;
+                root.package_only = true;
+                return root;
+            }
+
+            fn checkCount(self: *const Cutoff, root: Root) !void {
+                var it = root.dir.iterate();
+                var n: usize = 0;
+                while (try it.next(root.io)) |entry| {
+                    n += 1;
+                    if (entry.kind != .file or n > self.expected.members.len) return error.DifferentBackup;
+                }
+                if (n != self.expected.members.len) return error.IncompleteBackup;
+            }
+
+            // One owner-provisioned, empty, private directory per export.
+            // Copy existing immutable bytes verbatim; even the original
+            // owner records here are just data, never a handoff archive.
+            // No user-supplied string is passed to the filesystem. Write
+            // the head last, not an atomic install: an unsuccessful export
+            // must be set aside, never completed, repaired or reused here.
+            pub fn exportPackage(self: *const Cutoff, io: Io, allocator: Allocator, directory: Dir, options: Options, files: []const BackupFile) !void {
+                if (options.mode != .linux_order_v1) return error.Disabled;
+                switch (self.authenticate(files)) {
+                    .incomplete => return error.IncompleteBackup,
+                    .different => return error.DifferentBackup,
+                    .current_at_pin, .historical_at_pin => {},
+                }
+                const root = try self.packageRoot(io, directory, options, .exclusive);
+                defer root.release();
+                try root.requireEmpty();
+                const members = self.expected.members;
+                for (0..members.len) |i| {
+                    const wanted = members[if (i + 1 == members.len) 0 else i + 1];
+                    var buf: [48]u8 = undefined;
+                    const leaf = try wanted.name(&buf);
+                    for (files) |file| {
+                        if ((file.source == .owner) != (wanted.role == .owner_close) or !std.mem.eql(u8, file.leaf, leaf)) continue;
+                        const id = try root.writeFresh(leaf, file.bytes);
+                        var arena = std.heap.ArenaAllocator.init(allocator);
+                        defer arena.deinit();
+                        const readback = try root.read(arena.allocator(), leaf, wanted.length, id);
+                        if (!wanted.matches(readback) or !std.mem.eql(u8, readback, file.bytes)) return error.DifferentBackup;
+                        break;
+                    } else return error.IncompleteBackup;
+                }
+                try self.checkCount(root);
+                try sync(root.dir.handle);
+            }
+
+            // The original anchor, NOT a record in this directory, chooses
+            // every domain, name, byte bound and expected hash. No live
+            // source is accessed. Return only a detached, read-only view.
+            pub fn openPackage(self: *const Cutoff, io: Io, allocator: Allocator, directory: Dir, options: Options) !Detached {
+                const root = try self.packageRoot(io, directory, options, .shared);
+                defer root.release();
+                try self.checkCount(root);
+                var arena = std.heap.ArenaAllocator.init(allocator);
+                defer arena.deinit();
+                const a = arena.allocator();
+                const files = try a.alloc(BackupFile, self.expected.members.len);
+                for (self.expected.members, files) |wanted, *out| {
+                    var buf: [48]u8 = undefined;
+                    const leaf = try a.dupe(u8, try wanted.name(&buf));
+                    out.* = .{
+                        .source = if (wanted.role == .owner_close) .owner else .book,
+                        .leaf = leaf,
+                        .bytes = try root.read(a, leaf, wanted.length, null),
+                    };
+                }
+                return self.openFiles(allocator, files);
+            }
+
             pub fn deinit(self: *Cutoff) void {
                 self.expected.deinit();
                 self.* = undefined;
@@ -940,8 +1031,9 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             var list: Archive.List = undefined;
             const live = try archive.checkedClose(a, database, &list);
             const seal = list.slots[@intCast(generation)] orelse return error.UnverifiedOwnerRecord;
+            const source = Cutoff.Source{ .uid = linux.geteuid(), .book = archive.book.id, .archive = archive.owner.id };
             if (generation == live.seal.tip.ordinal)
-                return .{ .expected = try detach(allocator, live, &list), .later = &.{} };
+                return .{ .source = source, .expected = try detach(allocator, live, &list), .later = &.{} };
 
             // Only the original archive supplies the earlier head. Every
             // packet remains immutable, so we can verify that complete
@@ -954,7 +1046,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             if (!expected.retainedBy(&fresh)) return error.DifferentHistory;
             const suffix = fresh.read().receipts[expected.read().receipts.len..];
             const later = try expected.held.arena.allocator().dupe(P.Receipt, suffix);
-            return .{ .expected = expected, .later = later };
+            return .{ .source = source, .expected = expected, .later = later };
         }
 
         // Historical holds the independently reopened pair so both

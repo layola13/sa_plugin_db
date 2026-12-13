@@ -36,16 +36,24 @@ const State = struct {
     const Stamp = struct { inode: @FieldType(Stat, "inode"), mtime: @FieldType(Stat, "mtime"), bytes: u64, sha: [32]u8 };
     inode: @FieldType(Stat, "inode"),
     mtime: @FieldType(Stat, "mtime"),
-    files: [5]?Stamp = @splat(null),
+    files: [7]?Stamp = @splat(null),
 
     fn take(dir: Dir, comptime proof: bool) !State {
+        const list = if (proof) [_][]const u8{ "sa-order-v1.1.closed", "sa-order-v1.3.closed" } else [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.2.packet", "sa-order-v1.3.packet" };
+        return measure(dir, &list, false);
+    }
+    fn package(dir: Dir, full: bool) !State {
+        const names = [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.1.closed", "sa-order-v1.2.packet", "sa-order-v1.3.packet", "sa-order-v1.3.closed" };
+        return measure(dir, names[0..if (full) @as(usize, 7) else 4], true);
+    }
+    fn measure(dir: Dir, list: []const []const u8, sealed: bool) !State {
         const st = try dir.statFile(t.io, ".", .{});
         var result: State = .{ .inode = st.inode, .mtime = st.mtime };
-        const list = if (proof) [_][]const u8{ "sa-order-v1.1.closed", "sa-order-v1.3.closed" } else [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.2.packet", "sa-order-v1.3.packet" };
         const n = try count(dir);
-        try t.expect(n <= list.len);
+        try t.expect(if (sealed) n == list.len else n <= list.len);
         for (list[0..n], 0..) |name, i| {
             const f = try dir.statFile(t.io, name, .{});
+            if (sealed) try t.expectEqual(0o400, f.permissions.toMode() & 0o7777);
             const data = try read(dir, name);
             defer t.allocator.free(data);
             var sha: [32]u8 = undefined;
@@ -297,27 +305,16 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
     try t.expectEqual(5, try count(book));
     try t.expectEqual(if (alternate) @as(usize, 1) else 2, try count(owner));
 }
-// Only the four original, unmodified files of each first close flow
-// through the test pipe. No extra digest, pointer, Boundary or authority
-// from the old observer is passed to this process.
-fn firstFiles(comptime Store: type, a: std.mem.Allocator) ![4]Store.BackupFile {
-    const names = [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.1.closed" };
-    const sizes = [_]usize{ 80, 256, 384, 256 };
-    var files: [4]Store.BackupFile = undefined;
-    for (&files, names, sizes, 0..) |*out, leaf, size, i| {
-        const bytes = try a.alloc(u8, size);
-        var done: usize = 0;
-        while (done < bytes.len) {
-            const n = try std.Io.File.stdin().readStreaming(t.io, &.{bytes[done..]});
-            if (n == 0) return error.MissingSample;
-            done += n;
-        }
-        out.* = .{ .source = if (i == 3) .owner else .book, .leaf = leaf, .bytes = bytes };
-    }
-    return files;
+// No database or owner handle is open on return.
+fn sourceState(base: Dir, comptime label: []const u8) ![2]State {
+    const book = try privateDir(base, label);
+    defer book.close(t.io);
+    const owner = try privateDir(base, label ++ "-owner");
+    defer owner.close(t.io);
+    return .{ try State.take(book, false), try State.take(owner, true) };
 }
 
-fn anchor(comptime Store: type, base: Dir, comptime label: []const u8, dbid: [32]u8, last: bool) !?Store.Cutoff {
+fn anchor(comptime Store: type, base: Dir, comptime label: []const u8, dbid: [32]u8, last: bool, generation: u64) !?Store.Cutoff {
     const book = try privateDir(base, label);
     defer book.close(t.io);
     const owner = try privateDir(base, label ++ "-owner");
@@ -330,7 +327,7 @@ fn anchor(comptime Store: type, base: Dir, comptime label: []const u8, dbid: [32
     // Generation two is a genuine committed order in the later book,
     // but was never an independently closed backup boundary.
     if (last) try t.expect(try Store.pinCutoff(t.io, a, book, owner, on, dbid, 2) == null);
-    var result = try Store.pinCutoff(t.io, a, book, owner, on, dbid, 1);
+    var result = try Store.pinCutoff(t.io, a, book, owner, on, dbid, generation);
     errdefer if (result) |*cut| cut.deinit();
     try t.expectEqualDeep(data, try State.take(book, false));
     try t.expectEqualDeep(proof, try State.take(owner, true));
@@ -340,19 +337,23 @@ fn anchor(comptime Store: type, base: Dir, comptime label: []const u8, dbid: [32
 fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !Store.Detached {
     const sale = try retained(P, base, "orders-first.json");
     const other = try retained(P, base, "control-first.json");
-    var proof = (try anchor(Store, base, "orders", sale.database_sha, last)) orelse return error.MissingProof;
+    var proof = (try anchor(Store, base, "orders", sale.database_sha, last, 1)) orelse return error.MissingProof;
     defer proof.deinit();
-    var control = try anchor(Store, base, "control", other.database_sha, last);
+    var control = try anchor(Store, base, "control", other.database_sha, last, 1);
     defer if (control) |*cut| cut.deinit();
-    // Both databases and both owners' proof directories are now closed.
-    var scratch = std.heap.ArenaAllocator.init(t.allocator);
-    defer scratch.deinit();
-    const files = try firstFiles(Store, scratch.allocator());
-    const foreign = try firstFiles(Store, scratch.allocator());
-    try t.expect(proof.authenticate(&foreign) == .different);
-    try t.expect(proof.authenticate(files[1..]) == .incomplete);
-    try t.expectError(error.DifferentBackup, proof.openFiles(t.allocator, &foreign));
-    try t.expectError(error.IncompleteBackup, proof.openFiles(t.allocator, files[1..]));
+    var fresh = if (last) (try anchor(Store, base, "orders", sale.database_sha, true, 3)) orelse return error.MissingProof else null;
+    defer if (fresh) |*cut| cut.deinit();
+    // Both source and both owner directories are closed. The parent
+    // wrote real package files, never a pointer, token or selector hint.
+    const a = t.allocator;
+    const package = try privateDir(base, "first-copy");
+    defer package.close(t.io);
+    const other_package = try privateDir(base, "control-copy");
+    defer other_package.close(t.io);
+    const before = try State.package(package, false);
+    const foreign = try State.package(other_package, false);
+    try t.expectError(error.Disabled, proof.openPackage(t.io, a, package, .{}));
+    try t.expectError(error.DifferentBackup, proof.openPackage(t.io, a, other_package, on));
     const frozen = proof.expected.read();
     try t.expectEqualDeep(sale, frozen.receipt(1207).?);
     try t.expect(frozen.base.generation == 1 and frozen.receipts.len == 1 and frozen.orderCents(93017) == 420);
@@ -360,15 +361,32 @@ fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !Store
     try t.expect(frozen.receipt(47) == null and frozen.orderCents(12) == null and frozen.lineCents(7712, 1) == null);
     if (last) {
         try t.expect(control == null);
-        try t.expect(proof.authenticate(&files) == .historical_at_pin);
+        const complete = try privateDir(base, "third-copy");
+        defer complete.close(t.io);
+        const stamps = try State.package(complete, true);
+        var newest = try fresh.?.openPackage(t.io, a, complete, on);
+        defer newest.deinit();
+        try t.expect(newest.status == .current_at_pin);
+        try t.expectEqualDeep(fresh.?.expected.read(), newest.read());
+        try t.expect(newest.read().base.generation == 3 and newest.read().receipts.len == 3);
+        try t.expect(newest.read().orderCents(12) == -137 and newest.read().lineCents(7712, 2) == -50);
+        try t.expectError(error.IncompleteBackup, fresh.?.openPackage(t.io, a, package, on));
+        try t.expectError(error.DifferentBackup, proof.openPackage(t.io, a, complete, on));
+        try t.expectEqualDeep(stamps, try State.package(complete, true));
         const exact = [_]P.Receipt{ try retained(P, base, "orders-second.json"), try retained(P, base, "orders-third.json") };
         try t.expectEqualDeep(@as([]const P.Receipt, &exact), proof.later);
     } else {
-        try t.expect(proof.authenticate(&files) == .current_at_pin);
-        try t.expect(control.?.authenticate(&foreign) == .current_at_pin);
+        var separate = try control.?.openPackage(t.io, a, other_package, on);
+        defer separate.deinit();
+        try t.expect(separate.status == .current_at_pin);
+        try t.expectEqualDeep(other, separate.read().receipt(1207).?);
         try t.expect(proof.later.len == 0 and control.?.later.len == 0);
     }
-    return proof.openFiles(t.allocator, &files);
+    var result = try proof.openPackage(t.io, a, package, on);
+    errdefer result.deinit();
+    try t.expectEqualDeep(before, try State.package(package, false));
+    try t.expectEqualDeep(foreign, try State.package(other_package, false));
+    return result;
 }
 
 fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
@@ -381,8 +399,12 @@ fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
     const Store = volume.ForOrder(P, init);
     if (!std.mem.eql(u8, stage, first)) {
         const last = std.mem.eql(u8, stage, third);
+        const before = try sourceState(base, "orders");
+        const second_book = try sourceState(base, "control");
         var detached = try offline(P, Store, base, last);
         defer detached.deinit();
+        try t.expectEqualDeep(before, try sourceState(base, "orders"));
+        try t.expectEqualDeep(second_book, try sourceState(base, "control"));
         // The source anchor and all raw input buffers were released by
         // offline(). Read the decoded result, not the source comparison.
         const view = detached.read();
@@ -418,7 +440,10 @@ fn Observer(comptime P: type, comptime Store: type) type {
             try t.expect(self.old.? == .confirmed);
             const frozen = &self.old.?.confirmed;
             try t.expectEqual(1, frozen.read().base.generation);
-            const a = self.scratch.allocator();
+            self.files = try collect(self.scratch.allocator(), book, owner, frozen);
+        }
+
+        fn collect(a: std.mem.Allocator, book: Dir, owner: Dir, frozen: *const Store.Backup) ![]Store.BackupFile {
             const files = try a.alloc(Store.BackupFile, frozen.members.len);
             for (frozen.members, files) |wanted, *out| {
                 var buf: [48]u8 = undefined;
@@ -431,7 +456,46 @@ fn Observer(comptime P: type, comptime Store: type) type {
                     .bytes = try dir.readFileAlloc(t.io, leaf, a, .limited(8192)),
                 };
             }
-            self.files = files;
+            return files;
+        }
+
+        fn exportCopy(base: Dir, comptime label: []const u8, name: []const u8, generation: u64, other: []const Store.BackupFile) !void {
+            const a = t.allocator;
+            const before = try sourceState(base, label);
+            const first_record = try retained(P, base, label ++ "-first.json");
+            var proof = (try anchor(Store, base, label, first_record.database_sha, generation == 3, generation)) orelse return error.MissingProof;
+            defer proof.deinit();
+            var scratch = std.heap.ArenaAllocator.init(a);
+            defer scratch.deinit();
+            const files = blk: {
+                const book = try privateDir(base, label);
+                defer book.close(t.io);
+                const owner = try privateDir(base, label ++ "-owner");
+                defer owner.close(t.io);
+                break :blk try collect(scratch.allocator(), book, owner, &proof.expected);
+            };
+            std.mem.reverse(Store.BackupFile, files);
+            try base.createDir(t.io, name, .fromMode(0o700));
+            const destination = try privateDir(base, name);
+            defer destination.close(t.io);
+            try t.expectError(error.Disabled, proof.exportPackage(t.io, a, destination, .{}, files));
+            try t.expectError(error.IncompleteBackup, proof.openFiles(a, files[1..]));
+            try t.expectError(error.IncompleteBackup, proof.exportPackage(t.io, a, destination, on, files[1..]));
+            if (generation == 1) {
+                try t.expectError(error.DifferentBackup, proof.openFiles(a, other));
+                try t.expectError(error.DifferentBackup, proof.exportPackage(t.io, a, destination, on, other));
+            }
+            try t.expectEqual(0, try count(destination));
+            try proof.exportPackage(t.io, a, destination, on, files);
+            const saved = try State.package(destination, generation == 3);
+            try t.expectError(error.NewRootRequired, proof.exportPackage(t.io, a, destination, on, files));
+            for (files) |input| {
+                const bytes = try read(destination, input.leaf);
+                defer a.free(bytes);
+                try t.expectEqualSlices(u8, input.bytes, bytes);
+            }
+            try t.expectEqualDeep(saved, try State.package(destination, generation == 3));
+            try t.expectEqualDeep(before, try sourceState(base, label));
         }
 
         fn afterExit(self: *Self, base: Dir, comptime label: []const u8, stage: usize, comptime stale: bool) !void {
@@ -505,15 +569,7 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         var env = std.process.Environ.Map.init(t.allocator);
         defer env.deinit();
         try env.put("SA_DB_TEST_INPUT_MODE", stage);
-        var process = try std.process.spawn(t.io, .{ .argv = &.{exe}, .environ_map = &env, .cwd = .{ .dir = space.dir }, .stdin = if (i == 0) .ignore else .pipe, .stdout = .ignore });
-        if (process.stdin) |pipe| {
-            defer {
-                pipe.close(t.io);
-                process.stdin = null;
-            }
-            for (orders.files) |input| try pipe.writeStreamingAll(t.io, input.bytes);
-            for (control.files) |input| try pipe.writeStreamingAll(t.io, input.bytes);
-        }
+        var process = try std.process.spawn(t.io, .{ .argv = &.{exe}, .environ_map = &env, .cwd = .{ .dir = space.dir }, .stdin = .ignore, .stdout = .ignore });
         const term = try process.wait(t.io);
         if (!term.success()) return error.OwnerProcessFailed;
         const dir = try privateDir(space.dir, arena_name);
@@ -524,6 +580,12 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         for (pids[0..i]) |other| try t.expect(other != pids[i]);
         try orders.afterExit(dir, "orders", i, false);
         try control.afterExit(dir, "control", i, true);
+        if (i == 0) {
+            try Reader.exportCopy(dir, "orders", "first-copy", 1, control.files);
+            try Reader.exportCopy(dir, "control", "control-copy", 1, orders.files);
+        } else if (i == 1) {
+            try Reader.exportCopy(dir, "orders", "third-copy", 3, &.{});
+        }
     }
-    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; detached backup decoded after closing sources; verified after releasing pins and inputs; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; 3 read-only packages (4/4/7 raw files) reopened in fresh processes after closing sources; original directories unchanged; verified after releasing pins and inputs; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
 }
