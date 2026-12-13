@@ -3,6 +3,7 @@
 //! pair digest separately from the freshly created synthetic input.
 const std = @import("std");
 const db = @import("table.zig");
+const state = @import("order_state.zig");
 const t = std.testing;
 const Digest = [32]u8;
 const Role = enum { orders, details };
@@ -113,58 +114,18 @@ fn Snapshot(comptime P: type) type {
         parent_sha: ?Digest,
         orders: P.Capture,
         details: P.Capture,
+
+        fn pair(self: *const @This()) state.ForOrder(P).Snapshot {
+            return .{ .base = self.base, .orders = self.orders, .details = self.details };
+        }
     };
 }
 
-fn word(column: db.RawColumnBytes, index: usize) u64 {
-    return std.mem.readInt(u64, column.bytes[index * 8 ..][0..8], .little);
-}
-
-fn checkImage(captured: anytype, output: anytype) !void {
-    try t.expectEqual(captured.meta.row_count, output.rows);
-    for (captured.columns, output.columns) |col, generated|
-        try t.expectEqualSlices(u8, col.bytes, generated.bytes);
-    try t.expectEqualSlices(u8, captured.index, output.index.entries);
-}
-
-// The binary reads actual receipt records, not a list of request numbers.
-// Reconstruct each signed append from the recorded row differences and prove
-// it accounts for both complete successor images and the stored decision.
-fn checkStep(comptime P: type, allocator: std.mem.Allocator, prior: Snapshot(P), after: Snapshot(P), record: P.Receipt) !P.Candidate {
-    try t.expectEqual(prior.base.selected_sha, after.parent_sha.?);
-    try t.expectEqual(prior.base.database_sha, after.base.database_sha);
-    try t.expectEqual(after.base.database_sha, record.database_sha);
-    try t.expectEqual(after.base.selected_sha, record.selected_sha);
-    try t.expectEqual(after.base.generation, record.generation);
-    try t.expectEqual(prior.base.generation + 1, record.generation);
-    try t.expectEqual(try std.math.add(u64, prior.base.orders.epoch, 1), after.base.orders.epoch);
-    try t.expectEqual(try std.math.add(u64, prior.base.details.epoch, 1), after.base.details.epoch);
-    try t.expectEqual(prior.base.orders.schema_sha, after.base.orders.schema_sha);
-    try t.expectEqual(prior.base.details.schema_sha, after.base.details.schema_sha);
-    try t.expect(record.headers == 1 and record.lines >= 1 and record.lines <= P.max_lines);
-    try t.expectEqual(prior.base.orders.rows + 1, after.base.orders.rows);
-    try t.expectEqual(prior.base.details.rows + record.lines, after.base.details.rows);
-    const order = after.orders.columns;
-    const offset: usize = @intCast(prior.base.orders.rows);
-    try t.expectEqual(record.order_id, word(order[0], offset));
-    var parts: [1 + P.max_lines]P.Part = undefined;
-    parts[0] = .{ .order = .{ .id = record.order_id, .total = @bitCast(word(order[1], offset)) } };
-    const columns = after.details.columns;
-    const n: usize = @intCast(record.lines);
-    for (0..n) |i| {
-        const row = @as(usize, @intCast(prior.base.details.rows)) + i;
-        parts[i + 1] = .{ .line = .{ .order = word(columns[0], row), .number = word(columns[1], row), .cents = @bitCast(word(columns[2], row)) } };
-    }
-    // Earlier receipt IDs were checked for uniqueness by the caller.
-    const proof: P.Check = .{ .parent = prior.base, .number = record.request.number, .prior = .checked_absent };
-    var result = try P.materialize(allocator, proof, prior.orders, prior.details, parts[0 .. n + 1]);
-    errdefer result.deinit();
-    try result.view.pending.verify(proof, &result);
-    try t.expectEqualDeep(record.request, result.view.pending.request);
-    try t.expectEqual(record.decision_sha, result.view.pending.decision_sha);
-    try checkImage(after.orders, result.view.orders);
-    try checkImage(after.details, result.view.details);
-    return result;
+fn checkStep(comptime P: type, allocator: std.mem.Allocator, prior: Snapshot(P), after: Snapshot(P), records: []const P.Receipt) !P.Candidate {
+    if (records.len == 0) return error.MissingHistory;
+    // Each preceding step already validated its own record in load().
+    const head = state.ForOrder(P).Head{ .base = prior.base, .records = records[0 .. records.len - 1] };
+    return state.ForOrder(P).reopen(allocator, head, prior.pair(), after.pair(), after.parent_sha orelse return error.UnknownParent, records);
 }
 
 pub fn Captured(comptime P: type) type {
@@ -187,20 +148,16 @@ pub fn Captured(comptime P: type) type {
             // Repeat just the final ordinary append so its immutable native
             // image belongs to the caller, never to temporary decoder memory.
             const before = self.parent orelse return error.UnknownParent;
-            return checkStep(P, allocator, before, self.tip, records[records.len - 1]);
+            return checkStep(P, allocator, before, self.tip, records);
+        }
+
+        pub fn head(self: *const @This()) !state.ForOrder(P).Head {
+            return .{ .base = self.tip.base, .records = self.receipts orelse return error.MissingHistory };
         }
 
         pub fn lookup(self: *const @This(), number: u64) P.Check {
-            var check: P.Check = .{ .parent = self.tip.base, .number = number, .prior = .unavailable };
-            const records = self.receipts orelse return check;
-            for (records) |record| {
-                if (record.request.number == number) {
-                    check.prior = .{ .chosen = .{ .record = record } };
-                    return check;
-                }
-            }
-            check.prior = .checked_absent;
-            return check;
+            const pinned = self.head() catch return .{ .parent = self.tip.base, .number = number, .prior = .unavailable };
+            return pinned.lookup(number);
         }
     };
 }
@@ -270,9 +227,8 @@ pub fn load(comptime P: type, comptime init: type, a: std.mem.Allocator, dir: st
             try t.expectEqual(i, chain[i].base.generation);
         }
     }
-    for (history.records, 0..) |record, i| {
-        for (history.records[0..i]) |previous| try t.expect(previous.request.number != record.request.number);
-        var image = try checkStep(P, t.allocator, chain[i], chain[i + 1], record);
+    for (0..history.records.len) |i| {
+        var image = try checkStep(P, t.allocator, chain[i], chain[i + 1], history.records[0 .. i + 1]);
         image.deinit();
     }
     return .{ .tip = tip, .parent = if (history.records.len != 0) chain[history.records.len - 1] else null, .seed = chain[0], .first = if (history.records.len >= 1) chain[1] else null, .receipts = history.records, .expected_decision = t.environ.getPosix("SA_DB_TEST_DECISION_SHA256") };

@@ -178,6 +178,14 @@ pub fn ForIndex(comptime ix: type) type {
             return checkedIndex(pair, input.columns, input.index, version.rows);
         }
 
+        // Reopening a complete pair has the same input contract as preparing
+        // the next append. In particular, do not trust the final generation
+        // merely because no later append reads it.
+        pub fn validatePair(base: Base, orders: Capture, details: Capture) !void {
+            _ = try check(.orders, base, orders);
+            _ = try check(.details, base, details);
+        }
+
         fn checkedIndex(comptime pair: bool, columns: []const db.RawColumnBytes, entries: []const u8, rows: u64) !db.ReadIndexSnapshot {
             if (pair) try ix.check_pair(entries, rows, true) else try ix.check_single(entries, rows, true);
             const index: db.ReadIndexSnapshot = .{

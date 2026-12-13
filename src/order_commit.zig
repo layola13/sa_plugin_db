@@ -9,6 +9,7 @@ const Allocator = std.mem.Allocator;
 const reader = @import("order_read_test.zig");
 const pinned = @import("pinned_wal.zig");
 const recovery = @import("order_recovery.zig");
+const state = @import("order_state.zig");
 const space = "private-native-order-input.v1";
 const Digest = [32]u8;
 
@@ -67,7 +68,7 @@ const Member = struct { epoch: u64, meta_sha: [64]u8, rows: u64, schema_sha: []c
 
 // Encode the same private canonical metadata as the independent row oracle.
 // No logical label in the metadata is ever used as a file path.
-fn writeMember(staging: *Staging, a: Allocator, from: Dir, to: Dir, comptime pair: bool, before: anytype, image: anytype) !Member {
+fn writeMember(staging: *Staging, a: Allocator, from: Dir, to: Dir, comptime pair: bool, before: anytype, image: anytype, epoch: u64) !Member {
     const prefix = if (pair) "details" else "orders";
     const leaves = if (pair) .{ "details.id", "details.line", "details.cents" } else .{ "orders.id", "orders.total" };
     const meta = before.meta;
@@ -93,7 +94,6 @@ fn writeMember(staging: *Staging, a: Allocator, from: Dir, to: Dir, comptime pai
         .sha256 = std.fmt.bytesToHex(hash(keys), .lower),
         .unique = image.index.unique,
     };
-    const epoch = try std.math.add(u64, meta.epoch, 1);
     const bytes = try json(a, .{
         .columns = fields,
         .epoch = epoch,
@@ -140,7 +140,7 @@ pub const Record = struct {
 // This is a private intermediate, never a positive result. Only the
 // files-only comparison path may omit the directory owner.
 fn Selection(comptime P: type) type {
-    return struct { chosen: P.Chosen, selector: Digest };
+    return struct { placement: state.ForOrder(P).Placement, selector: Digest };
 }
 
 fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate, owner: anytype) !Selection(P) {
@@ -152,7 +152,7 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
     if ((prior.len != 1 and !third) or current.tip.base.generation != prior.len or
         plan.next_generation != prior.len + 1)
         return error.OutsideFixture;
-    try plan.verify(current.lookup(plan.request.number), candidate);
+    const step = try (try current.head()).advance(candidate);
     const slot = if (third) try child(root, "next") else try child(root, "first");
     defer slot.close(t.io);
     const from = try child(slot, space);
@@ -179,28 +179,20 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
     } else {
         try copyPair(&staging, a, from, previous);
     }
-    const orders = try writeMember(&staging, a, from, to, false, current.tip.orders, both.orders);
-    const details = try writeMember(&staging, a, from, to, true, current.tip.details, both.details);
+    const orders = try writeMember(&staging, a, from, to, false, current.tip.orders, both.orders, step.orders.epoch);
+    const details = try writeMember(&staging, a, from, to, true, current.tip.details, both.details, step.details.epoch);
     const pair = try json(a, .{
         .book = if (current.tip.south) @as([]const u8, "south") else "north",
         .details = details,
-        .generation = plan.next_generation,
+        .generation = step.generation,
         .orders = orders,
         .parent_sha = octets(plan.parent.selected_sha),
         .tag = "private_order_input_v1",
     });
     try staging.write(to, "pair", pair);
     const selected = hash(pair);
-    const receipt: P.Receipt = .{
-        .database_sha = plan.parent.database_sha,
-        .generation = plan.next_generation,
-        .selected_sha = selected,
-        .decision_sha = plan.decision_sha,
-        .request = plan.request,
-        .order_id = std.mem.readInt(u64, both.orders.columns[0].bytes[@as(usize, @intCast(plan.parent.orders.rows)) * 8 ..][0..8], .little),
-        .headers = both.orders.rows - plan.parent.orders.rows,
-        .lines = both.details.rows - plan.parent.details.rows,
-    };
+    const placement = step.bind(selected);
+    const receipt = placement.record;
     var records: [3]Record = undefined;
     for (prior, 0..) |r, i| records[i] = Record.from(r);
     records[prior.len] = Record.from(receipt);
@@ -211,6 +203,7 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
     });
     try staging.write(to, "history", history);
     const staged = try reader.load(P, init, a, to, selected, hash(history));
+    try placement.verify(try staged.head());
     const staged_match = try candidate.reconcile(staged.lookup(plan.request.number));
     if (staged_match != .chosen or !std.meta.eql(receipt, staged_match.chosen.record)) return error.UnverifiedReceipt;
     const selector = try json(a, .{
@@ -221,6 +214,7 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
     });
     try staging.write(root, "pending", selector);
     const before = try reader.openSelectedAt(P, init, a, root);
+    try step.parent.requireSame(try before.head());
     try plan.verify(before.lookup(plan.request.number), candidate);
     // 12 leaves for each historical pair (including the seed), then
     // 12 for the new pair, one complete history, one pending selector.
@@ -231,7 +225,7 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
     try root.rename("pending.fixture", root, "selected.fixture", t.io);
     // Nothing fallible between selection and transfer to the confirmation
     // boundary. From here on every missing proof means an uncertain result.
-    return .{ .chosen = .{ .record = receipt }, .selector = selector_sha };
+    return .{ .placement = placement, .selector = selector_sha };
 }
 
 // Existing visibility-only compatibility tests hold the same writer lock.
@@ -239,8 +233,9 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
 pub fn selectFilesForTest(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate) !P.Chosen {
     const result = try selectPair(P, init, a, root, current, candidate, null);
     const after = try reader.openSelectedAt(P, init, a, root);
-    const observed = try candidate.reconcile(after.lookup(result.chosen.record.request.number));
-    if (observed != .chosen or !std.meta.eql(result.chosen, observed.chosen)) return error.UnverifiedReceipt;
+    try result.placement.verify(try after.head());
+    const observed = try candidate.reconcile(after.lookup(result.placement.record.request.number));
+    if (observed != .chosen or !std.meta.eql(result.placement.record, observed.chosen.record)) return error.UnverifiedReceipt;
     return observed.chosen;
 }
 
@@ -323,12 +318,10 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
             const next = try recovery.openBook(P, init, Book, self.allocator, self.root);
             errdefer next.destroy();
             const view = next.read();
-            const expected = choice.chosen.record;
-            if (view.base.generation != expected.generation or
-                !std.meta.eql(view.base.selected_sha, expected.selected_sha) or
-                !std.meta.eql(view.base.database_sha, expected.database_sha)) return error.DifferentSelection;
+            try choice.placement.verify(view.head());
+            const expected = choice.placement.record;
             const actual = view.chosen(expected.request.number) orelse return error.MissingReceipt;
-            if (!std.meta.eql(choice.chosen, actual)) return error.UnverifiedReceipt;
+            if (!std.meta.eql(expected, actual.record)) return error.UnverifiedReceipt;
             const evidence = try Proof.verify(a, self.root, self.owner, actual);
             if (evidence != .confirmed) return error.UnverifiedReceipt;
             return .{ .published = .{ .proof = evidence.confirmed, .selected = next } };
@@ -368,6 +361,9 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
                 .reprepare => return .reprepare,
                 .candidate_current => {},
             }
+            // The held parent and writer's fresh observation must agree on
+            // request history too, even if all physical table bytes match.
+            try self.held.read().head().requireSame(try current.head());
             // Before creating any slot, prove the entire selected ancestry.
             for (current.receipts orelse return error.MissingHistory) |r| {
                 const prior = try Proof.verify(a, self.root, self.owner, .{ .record = r });

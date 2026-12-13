@@ -33,7 +33,7 @@ BASES = {
     "closed-order-snapshot": "8cb1d2ae20f553328dca309f47a82bbe0c078a10623cff173108ab1d3763efd7",
     "closed-order-pair": "7afccce47eec27a06539c3e9202ab58a262acb0180f59f79e961b381e642544f",
 }
-DB_SRC_TREE = "332d9f10aef1acd80b9d233885f3caa459b5dc1e"
+DB_SRC_TREE = "1bf945effd31bf29aeaba466fd72bfef7472f4bd"
 
 
 def baseline(name):
@@ -56,8 +56,8 @@ def inventory(lib, sci):
         assert not output("git", "--no-optional-locks", "status", "--porcelain", "--", "src", cwd=repo)
     for path, expected in release["unchanged_sha256"].items():
         assert sha(REPO / path) == expected, path
-    # This branch changes two native implementation files. Keep both
-    # builds pinned: the old artifact is reference data, never a candidate.
+    # The internal paired-state engine changes the source pin only.
+    # The released single-table library must still match the reviewed build.
     assert release["library_sha256"] == COLUMN_BASE
     assert sha(lib) == COLUMN_BUILD != COLUMN_BASE, "review release artifact before loading it"
     names = {s.split()[-1] for s in output("nm", "-D", "--defined-only", lib).splitlines()}

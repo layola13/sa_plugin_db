@@ -157,6 +157,9 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                     .details = try capture(a, true, data.details[0..data.lines], selected, base.details.epoch),
                 };
             }
+            fn pair(self: *const @This()) @import("order_state.zig").ForOrder(P).Snapshot {
+                return .{ .base = self.base, .orders = self.orders, .details = self.details };
+            }
             fn observation(self: *const @This(), number: u64, prior: P.Prior) P.Check {
                 return .{ .parent = self.base, .number = number, .prior = prior };
             }
@@ -410,6 +413,43 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try digestEqual("d4bc5a251526e06872e0f79c63cb9bec845518c74d7adb82b190dbaf26030d97", renamed.view.pending.decision_sha);
             try t.expectError(error.DifferentRequest, decision.verify(another, &original));
             try t.expectError(error.CandidateMismatch, decision.verify(proof, &renamed));
+
+            // Two independent normal histories can select the exact same
+            // rows by different first requests, then append the same second
+            // request. Even matching final records do not prove the prefix.
+            const State = @import("order_state.zig").ForOrder(P);
+            const seed = State.Head{ .base = base.base, .records = &.{} };
+            const first = try Fixture.make(a, expectedLedger(false, 1));
+            const final = try Fixture.make(a, expectedLedger(false, 2));
+            const left = (try seed.advance(&original)).bind(first.base.selected_sha);
+            const right = (try seed.advance(&renamed)).bind(first.base.selected_sha);
+            const prior = State.Head{ .base = first.base, .records = &.{left.record} };
+            const other_prior = State.Head{ .base = first.base, .records = &.{right.record} };
+            try left.verify(prior);
+            try right.verify(other_prior);
+            try t.expectError(error.DifferentHistory, prior.requireSame(other_prior));
+            var follow = try first.image(prior.lookup(8306), &zero);
+            defer follow.deinit();
+            const next = (try prior.advance(&follow)).bind(final.base.selected_sha);
+            const other_next = (try other_prior.advance(&follow)).bind(final.base.selected_sha);
+            try t.expectEqualDeep(next.record, other_next.record);
+            const complete = State.Head{ .base = final.base, .records = &.{ left.record, next.record } };
+            const other_complete = State.Head{ .base = final.base, .records = &.{ right.record, other_next.record } };
+            try next.verify(complete);
+            try other_next.verify(other_complete);
+            try t.expectError(error.DifferentHistory, next.verify(other_complete));
+            try t.expectError(error.DifferentHistory, State.reopen(t.allocator, prior, first.pair(), final.pair(), first.base.selected_sha, other_complete.records));
+            for ([_]State.Head{ prior, other_prior }, [_]State.Head{ complete, other_complete }) |start, end| {
+                var one = try State.reopen(t.allocator, seed, base.pair(), first.pair(), base.base.selected_sha, start.records);
+                defer one.deinit();
+                var both = try State.reopen(t.allocator, start, first.pair(), final.pair(), first.base.selected_sha, end.records);
+                defer both.deinit();
+                try checkView(a, &one, expectedLedger(false, 1));
+                try checkView(a, &both, expectedLedger(false, 2));
+            }
+            const unknown = State.Head{ .base = first.base, .records = &.{} };
+            try t.expect(unknown.lookup(8306).prior == .unavailable);
+            try t.expectError(error.ReceiptUnavailable, unknown.advance(&follow));
 
             const later = try Fixture.make(a, expectedLedger(true, 1));
             try t.expectError(error.StaleParent, decision.verify(later.observation(8305, .checked_absent), &original));

@@ -24,6 +24,7 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
     return struct {
         const Self = @This();
         const Selection = std.atomic.Value(*const Root);
+        const Head = @import("order_state.zig").ForOrder(P).Head;
         const empty_columns: [3]db.RawColumnBytes = @splat(.{ .bytes = &.{} });
         const limit = 3;
 
@@ -38,11 +39,11 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             records: []const P.Receipt,
             image: ?P.Candidate,
 
+            fn head(root: *const Root) Head {
+                return .{ .base = root.base, .records = root.records };
+            }
             fn check(root: *const Root, number: u64) P.Check {
-                const found = for (root.records) |r| {
-                    if (r.request.number == number) break P.Prior{ .chosen = .{ .record = r } };
-                } else P.Prior.checked_absent;
-                return .{ .number = number, .parent = root.base, .prior = found };
+                return root.head().lookup(number);
             }
         };
         const Member = struct { columns: []const db.RawColumnBytes, index: []const u8 };
@@ -53,6 +54,9 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             receipts: []const P.Receipt,
             image: ?*const P.Candidate,
 
+            pub fn head(view: View) Head {
+                return .{ .base = view.base, .records = view.receipts };
+            }
             pub fn receipt(view: View, number: u64) ?P.Receipt {
                 for (view.receipts) |r| if (r.request.number == number) return r;
                 return null;
@@ -281,25 +285,10 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             if (parent.records.len == limit) return .full;
 
             const both = image.view;
-            const decision = both.pending;
-            var base = parent.base;
-            base.generation = decision.next_generation;
-            base.selected_sha = hash(&("private-order-memory.selected\x00".* ++ decision.decision_sha));
-            base.orders.epoch += 1;
-            base.orders.rows = both.orders.rows;
-            base.details.epoch += 1;
-            base.details.rows = both.details.rows;
-            const id: usize = @intCast(parent.base.orders.rows * 8);
-            const receipt: P.Receipt = .{
-                .database_sha = base.database_sha,
-                .generation = base.generation,
-                .selected_sha = base.selected_sha,
-                .decision_sha = decision.decision_sha,
-                .request = decision.request,
-                .order_id = std.mem.readInt(u64, both.orders.columns[0].bytes[id..][0..8], .little),
-                .headers = base.orders.rows - parent.base.orders.rows,
-                .lines = base.details.rows - parent.base.details.rows,
-            };
+            const step = try parent.head().advance(image);
+            const placement = step.bind(hash(&("private-order-memory.selected\x00".* ++ step.decision_sha)));
+            const base = placement.base;
+            const receipt = placement.record;
             var arena = std.heap.ArenaAllocator.init(book.allocator);
             var moved = false;
             defer if (!moved) arena.deinit();
@@ -308,6 +297,7 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
             const records = try a.alloc(P.Receipt, parent.records.len + 1);
             @memcpy(records[0..parent.records.len], parent.records);
             records[parent.records.len] = receipt;
+            try placement.verify(.{ .base = base, .records = records });
             const orders = try capture(a, false, base, &both.orders.columns, both.orders.index.entries);
             const details = try capture(a, true, base, &both.details.columns, both.details.index.entries);
             next.* = .{
