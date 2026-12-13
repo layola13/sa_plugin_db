@@ -92,6 +92,17 @@ const Root = struct {
         var it = self.dir.iterate();
         if (try it.next(self.io) != null) return error.NewRootRequired;
     }
+    // Only after load has checked every required entry. Any additional
+    // staging keeps this from being a clean boundary for a miss or advance.
+    fn onlySelection(self: Root, tip: Tip) !bool {
+        var entries = self.dir.iterate();
+        var count: usize = 0;
+        while (try entries.next(self.io) != null) {
+            count += 1;
+            if (count > tip.ordinal + 2) return false;
+        }
+        return count == tip.ordinal + 2;
+    }
     fn writeFresh(self: Root, leaf: []const u8, bytes: []const u8) !FileId {
         const file = try self.dir.createFile(self.io, leaf, .{
             .exclusive = true,
@@ -346,15 +357,60 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
 
             fn verify(boundary: Boundary, root: Root, current: Tx, chosen: P.Chosen) Verified {
                 const base = current.parent.base;
+                // An older owner boundary covers a strict prefix only
+                // when that exact packet belongs to this checked chain.
+                // Never promote an older boundary to the current tip.
                 if (!std.meta.eql(boundary.root, root.id) or
                     !std.meta.eql(boundary.tip.database, base.database_sha) or
-                    boundary.tip.ordinal != base.generation or !std.meta.eql(boundary.tip.sha, base.selected_sha))
+                    boundary.tip.ordinal == 0 or boundary.tip.ordinal > base.generation or
+                    chosen.record.generation > boundary.tip.ordinal or
+                    current.parent.records.len != base.generation)
                     return .unconfirmed;
+                const cursor = current.parent.records[@intCast(boundary.tip.ordinal - 1)];
+                if (!std.meta.eql(cursor.selected_sha, boundary.tip.sha)) return .unconfirmed;
                 const exact = current.read().chosen(chosen.record.request.number) orelse return .unconfirmed;
                 if (!std.meta.eql(exact, chosen)) return .unconfirmed;
                 return .{ .confirmed = .{ .chosen = exact, .boundary = boundary } };
             }
         };
+        // An observation is never permission to write, repeat a request,
+        // or claim a delivery. Return no Boundary: this read cannot issue one.
+        pub const Observation = union(enum) {
+            covered: P.Chosen, // an independently known sync covers the exact record
+            selected: P.Chosen, // present; no such evidence supplied
+            absent_at_boundary, // at this tip only, not a retry instruction
+            unknown,
+        };
+
+        // One shared lock pins the head, both images and the full request
+        // prefix. Missing or older owner evidence never proves a later miss.
+        pub fn inspect(io: Io, allocator: Allocator, directory: Dir, options: Options, database: Digest, previous: ?Boundary, id: u64) !Observation {
+            const root = try Root.acquire(io, directory, options, .shared);
+            defer root.release();
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const tip = try root.selected(a, null);
+            if (!std.meta.eql(tip.database, database)) return error.DifferentDatabase;
+            if (previous) |prior| {
+                if (!std.meta.eql(prior.root, root.id) or !std.meta.eql(prior.tip.database, database))
+                    return error.DifferentDatabase;
+            }
+            const current = (try load(a, root, tip, null)).tx;
+            return switch (current.parent.lookup(id).prior) {
+                .chosen => |entry| blk: {
+                    if (previous) |boundary| {
+                        const proof = Proof.verify(boundary, root, current, entry);
+                        if (proof == .confirmed) break :blk .{ .covered = proof.confirmed.chosen };
+                    }
+                    break :blk .{ .selected = entry };
+                },
+                .checked_absent => if (previous != null and std.meta.eql(previous.?.tip, tip) and
+                    try root.onlySelection(tip)) .absent_at_boundary else .unknown,
+                else => .unknown,
+            };
+        }
+
         const Finish = Flow.WithEvidence(Proof);
         pub const Result = union(enum) {
             published: Proof.Durable,
@@ -405,15 +461,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 if (proof != .confirmed) return .unconfirmed;
                 return .{ .original = try Finish.original(draft.chosen, proof.confirmed) };
             }
-            // The complete, immutable selected chain has ordinal+1 packets
-            // and exactly one head. Do not continue past unclaimed staging.
-            var entries = root.dir.iterate();
-            var count: usize = 0;
-            while (try entries.next(io) != null) {
-                count += 1;
-                if (count > parent.ordinal + 2) return .unconfirmed;
-            }
-            if (count != parent.ordinal + 2) return .unconfirmed;
+            if (!try root.onlySelection(parent)) return .unconfirmed;
             const candidate = &draft.pending.pair;
             var prepared = try Flow.Prepared.begin(tx.parent, tx.parent, candidate);
             const bytes = try encode(a, prepared.step, current, candidate);

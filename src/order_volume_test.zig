@@ -93,6 +93,9 @@ pub fn append(comptime P: type, comptime init: type) !void {
     defer scratch.cleanup();
     const seed = try Store.create(t.io, a, scratch.dir, enabled, 2);
     const id = seed.database();
+    try t.expectError(error.Disabled, Store.inspect(t.io, a, scratch.dir, .{}, id, seed, 1207));
+    try t.expect(try Store.inspect(t.io, a, scratch.dir, enabled, id, seed, 1207) == .absent_at_boundary);
+    try t.expect(try Store.inspect(t.io, a, scratch.dir, enabled, id, null, 1207) == .unknown);
     var empty = try Store.observe(t.io, a, scratch.dir, enabled, id);
     defer empty.deinit();
     try t.expect(try Store.submit(t.io, a, scratch.dir, enabled, null, 1207, &first) == .unconfirmed);
@@ -104,6 +107,7 @@ pub fn append(comptime P: type, comptime init: type) !void {
         const separate = try Store.create(t.io, a, independent.dir, enabled, 2);
         try t.expectError(error.DifferentDatabase, Store.submit(t.io, a, independent.dir, enabled, seed, 1207, &first));
         try t.expectError(error.DifferentDatabase, Store.observe(t.io, a, scratch.dir, enabled, separate.database()));
+        try t.expectError(error.DifferentDatabase, Store.inspect(t.io, a, independent.dir, enabled, separate.database(), seed, 1207));
         try t.expectEqual(2, try count(independent.dir));
     }
     {
@@ -114,6 +118,7 @@ pub fn append(comptime P: type, comptime init: type) !void {
         try t.expect(try lock.tryLock(t.io, .exclusive));
         try t.expectError(error.Busy, Store.submit(t.io, a, scratch.dir, enabled, seed, 1207, &first));
         try t.expectError(error.Busy, Store.observe(t.io, a, scratch.dir, enabled, id));
+        try t.expectError(error.Busy, Store.inspect(t.io, a, scratch.dir, enabled, id, seed, 1207));
         try t.expectEqual(2, try count(scratch.dir));
     }
     const one = (try Store.submit(t.io, a, scratch.dir, enabled, seed, 1207, &first)).published;
@@ -158,6 +163,22 @@ pub fn append(comptime P: type, comptime init: type) !void {
         try t.expect(view.orderCents(25) == null and view.lineCents(25, 1) == null and view.chosen(99071) == null);
         try t.expectEqualDeep(one.chosen, view.chosen(1207).?);
         try t.expectEqualDeep(two.chosen, view.chosen(47).?);
+        // Same current book, three independent evidence levels. Even
+        // the historical result is the actual immutable original record.
+        const old = try Store.inspect(t.io, a, dir, enabled, id, one.boundary, 1207);
+        try t.expectEqualDeep(one.chosen, old.covered);
+        const visible = try Store.inspect(t.io, a, dir, enabled, id, one.boundary, 47);
+        try t.expectEqualDeep(two.chosen, visible.selected);
+        const unproved = try Store.inspect(t.io, a, dir, enabled, id, null, 1207);
+        try t.expectEqualDeep(one.chosen, unproved.selected);
+        const latest = try Store.inspect(t.io, a, dir, enabled, id, two.boundary, 47);
+        try t.expectEqualDeep(two.chosen, latest.covered);
+        const earlier = try Store.inspect(t.io, a, dir, enabled, id, two.boundary, 1207);
+        try t.expectEqualDeep(one.chosen, earlier.covered);
+        try t.expect(try Store.inspect(t.io, a, dir, enabled, id, null, 99071) == .unknown);
+        try t.expect(try Store.inspect(t.io, a, dir, enabled, id, one.boundary, 99071) == .unknown);
+        try t.expect(try Store.inspect(t.io, a, dir, enabled, id, two.boundary, 99071) == .absent_at_boundary);
+        try t.expect(try Store.submit(t.io, a, dir, enabled, one.boundary, 99071, &other) == .unconfirmed);
         try t.expect(try Store.submit(t.io, a, dir, enabled, null, 1207, &first) == .unconfirmed);
         const original = (try Store.submit(t.io, a, dir, enabled, two.boundary, 1207, &.{ first[1], first[2], first[0] })).original;
         try t.expectEqualDeep(one.chosen, original.proof.chosen);
@@ -182,4 +203,50 @@ pub fn append(comptime P: type, comptime init: type) !void {
     try t.expect(held.read().orderCents(93017) == 420 and held.read().lineCents(93017, 2) == -80);
     try t.expect(held.read().orderCents(12) == null and held.read().lineCents(12, 1) == null);
     try t.expect(held.read().chosen(47) == null and held.read().receipts.len == 1);
+    try fullDetails(P, init);
+}
+
+// The detail capacity is independent of the number of retained requests.
+// Filling the final line slot must not discard old receipts or admit a
+// partial order that still fits the header.
+fn fullDetails(comptime P: type, comptime init: type) !void {
+    const Store = volume.ForOrder(P, init);
+    const a = t.allocator;
+    var scratch = t.tmpDir(.{ .iterate = true });
+    defer scratch.cleanup();
+    const start = try Store.create(t.io, a, scratch.dir, enabled, 8);
+    const id = start.database();
+    var part: [P.max_lines + 1]P.Part = undefined;
+    part[0] = .{ .order = .{ .id = 56, .total = 0 } };
+    for (part[1..], 1..) |*field, n| field.* = .{ .line = .{ .order = 56, .number = n, .cents = if (n % 2 == 0) @as(i64, -4) else 4 } };
+    const one = (try Store.submit(t.io, a, scratch.dir, enabled, start, 673, &part)).published;
+    var extra = part;
+    extra[0] = .{ .order = .{ .id = 7, .total = -128 } };
+    for (extra[1..], 1..) |*field, n| field.* = .{ .line = .{ .order = 7, .number = n, .cents = -2 } };
+    const two = (try Store.submit(t.io, a, scratch.dir, enabled, one.boundary, 2, &extra)).published;
+    const dir = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
+    defer dir.close(t.io);
+    const head = try fingerprint(dir, "sa-order-v1.head");
+    const fresh = [_]P.Part{
+        .{ .order = .{ .id = 88, .total = 30 } },
+        .{ .line = .{ .order = 88, .number = 1, .cents = 30 } },
+    };
+    try t.expect(try Store.submit(t.io, a, dir, enabled, two.boundary, 29, &fresh) == .full);
+    const repeat = (try Store.submit(t.io, a, dir, enabled, two.boundary, 673, &part)).original;
+    try t.expectEqualDeep(one.chosen, repeat.proof.chosen);
+    const previous = try Store.inspect(t.io, a, dir, enabled, id, one.boundary, 673);
+    try t.expectEqualDeep(one.chosen, previous.covered);
+    try t.expect(try Store.inspect(t.io, a, dir, enabled, id, two.boundary, 29) == .absent_at_boundary);
+    var snapshot = try Store.observe(t.io, a, dir, enabled, id);
+    defer snapshot.deinit();
+    const view = snapshot.read();
+    try t.expect(view.base.orders.rows == 2 and view.base.details.rows == 128 and view.receipts.len == 2);
+    try t.expect(view.orderCents(56) == 0 and view.orderCents(7) == -128 and view.orderCents(88) == null);
+    for (1..65) |n| {
+        try t.expectEqual(if (n % 2 == 0) @as(i64, -4) else 4, view.lineCents(56, n).?);
+        try t.expectEqual(@as(i64, -2), view.lineCents(7, n).?);
+    }
+    try t.expect(view.lineCents(88, 1) == null);
+    try t.expectEqual(head, try fingerprint(dir, "sa-order-v1.head"));
+    try t.expectEqual(4, try count(dir));
 }
