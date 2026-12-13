@@ -499,7 +499,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         const Archive = struct {
             book: Root,
             owner: Root,
-            const Entry = struct { tip: Tip, history: Digest, previous: Digest, checksum: Digest };
+            const Entry = struct {
+                tip: Tip,
+                history: Digest,
+                previous: Digest,
+                checksum: Digest,
+                // Borrow only through the archive operation's arena.
+                raw: []const u8,
+            };
             const List = struct {
                 slots: [max_rows + 1]?Entry = @splat(null),
                 latest: ?Tip = null,
@@ -561,7 +568,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                     const chain = raw[160..192].*;
                     const expected = handoff.encode(self.book.id, self.owner.id, tip.encode(), chain, raw[192..224].*);
                     if (!std.mem.eql(u8, raw, &expected)) return error.UnverifiedOwnerRecord;
-                    result.slots[g] = .{ .tip = tip, .history = chain, .previous = raw[192..224].*, .checksum = raw[224..256].* };
+                    result.slots[g] = .{ .tip = tip, .history = chain, .previous = raw[192..224].*, .checksum = raw[224..256].*, .raw = raw };
                 }
                 // Clean shutdown may follow several ordinary appends. Link
                 // every actual handoff, not one mandatory seal per request.
@@ -586,11 +593,11 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             // with a later observation or infer a close from packet files.
             const Closed = struct { opened: Opened, seal: Entry };
 
-            fn checkedClose(self: Archive, a: Allocator, database: Digest) !Closed {
-                const list = try self.scan(a, database);
+            fn checkedClose(self: Archive, a: Allocator, database: Digest, list: *List) !Closed {
+                list.* = try self.scan(a, database);
                 const latest = list.latest orelse return error.UnverifiedOwnerRecord;
                 const seal = list.slots[@intCast(latest.ordinal)] orelse return error.UnverifiedOwnerRecord;
-                const opened = try self.verified(a, latest, &list);
+                const opened = try self.verified(a, latest, list);
                 return .{ .opened = opened, .seal = seal };
             }
 
@@ -624,6 +631,68 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             }
         };
 
+        // Distinct roles bind each expected member to exactly one domain.
+        // In particular, owner seals are compared separately. Their bytes
+        // are NOT portable write authority for a destination.
+        pub const BackupMember = struct {
+            role: enum { head, packet, owner_close },
+            generation: u64,
+            length: usize,
+            sha256: Digest,
+
+            pub fn name(self: BackupMember, buf: *[48]u8) ![]const u8 {
+                return switch (self.role) {
+                    .head => head_name,
+                    .packet => member(buf, self.generation),
+                    .owner_close => handoff.name(buf, self.generation),
+                };
+            }
+
+            // Pure byte comparison for this one member, not a new check
+            // of freshness, possession of a root or a restore operation.
+            pub fn matches(self: BackupMember, bytes: []const u8) bool {
+                return self.length == bytes.len and std.meta.eql(self.sha256, digest(bytes));
+            }
+        };
+
+        // The head and genesis encodings are canonical and fully checked
+        // by decode. Capture the rest directly from the same verified pass:
+        // no second listing, no directory handle retained, no inferred seals.
+        fn inventory(a: Allocator, closed: Archive.Closed, list: *const Archive.List) ![]const BackupMember {
+            const tip = closed.seal.tip;
+            const n = closed.opened.packets.len;
+            var count: usize = n + 2;
+            for (list.slots) |slot| {
+                if (slot != null) count += 1;
+            }
+            const files = try a.alloc(BackupMember, count);
+            const head = tip.encode();
+            files[0] = .{ .role = .head, .generation = tip.ordinal, .length = head.len, .sha256 = digest(&head) };
+            const seed = try genesis(tip.database, closed.opened.capacity);
+            files[1] = .{ .role = .packet, .generation = 0, .length = seed.len, .sha256 = digest(&seed) };
+            for (closed.opened.packets, 1..) |raw, g| {
+                files[g + 1] = .{ .role = .packet, .generation = g, .length = raw.len, .sha256 = digest(raw) };
+            }
+            var i = n + 2;
+            for (list.slots) |slot| {
+                const seal = slot orelse continue;
+                // Hash the entire original seal including its checksum,
+                // not merely its 224-byte checksummed prefix.
+                files[i] = .{ .role = .owner_close, .generation = seal.tip.ordinal, .length = seal.raw.len, .sha256 = digest(seal.raw) };
+                i += 1;
+            }
+            return files;
+        }
+
+        // Caller-owned bytes only. A label is an equality key; this
+        // interface never opens it or interprets it as a path.
+        pub const BackupFile = struct {
+            source: enum { book, owner },
+            leaf: []const u8,
+            bytes: []const u8,
+        };
+        pub const Comparison = enum { matched, incomplete, different };
+
         // A detached point-in-time view of one verified normal close.
         // A later advance does not update this evidence. Never a Boundary,
         // writer lease, proof of client delivery, or proof of a copied DB.
@@ -632,10 +701,34 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             capacity: u64,
             history_sha: Digest,
             seal_sha: Digest,
+            members: []const BackupMember,
 
             pub fn read(self: *const Backup) Tx.View {
                 return self.held.read();
             }
+
+            // Each exact name and domain must occur once, in any order.
+            // "matched" is equality at this cutoff, NOT a current-head,
+            // client-ACK, authorization or restore-readiness judgment.
+            pub fn checkFiles(self: *const Backup, files: []const BackupFile) Comparison {
+                // One head; at most 129 packets and 129 actual seals.
+                var seen: [1 + 2 * (max_rows + 1)]bool = @splat(false);
+                if (self.members.len == 0 or self.members.len > seen.len or files.len > self.members.len) return .different;
+                for (files) |file| {
+                    var buf: [48]u8 = undefined;
+                    if (file.leaf.len > buf.len) return .different;
+                    for (self.members, 0..) |wanted, i| {
+                        if ((file.source == .owner) != (wanted.role == .owner_close)) continue;
+                        const expected = wanted.name(&buf) catch return .different;
+                        if (!std.mem.eql(u8, file.leaf, expected)) continue;
+                        if (seen[i] or !wanted.matches(file.bytes)) return .different;
+                        seen[i] = true;
+                        break;
+                    } else return .different;
+                }
+                return if (files.len == self.members.len) .matched else .incomplete;
+            }
+
             pub fn deinit(self: *Backup) void {
                 self.held.deinit();
                 self.* = undefined;
@@ -669,9 +762,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             defer archive.release();
             var arena = std.heap.ArenaAllocator.init(allocator);
             defer arena.deinit();
-            const closed = try archive.checkedClose(arena.allocator(), database);
+            var list: Archive.List = undefined;
+            const closed = try archive.checkedClose(arena.allocator(), database, &list);
+            var held = try closed.opened.tx.read().retain(allocator);
+            errdefer held.deinit();
+            const files = try inventory(held.arena.allocator(), closed, &list);
             return .{ .confirmed = .{
-                .held = try closed.opened.tx.read().retain(allocator),
+                .held = held,
+                .members = files,
                 .capacity = closed.opened.capacity,
                 .history_sha = closed.seal.history,
                 .seal_sha = closed.seal.checksum,
@@ -695,7 +793,8 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             defer archive.release();
             var arena = std.heap.ArenaAllocator.init(allocator);
             defer arena.deinit();
-            const closed = try archive.checkedClose(arena.allocator(), database);
+            var list: Archive.List = undefined;
+            const closed = try archive.checkedClose(arena.allocator(), database, &list);
             // Only the exact independently saved boundary, not the head,
             // becomes writable. The next submit locks and checks it again.
             return .{ .ready = WriterCursor.initFromSync(.{

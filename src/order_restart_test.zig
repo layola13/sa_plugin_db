@@ -73,6 +73,51 @@ fn noBackup(comptime Store: type, book: Dir, owner: ?Dir, dbid: [32]u8) !void {
     try t.expect(result == .unverified);
 }
 
+// Independent file reads for the two normal closed generations in this
+// fixture. The other book has the same business rows and totals, not the
+// same database identity, head, packet chain or owner-close evidence.
+fn inventory(comptime Store: type, book: Dir, owner: Dir, other: Dir, backup: *const Store.Backup, last: bool) !void {
+    const names = [_][]const u8{
+        "sa-order-v1.head",     "sa-order-v1.0.packet",
+        "sa-order-v1.1.packet", "sa-order-v1.2.packet",
+        "sa-order-v1.3.packet", "sa-order-v1.1.closed",
+        "sa-order-v1.3.closed",
+    };
+    const ordinals = [_]u64{ if (last) 3 else 1, 0, 1, 2, 3, 1, 3 };
+    const before = try State.take(other, false);
+    try t.expectEqual(if (last) @as(usize, 7) else 4, backup.members.len);
+    try t.expectEqual(try count(book) + try count(owner), backup.members.len);
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    var inputs: [names.len]Store.BackupFile = undefined;
+    const files = inputs[0..backup.members.len];
+    for (backup.members, 0..) |file, i| {
+        const pos = if (!last and i == 3) 5 else i;
+        var buf: [48]u8 = undefined;
+        const leaf = try file.name(&buf);
+        try t.expectEqualStrings(names[pos], leaf);
+        try t.expectEqual(ordinals[pos], file.generation);
+        try t.expect(if (pos == 0) file.role == .head else if (pos < 5) file.role == .packet else file.role == .owner_close);
+        const source = if (pos >= 5) owner else book;
+        const bytes = try source.readFileAlloc(t.io, names[pos], arena.allocator(), .limited(8192));
+        files[i] = .{ .source = if (pos >= 5) .owner else .book, .leaf = names[pos], .bytes = bytes };
+        try t.expect(file.matches(bytes));
+    }
+    std.mem.reverse(Store.BackupFile, files);
+    try t.expect(backup.checkFiles(files) == .matched);
+    try t.expect(backup.checkFiles(files[1..]) == .incomplete);
+    // Two real, equal-length generation-one packets with the same
+    // customer rows from two separate normal books are not interchangeable.
+    const foreign = try read(other, names[2]);
+    defer t.allocator.free(foreign);
+    const g1 = &files[files.len - 3];
+    try t.expectEqualStrings(names[2], g1.leaf);
+    try t.expectEqual(g1.bytes.len, foreign.len);
+    g1.bytes = foreign;
+    try t.expect(backup.checkFiles(files) == .different);
+    try t.expectEqualDeep(before, try State.take(other, false));
+}
+
 fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8, comptime alternate: bool) !void {
     const a = t.allocator;
     const label = if (alternate) "control" else "orders";
@@ -142,6 +187,9 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
         const pinned = backup.confirmed.read();
         try t.expectEqualDeep(view, pinned);
         try t.expectEqual(4, backup.confirmed.capacity);
+        const other = try privateDir(base, if (alternate) "orders" else "control");
+        defer other.close(t.io);
+        try inventory(Store, book, owner, other, &backup.confirmed, last);
         const bytes = try read(owner, if (last) "sa-order-v1.3.closed" else "sa-order-v1.1.closed");
         defer a.free(bytes);
         try t.expectEqualSlices(u8, &pinned.base.database_sha, bytes[88..120]);
@@ -195,6 +243,11 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
         // The retained pair, indexes and proof remain at one.
         try t.expectEqualDeep(view, backup.confirmed.read());
         try t.expectEqualDeep(sale, backup.confirmed.read().receipt(1207).?);
+        try t.expectEqual(4, backup.confirmed.members.len);
+        const advanced = try read(book, "sa-order-v1.head");
+        defer a.free(advanced);
+        try t.expect(!backup.confirmed.members[0].matches(advanced));
+        try t.expectEqual(1, backup.confirmed.members[0].generation);
         try t.expect(backup.confirmed.read().orderCents(12) == null and backup.confirmed.read().lineCents(7712, 1) == null);
         try t.expectEqual(@import("order_handoff.zig").history(&[_]P.Receipt{sale}), backup.confirmed.history_sha);
     } else {
