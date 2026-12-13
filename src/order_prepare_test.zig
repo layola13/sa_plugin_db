@@ -315,6 +315,7 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             }
         }
         pub fn candidates() !void {
+            try @import("order_volume_test.zig").append(P, init);
             for ([_]bool{ true, false }) |reverse| {
                 var outer = std.heap.ArenaAllocator.init(t.allocator);
                 defer outer.deinit();

@@ -126,9 +126,10 @@ const Root = struct {
         try sync(self.dir.handle);
         return id;
     }
-    fn confirmHead(self: Root, a: Allocator, tip: Tip, staged: FileId) !void {
+    fn confirmHead(self: Root, a: Allocator, tip: Tip, staged: FileId) !Boundary {
         try sync(self.dir.handle);
         if (!std.meta.eql(try self.selected(a, staged), tip)) return error.DifferentSelection;
+        return .{ .root = self.id, .tip = tip };
     }
     fn selected(self: Root, a: Allocator, staged: ?FileId) !Tip {
         const raw = try self.read(a, head_name, 80, staged);
@@ -192,27 +193,113 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         const capture = @import("order_image.zig").ForOrder(P, init, header, detail).capture;
         const empty: [3]db.RawColumnBytes = @splat(.{ .bytes = &.{} });
 
-        fn initial(a: Allocator, root: Root, tip: Tip, expected: ?FileId) !Tx {
-            if (tip.ordinal != 0) return error.UnsupportedGeneration;
+        const State = @import("order_state.zig").ForOrder(P);
+        const Flow = @import("order_coordinator.zig").ForOrder(P);
+        const Opened = struct { tx: Tx, capacity: u64 };
+
+        fn encode(a: Allocator, step: State.Step, current: Opened, candidate: *const P.Candidate) ![]const u8 {
+            if (step.generation > current.capacity or step.details.rows > max_rows) return error.InvalidCapacity;
+            const base = current.tx.parent.base;
+            const bytes = try a.alloc(u8, @intCast(prefix + 32 * step.generation + 48 * step.details.rows));
+            const fields = try genesis(base.database_sha, current.capacity);
+            @memcpy(bytes[0..prefix], &fields);
+            @memcpy(bytes[40..72], &base.selected_sha);
+            put(bytes, 136, step.generation);
+            put(bytes, 144, step.details.rows);
+            put(bytes, 152, step.request.number);
+            put(bytes, 160, step.order);
+            put(bytes, 168, step.details.rows - base.details.rows);
+            @memcpy(bytes[176..208], &step.request.content_sha);
+            @memcpy(bytes[208..240], &step.decision_sha);
+            var at: usize = prefix;
+            inline for (.{ candidate.view.orders, candidate.view.details }) |image| {
+                for (image.columns) |column| {
+                    if (column.bytes.len != image.rows * 8 or column.bytes.len > bytes.len - at) return error.InvalidMember;
+                    @memcpy(bytes[at..][0..column.bytes.len], column.bytes);
+                    at += column.bytes.len;
+                }
+                const keys = image.index.entries;
+                if (keys.len > bytes.len - at) return error.InvalidMember;
+                @memcpy(bytes[at..][0..keys.len], keys);
+                at += keys.len;
+            }
+            if (at != bytes.len) return error.InvalidMember;
+            return bytes;
+        }
+
+        fn decodeMember(a: Allocator, base: P.Base, bytes: []const u8, comptime pair: bool) !P.Capture {
+            const width = if (pair) 3 else 2;
+            const stride: usize = @intCast(8 * (if (pair) base.details.rows else base.orders.rows));
+            if (bytes.len != 2 * width * stride) return error.InvalidMember;
+            const columns = try a.alloc(db.RawColumnBytes, width);
+            for (columns, 0..) |*col, i| col.* = .{ .bytes = bytes[i * stride ..][0..stride] };
+            return capture(a, pair, base, columns, bytes[width * stride ..]);
+        }
+
+        // Read exactly the selected chain, in generation order. Each packet
+        // stores one original receipt plus both COMPLETE native images. The
+        // final digest commits to every prior receipt via the parent links.
+        // No unknown prefix can be interpreted as a fresh request number.
+        fn load(a: Allocator, root: Root, tip: Tip, expected: ?FileId) !Opened {
+            if (tip.ordinal > max_rows) return error.InvalidCapacity;
             var buf: [48]u8 = undefined;
-            const raw = try root.read(a, try member(&buf, 0), max_packet, expected);
-            if (raw.len != prefix or !std.meta.eql(tip.sha, digest(raw))) return error.InvalidMember;
-            const canonical = try genesis(tip.database, word(raw, 240));
-            if (!std.mem.eql(u8, &canonical, raw)) return error.InvalidMember;
+            const seed = try root.read(a, try member(&buf, 0), prefix, if (tip.ordinal == 0) expected else null);
+            if (seed.len != prefix) return error.InvalidMember;
+            const capacity = word(seed, 240);
+            const canonical = try genesis(tip.database, capacity);
+            if (tip.ordinal > capacity or !std.mem.eql(u8, &canonical, seed)) return error.InvalidMember;
             const base: P.Base = .{
                 .database_sha = tip.database,
-                .selected_sha = tip.sha,
+                .selected_sha = digest(seed),
                 .generation = 0,
                 .orders = .{ .epoch = 0, .rows = 0, .schema_sha = digest(header) },
                 .details = .{ .epoch = 0, .rows = 0, .schema_sha = digest(detail) },
             };
-            return Tx.bind(.{ .base = base, .records = &.{} }, .{
+            var tx = try Tx.bind(.{ .base = base, .records = &.{} }, .{
                 .base = base,
                 .orders = try capture(a, false, base, empty[0..2], &.{}),
                 .details = try capture(a, true, base, &empty, &.{}),
             });
+            const records = try a.alloc(P.Receipt, @intCast(tip.ordinal));
+            for (records, 1..) |*entry, g| {
+                const raw = try root.read(a, try member(&buf, g), max_packet, if (g == tip.ordinal) expected else null);
+                if (raw.len < prefix or word(raw, 136) != g or word(raw, 144) > max_rows or
+                    !std.mem.eql(u8, raw[0..40], canonical[0..40]) or
+                    !std.mem.eql(u8, raw[72..136], canonical[72..136]) or
+                    !std.mem.eql(u8, raw[240..256], canonical[240..256]) or
+                    !std.mem.eql(u8, raw[40..72], &tx.parent.base.selected_sha)) return error.InvalidMember;
+                const lines = word(raw, 144);
+                const split = prefix + 32 * g;
+                if (raw.len != split + 48 * lines) return error.InvalidMember;
+                const next: P.Base = .{
+                    .database_sha = tip.database,
+                    .generation = g,
+                    .selected_sha = digest(raw),
+                    .orders = .{ .epoch = g, .rows = g, .schema_sha = base.orders.schema_sha },
+                    .details = .{ .epoch = g, .rows = lines, .schema_sha = base.details.schema_sha },
+                };
+                entry.* = .{
+                    .database_sha = tip.database,
+                    .generation = g,
+                    .selected_sha = next.selected_sha,
+                    .request = .{ .number = word(raw, 152), .content_sha = raw[176..208].* },
+                    .order_id = word(raw, 160),
+                    .headers = 1,
+                    .lines = word(raw, 168),
+                    .decision_sha = raw[208..240].*,
+                };
+                const pair: State.Snapshot = .{
+                    .base = next,
+                    .orders = try decodeMember(a, next, raw[prefix..split], false),
+                    .details = try decodeMember(a, next, raw[split..], true),
+                };
+                var rebuilt = try State.reopen(a, tx.parent, tx.capture(), pair, raw[40..72].*, records[0..g]);
+                rebuilt.deinit();
+                tx = try Tx.bind(.{ .base = next, .records = records[0..g] }, pair);
+            }
+            if (!std.meta.eql(tx.parent.base.selected_sha, tip.sha)) return error.DifferentSelection;
+            return .{ .tx = tx, .capacity = capacity };
         }
-
         pub fn create(io: Io, allocator: Allocator, directory: Dir, options: Options, capacity: u64) !Boundary {
             const root = try Root.acquire(io, directory, options, .exclusive);
             defer root.release();
@@ -226,14 +313,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             const tip: Tip = .{ .database = database, .ordinal = 0, .sha = digest(&raw) };
             var buf: [48]u8 = undefined;
             const packet = try root.writeFresh(try member(&buf, 0), &raw);
-            _ = try initial(a, root, tip, packet);
+            _ = try load(a, root, tip, packet);
             const staged = try root.stageHead(a, tip);
             // Creation never replaces an existing head. A partial setup
             // must be set aside by its owner, never auto-repaired here.
             root.dir.renamePreserve(pending_name, root.dir, head_name, io) catch return error.CommitUncertain;
-            root.confirmHead(a, tip, staged) catch return error.CommitUncertain;
-            _ = initial(a, root, tip, packet) catch return error.CommitUncertain;
-            return .{ .root = root.id, .tip = tip };
+            const boundary = root.confirmHead(a, tip, staged) catch return error.CommitUncertain;
+            _ = load(a, root, tip, packet) catch return error.CommitUncertain;
+            return boundary;
         }
 
         // Opening never creates a lock file, picks a generation by listing,
@@ -246,8 +333,103 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             const a = arena.allocator();
             const tip = try root.selected(a, null);
             if (!std.meta.eql(tip.database, database)) return error.DifferentDatabase;
-            const current = try initial(a, root, tip, null);
-            return current.read().retain(allocator);
+            const current = try load(a, root, tip, null);
+            return current.tx.read().retain(allocator);
+        }
+
+        // The caller may retain an earlier Boundary across normal directory
+        // closes. A view cannot manufacture one. No earlier success is
+        // inferred after loss of the trusted owner's in-process evidence.
+        const Proof = struct {
+            pub const Durable = struct { chosen: P.Chosen, boundary: Boundary };
+            pub const Verified = union(enum) { unconfirmed, confirmed: Durable };
+
+            fn verify(boundary: Boundary, root: Root, current: Tx, chosen: P.Chosen) Verified {
+                const base = current.parent.base;
+                if (!std.meta.eql(boundary.root, root.id) or
+                    !std.meta.eql(boundary.tip.database, base.database_sha) or
+                    boundary.tip.ordinal != base.generation or !std.meta.eql(boundary.tip.sha, base.selected_sha))
+                    return .unconfirmed;
+                const exact = current.read().chosen(chosen.record.request.number) orelse return .unconfirmed;
+                if (!std.meta.eql(exact, chosen)) return .unconfirmed;
+                return .{ .confirmed = .{ .chosen = exact, .boundary = boundary } };
+            }
+        };
+        const Finish = Flow.WithEvidence(Proof);
+        pub const Result = union(enum) {
+            published: Proof.Durable,
+            original: Finish.Original,
+            conflict,
+            full,
+            unconfirmed,
+            uncertain,
+        };
+
+        // There is no separate "finish" call for another owner to race.
+        // An ambiguous handoff cannot possibly return a published result.
+        fn confirm(a: Allocator, root: Root, tip: Tip, head: FileId, packet: FileId, awaiting: *Flow.AwaitingSelection) !Result {
+            const boundary = try root.confirmHead(a, tip, head);
+            const current = (try load(a, root, tip, packet)).tx;
+            const selected = try awaiting.readback(current.parent, current.capture());
+            const evidence = Proof.verify(boundary, root, current, selected.picked);
+            return .{ .published = try Finish.confirmed(selected, evidence) };
+        }
+
+        // Submit exactly one order and its lines from one trusted owner.
+        // Only that owner's previous sync boundary authorizes an advance;
+        // the volume itself is never a substitute for that evidence.
+        pub fn submit(io: Io, allocator: Allocator, directory: Dir, options: Options, previous: ?Boundary, id: u64, parts: []const P.Part) !Result {
+            if (options.mode != .linux_order_v1) return error.Disabled;
+            const prior = previous orelse return .unconfirmed;
+            const root = try Root.acquire(io, directory, options, .exclusive);
+            defer root.release();
+            if (!std.meta.eql(root.id, prior.root)) return error.DifferentDatabase;
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const parent = try root.selected(a, null);
+            if (!std.meta.eql(parent, prior.tip)) return .unconfirmed;
+            const current = try load(a, root, parent, null);
+            const tx = current.tx;
+            if (tx.parent.lookup(id).prior == .checked_absent and
+                (parent.ordinal == current.capacity or
+                    (parts.len > 1 and parts.len <= P.max_lines + 1 and parts.len - 1 > max_rows - tx.parent.base.details.rows)))
+                return .full;
+            var draft = tx.prepare(allocator, id, parts) catch |err| switch (err) {
+                error.RequestConflict => return .conflict,
+                else => return err,
+            };
+            defer draft.deinit();
+            if (draft == .chosen) {
+                const proof = Proof.verify(prior, root, tx, draft.chosen);
+                if (proof != .confirmed) return .unconfirmed;
+                return .{ .original = try Finish.original(draft.chosen, proof.confirmed) };
+            }
+            // The complete, immutable selected chain has ordinal+1 packets
+            // and exactly one head. Do not continue past unclaimed staging.
+            var entries = root.dir.iterate();
+            var count: usize = 0;
+            while (try entries.next(io) != null) {
+                count += 1;
+                if (count > parent.ordinal + 2) return .unconfirmed;
+            }
+            if (count != parent.ordinal + 2) return .unconfirmed;
+            const candidate = &draft.pending.pair;
+            var prepared = try Flow.Prepared.begin(tx.parent, tx.parent, candidate);
+            const bytes = try encode(a, prepared.step, current, candidate);
+            const tip: Tip = .{ .database = parent.database, .ordinal = prepared.step.generation, .sha = digest(bytes) };
+            const intent = prepared.step.bind(tip.sha);
+            var buf: [48]u8 = undefined;
+            const packet = try root.writeFresh(try member(&buf, tip.ordinal), bytes);
+            const staged = (try load(a, root, tip, packet)).tx;
+            try prepared.verifyStage(intent, staged.parent, staged.capture());
+            const head = try root.stageHead(a, tip);
+            const still = try root.selected(a, null);
+            if (!std.meta.eql(still, parent)) return error.StaleParent;
+            const before = try load(a, root, still, null);
+            var awaiting = try prepared.beforeSwitch(before.tx.parent);
+            root.dir.rename(pending_name, root.dir, head_name, io) catch return .uncertain;
+            return confirm(a, root, tip, head, packet, &awaiting) catch .uncertain;
         }
     };
 }
