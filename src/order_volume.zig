@@ -215,6 +215,12 @@ pub const Boundary = struct {
 };
 
 pub fn ForOrder(comptime P: type, comptime init: type) type {
+    return Engine(P, init, false);
+}
+
+// Private specialization: a regular v1 opener cannot accept a fork seed.
+// Both use exactly the same native append, index and publication checks.
+fn Engine(comptime P: type, comptime init: type, comptime fork: bool) type {
     return struct {
         const Tx = @import("order_transaction.zig").ForOrder(P, header, detail);
         const capture = @import("order_image.zig").ForOrder(P, init, header, detail).capture;
@@ -230,12 +236,91 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             capacity: u64,
             root: FileId,
             packets: []const []const u8,
+            seed_sha: Digest,
+            inherited: ?Inherited,
         };
 
+        // An opt-in recovery root is a fork, never another incarnation of
+        // its source. Its generation zero binds a fresh nonce, the authenticated
+        // source cutoff, the exact original history and a seal fingerprint.
+        // No raw owner record or transferable writer authority is copied.
+        const Inherited = struct { tx: Tx, seal: Digest };
+        const fork_magic = "SAORDR01";
+        const origin_end = prefix + 144;
+        const fork_bound = origin_end + (max_rows + 1) * (8 + max_packet);
+
+        fn forkId(nonce: Digest, origin: []const u8) Digest {
+            var h = std.crypto.hash.sha2.Sha256.init(.{});
+            h.update("sa-db.order-fork.v1\x00");
+            h.update(&nonce);
+            h.update(origin);
+            var result: Digest = undefined;
+            h.final(&result);
+            return result;
+        }
+
+        fn forkSeed(io: Io, a: Allocator, source: anytype) ![]const u8 {
+            const origin = source.seal;
+            const originals = source.chain.packets;
+            if (originals.len != origin.tip.ordinal or originals.len > max_rows) return error.InvalidMember;
+            var size: usize = origin_end + 8 + prefix;
+            for (originals) |packet| {
+                if (packet.len > max_packet) return error.InvalidMember;
+                size += 8 + packet.len;
+            }
+            const raw = try a.alloc(u8, size);
+            @memcpy(raw[prefix..][0..112], origin.raw[80..192]);
+            @memcpy(raw[prefix + 112 .. origin_end], origin.raw[224..256]);
+            var nonce: Digest = undefined;
+            try io.randomSecure(&nonce);
+            const dbid = forkId(nonce, raw[prefix..origin_end]);
+            if (std.meta.eql(dbid, origin.tip.database)) return error.InvalidMember;
+            @memcpy(raw[0..prefix], &try genesis(dbid, source.chain.capacity));
+            @memcpy(raw[0..8], fork_magic);
+            @memcpy(raw[40..72], &nonce);
+            put(raw, origin_end, prefix);
+            @memcpy(raw[origin_end + 8 ..][0..prefix], &try genesis(origin.tip.database, source.chain.capacity));
+            var at: usize = origin_end + 8 + prefix;
+            for (originals) |packet| {
+                put(raw, at, packet.len);
+                at += 8;
+                @memcpy(raw[at..][0..packet.len], packet);
+                at += packet.len;
+            }
+            return raw;
+        }
+
+        fn decodeOrigin(a: Allocator, raw: []const u8, canonical: *const [prefix]u8) !Inherited {
+            if (raw.len < origin_end or !std.mem.eql(u8, raw[0..8], fork_magic) or
+                !std.mem.eql(u8, raw[8..40], canonical[8..40]) or
+                !std.mem.eql(u8, raw[72..prefix], canonical[72..prefix]) or
+                !std.mem.eql(u8, raw[8..40], &forkId(raw[40..72].*, raw[prefix..origin_end])))
+                return error.DifferentBackup;
+            const tip = try Tip.decode(raw[prefix..][0..80]);
+            if (std.mem.eql(u8, &tip.database, canonical[8..40])) return error.DifferentDatabase;
+            const Original = ForOrder(P, init);
+            const files = try a.alloc(Original.BackupFile, @intCast(tip.ordinal + 1));
+            var at: usize = origin_end;
+            for (files, 0..) |*file, g| {
+                if (raw.len - at < 8) return error.IncompleteBackup;
+                const n = word(raw, at);
+                at += 8;
+                if (n > max_packet or n > raw.len - at) return error.IncompleteBackup;
+                var buf: [48]u8 = undefined;
+                file.* = .{ .source = .book, .leaf = try a.dupe(u8, try member(&buf, g)), .bytes = raw[at..][0..@intCast(n)] };
+                at += @intCast(n);
+            }
+            if (at != raw.len) return error.DifferentBackup;
+            const origin = try Original.decodeChain(a, Original.PacketInput{ .files = files }, tip, null, null);
+            if (origin.capacity != word(canonical, 240) or
+                !std.mem.eql(u8, raw[prefix + 80 ..][0..32], &handoff.history(origin.tx.parent.records))) return error.DifferentHistory;
+            return .{ .tx = origin.tx, .seal = raw[prefix + 112 ..][0..32].* };
+        }
+
         fn encode(a: Allocator, step: State.Step, current: Opened, candidate: *const P.Candidate) ![]const u8 {
-            if (step.generation > current.capacity or step.details.rows > max_rows) return error.InvalidCapacity;
+            if (step.orders.rows > current.capacity or step.details.rows > max_rows) return error.InvalidCapacity;
             const base = current.tx.parent.base;
-            const bytes = try a.alloc(u8, @intCast(prefix + 32 * step.generation + 48 * step.details.rows));
+            const bytes = try a.alloc(u8, @intCast(prefix + 32 * step.orders.rows + 48 * step.details.rows));
             const fields = try genesis(base.database_sha, current.capacity);
             @memcpy(bytes[0..prefix], &fields);
             @memcpy(bytes[40..72], &base.selected_sha);
@@ -289,12 +374,12 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         fn decode(a: Allocator, root: Root, tip: Tip, expected: ?FileId, prior: ?*const Opened) !Opened {
             if (prior) |old| if (!std.meta.eql(old.root, root.id)) return error.DifferentHistory;
             const chain = try decodeChain(a, root, tip, expected, prior);
-            return .{ .tx = chain.tx, .capacity = chain.capacity, .root = root.id, .packets = chain.packets };
+            return .{ .tx = chain.tx, .capacity = chain.capacity, .root = root.id, .packets = chain.packets, .seed_sha = chain.seed_sha, .inherited = chain.inherited };
         }
 
         // No physical identity or writer authority is assigned to a
         // detached packet chain. Only decode() above can return Opened.
-        const Chain = struct { tx: Tx, capacity: u64, packets: []const []const u8 };
+        const Chain = struct { tx: Tx, capacity: u64, packets: []const []const u8, seed_sha: Digest, inherited: ?Inherited };
 
         fn decodeChain(a: Allocator, source: anytype, tip: Tip, expected: ?FileId, prior: ?*const Opened) !Chain {
             if (comptime @TypeOf(source) != Root) {
@@ -302,17 +387,21 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             }
             if (tip.ordinal > max_rows) return error.InvalidCapacity;
             var buf: [48]u8 = undefined;
-            const seed = try source.read(a, try member(&buf, 0), prefix, if (tip.ordinal == 0) expected else null);
-            if (seed.len != prefix) return error.InvalidMember;
+            const seed = try source.read(a, try member(&buf, 0), if (fork) fork_bound else prefix, if (tip.ordinal == 0) expected else null);
+            if (seed.len < prefix) return error.InvalidMember;
             const capacity = word(seed, 240);
             const canonical = try genesis(tip.database, capacity);
-            if (tip.ordinal > capacity or !std.mem.eql(u8, &canonical, seed)) return error.InvalidMember;
+            const inherited: ?Inherited = if (fork) try decodeOrigin(a, seed, &canonical) else null;
+            if (!fork and !std.mem.eql(u8, &canonical, seed)) return error.InvalidMember;
+            const past_orders = if (inherited) |old| old.tx.parent.base.orders.rows else 0;
+            const past_lines = if (inherited) |old| old.tx.parent.base.details.rows else 0;
+            if (past_orders + tip.ordinal > capacity) return error.InvalidMember;
             const base: P.Base = .{
                 .database_sha = tip.database,
                 .selected_sha = digest(seed),
                 .generation = 0,
-                .orders = .{ .epoch = 0, .rows = 0, .schema_sha = digest(header) },
-                .details = .{ .epoch = 0, .rows = 0, .schema_sha = digest(detail) },
+                .orders = .{ .epoch = 0, .rows = past_orders, .schema_sha = digest(header) },
+                .details = .{ .epoch = 0, .rows = past_lines, .schema_sha = digest(detail) },
             };
             const records = try a.alloc(P.Receipt, @intCast(tip.ordinal));
             const packets = try a.alloc([]const u8, records.len);
@@ -321,7 +410,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 const n = old.packets.len;
                 // Only the unchanged parent or its one new member is a
                 // legal second read. Never skip expected-member identity.
-                if (old.capacity != capacity or
+                if (old.capacity != capacity or !std.meta.eql(old.seed_sha, base.selected_sha) or
                     !std.meta.eql(old.tx.parent.base.database_sha, tip.database) or
                     n != old.tx.parent.base.generation or n != old.tx.parent.records.len or
                     n + @as(usize, @intFromBool(expected != null)) != records.len)
@@ -336,8 +425,8 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 break :reuse old.tx;
             } else try Tx.bind(.{ .base = base, .records = &.{} }, .{
                 .base = base,
-                .orders = try capture(a, false, base, empty[0..2], &.{}),
-                .details = try capture(a, true, base, &empty, &.{}),
+                .orders = if (inherited) |old| try capture(a, false, base, old.tx.orders.columns, old.tx.orders.index) else try capture(a, false, base, empty[0..2], &.{}),
+                .details = if (inherited) |old| try capture(a, true, base, old.tx.details.columns, old.tx.details.index) else try capture(a, true, base, &empty, &.{}),
             });
             for (records[start..], start + 1..) |*entry, g| {
                 const raw = try source.read(a, try member(&buf, g), max_packet, if (g == tip.ordinal) expected else null);
@@ -348,13 +437,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                     !std.mem.eql(u8, raw[240..256], canonical[240..256]) or
                     !std.mem.eql(u8, raw[40..72], &tx.parent.base.selected_sha)) return error.InvalidMember;
                 const lines = word(raw, 144);
-                const split = prefix + 32 * g;
+                const rows = past_orders + g;
+                const split = prefix + 32 * rows;
                 if (raw.len != split + 48 * lines) return error.InvalidMember;
                 const next: P.Base = .{
                     .database_sha = tip.database,
                     .generation = g,
                     .selected_sha = digest(raw),
-                    .orders = .{ .epoch = g, .rows = g, .schema_sha = base.orders.schema_sha },
+                    .orders = .{ .epoch = g, .rows = rows, .schema_sha = base.orders.schema_sha },
                     .details = .{ .epoch = g, .rows = lines, .schema_sha = base.details.schema_sha },
                 };
                 entry.* = .{
@@ -367,6 +457,9 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                     .lines = word(raw, 168),
                     .decision_sha = raw[208..240].*,
                 };
+                if (inherited) |old| {
+                    if (old.tx.parent.lookup(entry.request.number).prior != .checked_absent) return error.DifferentHistory;
+                }
                 const pair: State.Snapshot = .{
                     .base = next,
                     .orders = try decodeMember(a, next, raw[prefix..split], false),
@@ -377,7 +470,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 tx = try Tx.bind(.{ .base = next, .records = records[0..g] }, pair);
             }
             if (!std.meta.eql(tx.parent.base.selected_sha, tip.sha)) return error.DifferentSelection;
-            return .{ .tx = tx, .capacity = capacity, .packets = packets };
+            return .{ .tx = tx, .capacity = capacity, .packets = packets, .seed_sha = base.selected_sha, .inherited = inherited };
         }
         pub fn create(io: Io, allocator: Allocator, directory: Dir, options: Options, capacity: u64) !Boundary {
             const root = try Root.acquire(io, directory, options, .exclusive);
@@ -531,15 +624,15 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 tail: Digest = @splat(0),
 
                 fn verify(self: *const @This(), current: Opened) !void {
-                    try self.verifyRecords(current.tx.parent, current.capacity, self.slots.len);
+                    try self.verifyRecords(current.tx.parent, current.seed_sha, self.slots.len);
                 }
 
-                fn verifyRecords(self: *const @This(), head: State.Head, capacity: u64, end: usize) !void {
+                fn verifyRecords(self: *const @This(), head: State.Head, seed_sha: Digest, end: usize) !void {
                     for (self.slots[0..end], 0..) |slot, i| {
                         const e = slot orelse continue;
                         if (i > head.records.len or !std.meta.eql(e.tip.database, head.base.database_sha))
                             return error.DifferentHistory;
-                        const selected = if (i == 0) digest(&try genesis(head.base.database_sha, capacity)) else head.records[i - 1].selected_sha;
+                        const selected = if (i == 0) seed_sha else head.records[i - 1].selected_sha;
                         if (!std.meta.eql(e.tip.sha, selected) or !std.meta.eql(e.history, handoff.history(head.records[0..i])))
                             return error.DifferentHistory;
                     }
@@ -1046,13 +1139,18 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         }
 
         fn historicalRead(io: Io, allocator: Allocator, evidence: Dir, package: Dir, options: Options, database: Digest, ordinal: usize) !Tx.Held {
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const verified = try historicalInput(io, arena.allocator(), evidence, package, options, database, ordinal);
+            return verified.chain.tx.read().retain(allocator);
+        }
+
+        const HistoricalInput = struct { chain: Chain, seal: Archive.Entry, source_book: FileId };
+        fn historicalInput(io: Io, a: Allocator, evidence: Dir, package: Dir, options: Options, database: Digest, ordinal: usize) !HistoricalInput {
             var owner = try Root.acquire(io, evidence, options, .shared);
             defer owner.release();
             try handoff.requirePrivate(owner.dir.handle);
             owner.owner_only = true;
-            var arena = std.heap.ArenaAllocator.init(allocator);
-            defer arena.deinit();
-            const a = arena.allocator();
             var buf: [48]u8 = undefined;
             // This label is data from the *original* owner, not a borrowed
             // root or a substitute for a live volume. Check the full seal
@@ -1103,8 +1201,8 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 expected = bytes[40..72].*;
             }
             const chain = try decodeChain(a, PacketInput{ .files = packets }, seal.tip, null, null);
-            try list.verifyRecords(chain.tx.parent, chain.capacity, included.len);
-            return chain.tx.read().retain(allocator);
+            try list.verifyRecords(chain.tx.parent, chain.seed_sha, included.len);
+            return .{ .chain = chain, .seal = seal, .source_book = book };
         }
 
         // A new process needs no earlier in-memory Backup. The owner must
@@ -1321,9 +1419,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             const parent = try root.selected(a, null);
             if (!std.meta.eql(parent, prior.tip)) return .unconfirmed;
             const current = try load(a, root, parent, null);
+            return submitLocked(allocator, a, root, prior, current, id, parts);
+        }
+
+        fn submitLocked(allocator: Allocator, a: Allocator, root: Root, prior: Boundary, current: Opened, id: u64, parts: []const P.Part) !Result {
             const tx = current.tx;
+            const parent = prior.tip;
             if (tx.parent.lookup(id).prior == .checked_absent and
-                (parent.ordinal == current.capacity or
+                (tx.parent.base.orders.rows == current.capacity or
                     (parts.len > 1 and parts.len <= P.max_lines + 1 and parts.len - 1 > max_rows - tx.parent.base.details.rows)))
                 return .full;
             var draft = tx.prepare(allocator, id, parts) catch |err| switch (err) {
@@ -1360,5 +1463,245 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             try root.dir.rename(pending_name, root.dir, head_name, root.io);
             return confirm(a, root, prior, tip, head, packet, &awaiting, origin);
         }
+    };
+}
+
+// A restore is a new, explicitly addressed book. Its immutable origin
+// remains a separate history (including all used request numbers). The
+// live order+line images include that history, but only decisions taken
+// in this book populate its own receipt stream. No ordinary open, generic
+// SDK or implicit migration path accepts the tagged recovery genesis.
+pub fn ForRestored(comptime P: type, comptime init: type) type {
+    return struct {
+        const Original = ForOrder(P, init);
+        const Fork = Engine(P, init, true);
+        const Archive = Fork.Archive;
+        const Tx = Fork.Tx;
+
+        pub const Held = struct {
+            historical: Tx.Held,
+            current: Tx.Held,
+            source_seal: Digest,
+            status: enum { unconfirmed, confirmed },
+
+            fn pin(allocator: Allocator, state: Fork.Opened, confirmed: bool) !Held {
+                const old = state.inherited orelse return error.DifferentDatabase;
+                var historical = try old.tx.read().retain(allocator);
+                errdefer historical.deinit();
+                return .{
+                    .historical = historical,
+                    .current = try state.tx.read().retain(allocator),
+                    .source_seal = old.seal,
+                    .status = if (confirmed) .confirmed else .unconfirmed,
+                };
+            }
+            pub fn deinit(self: *Held) void {
+                self.current.deinit();
+                self.historical.deinit();
+                self.* = undefined;
+            }
+        };
+
+        pub const Start = union(enum) { unverified, uncertain, ready: Writer };
+        pub const Outcome = union(enum) {
+            historical: P.Receipt,
+            wrong_database,
+            original: P.Receipt,
+            published: P.Receipt,
+            conflict,
+            full,
+            unconfirmed,
+            uncertain,
+        };
+
+        // The only source inputs are an independently trusted ORIGINAL
+        // owner archive, the expected cutoff and a closed offline package.
+        // Neither a source volume nor authority over one is requested.
+        pub fn restore(io: Io, allocator: Allocator, source_owner: ?Dir, package: Dir, database: Digest, generation: u64, destination: Dir, witness: Dir, options: Options) !Start {
+            if (options.mode != .linux_order_v1) return error.Disabled;
+            const evidence = source_owner orelse return .unverified;
+            if (generation > max_rows) return .unverified;
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const source = Original.historicalInput(io, a, evidence, package, options, database, @intCast(generation)) catch |err| switch (err) {
+                error.Busy, error.Canceled, error.OutOfMemory => return err,
+                else => return .unverified,
+            };
+            const pair = try Archive.acquire(io, destination, witness, options, .exclusive);
+            var transfer = false;
+            defer if (!transfer) pair.release();
+            for ([_]FileId{ source.source_book, try identity(package.handle, true), try identity(evidence.handle, true) }) |original| {
+                if (std.meta.eql(original, pair.book.id) or std.meta.eql(original, pair.owner.id)) return error.NewRootRequired;
+            }
+            try pair.book.requireEmpty();
+            try pair.owner.requireEmpty();
+            const bytes = try Fork.forkSeed(io, a, source);
+            const boundary = install(a, pair, source, bytes) catch return .uncertain;
+            transfer = true;
+            return .{ .ready = .{ .pair = pair, .last = boundary } };
+        }
+
+        fn install(a: Allocator, pair: Archive, source: Original.HistoricalInput, bytes: []const u8) !Boundary {
+            const book = pair.book;
+            const tip = Tip{ .database = bytes[8..40].*, .ordinal = 0, .sha = digest(bytes) };
+            var buf: [48]u8 = undefined;
+            const packet = try book.writeFresh(try member(&buf, 0), bytes);
+            const staged = try Fork.load(a, book, tip, packet);
+            try source.chain.tx.parent.requireSame(staged.inherited.?.tx.parent);
+            if (!std.meta.eql(source.seal.checksum, staged.inherited.?.seal)) return error.DifferentHistory;
+            const head = try book.stageHead(a, tip);
+            try book.dir.renamePreserve(pending_name, book.dir, head_name, book.io);
+            var boundary = try book.confirmHead(a, tip, head);
+            _ = try Fork.load(a, book, tip, packet);
+            try pair.save(a, boundary);
+            var list: Archive.List = undefined;
+            const saved = try pair.checkedClose(a, tip.database, &list);
+            if (!std.meta.eql(saved.seal.tip, tip)) return error.DifferentSelection;
+            try source.chain.tx.parent.requireSame(saved.opened.inherited.?.tx.parent);
+            boundary.origin = .{ .directory = pair.owner.id, .uid = linux.geteuid(), .tail = saved.seal.checksum };
+            return boundary;
+        }
+
+        // The advisory read renders a complete visible pair even without
+        // a matching private record. Visibility is not confirmation.
+        pub fn observe(io: Io, allocator: Allocator, directory: Dir, evidence: ?Dir, options: Options, database: Digest) !Held {
+            var book = try Root.acquire(io, directory, options, .shared);
+            defer book.release();
+            try handoff.requirePrivate(book.dir.handle);
+            book.owner_only = true;
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const tip = try book.selected(a, null);
+            if (!std.meta.eql(tip.database, database)) return error.DifferentDatabase;
+            const current = try Fork.load(a, book, tip, null);
+            const dir = evidence orelse return Held.pin(allocator, current, false);
+            const verified = confirmRead(book, a, dir, options, current, tip) catch |err| switch (err) {
+                error.Busy, error.OutOfMemory, error.Canceled => return err,
+                else => false,
+            };
+            return Held.pin(allocator, current, verified);
+        }
+
+        fn confirmRead(book: Root, a: Allocator, dir: Dir, options: Options, current: Fork.Opened, tip: Tip) !bool {
+            if (std.meta.eql(book.id, try identity(dir.handle, true))) return false;
+            var owner = try Root.acquire(book.io, dir, options, .shared);
+            defer owner.release();
+            try handoff.requirePrivate(owner.dir.handle);
+            owner.owner_only = true;
+            const list = try Archive.scanOwner(owner, book.id, a, tip.database);
+            if (list.slots[0] == null or !std.meta.eql(list.latest orelse return false, tip)) return false;
+            try list.verify(current);
+            return book.onlySelection(tip);
+        }
+
+        // prepare already checks the canonical request, including its
+        // line set and order-independent signed contents. Also compare
+        // each value directly against the authentic original native pair.
+        fn historicalRetry(allocator: Allocator, tx: Tx, id: u64, parts: []const P.Part) !Outcome {
+            var draft = tx.prepare(allocator, id, parts) catch |err| switch (err) {
+                error.RequestConflict => return .conflict,
+                else => return err,
+            };
+            defer draft.deinit();
+            if (draft != .chosen) return .unconfirmed;
+            const r = draft.chosen.record;
+            const view = tx.read();
+            if (r.lines != parts.len - 1) return .conflict;
+            for (parts) |part| switch (part) {
+                .order => |h| if (h.id != r.order_id or view.orderCents(h.id) != h.total) return .conflict,
+                .line => |l| if (l.order != r.order_id or view.lineCents(l.order, l.number) != l.cents) return .conflict,
+            };
+            return .{ .historical = r };
+        }
+
+        // One owner retains BOTH open descriptions until close. This
+        // handle is single-owner, not copyable or a public ABI. As with
+        // the other native handles, deinit follows all calls on it.
+        pub const Writer = struct {
+            pair: Archive,
+            last: Boundary,
+            mutex: Io.Mutex = .init,
+            stopped: bool = false,
+            closed: bool = false,
+
+            pub fn deinit(self: *Writer) void {
+                if (!self.closed) self.pair.release();
+                self.stopped = true;
+                self.closed = true;
+            }
+
+            fn checked(self: *Writer, a: Allocator) !Fork.Opened {
+                if (self.stopped) return error.UnverifiedOwnerRecord;
+                const origin = self.last.origin orelse return error.UnverifiedOwnerRecord;
+                if (origin.uid != linux.geteuid() or !std.meta.eql(self.pair.book.id, self.last.root) or !std.meta.eql(self.pair.owner.id, origin.directory)) return error.DifferentOwnerArchive;
+                try handoff.requirePrivate(self.pair.book.dir.handle);
+                try handoff.requirePrivate(self.pair.owner.dir.handle);
+                const list = try self.pair.scan(a, self.last.database());
+                if (list.slots[0] == null or !std.meta.eql(list.tail, origin.tail)) return error.UnverifiedOwnerRecord;
+                return self.pair.verified(a, self.last.tip, &list);
+            }
+
+            pub fn read(self: *Writer, allocator: Allocator) !Held {
+                const io = self.pair.book.io;
+                try self.mutex.lock(io);
+                defer self.mutex.unlock(io);
+                var arena = std.heap.ArenaAllocator.init(allocator);
+                defer arena.deinit();
+                return Held.pin(allocator, try self.checked(arena.allocator()), true);
+            }
+
+            pub fn submit(self: *Writer, allocator: Allocator, target: Digest, id: u64, parts: []const P.Part) !Outcome {
+                const io = self.pair.book.io;
+                try self.mutex.lock(io);
+                defer self.mutex.unlock(io);
+                if (self.stopped) return .unconfirmed;
+                var arena = std.heap.ArenaAllocator.init(allocator);
+                defer arena.deinit();
+                const a = arena.allocator();
+                const current = self.checked(a) catch |err| {
+                    self.stopped = true;
+                    switch (err) {
+                        error.Canceled, error.OutOfMemory => return err,
+                        else => return .unconfirmed,
+                    }
+                };
+                const old = current.inherited.?.tx;
+                const here = std.meta.eql(target, self.last.database());
+                if (!here and !std.meta.eql(target, old.parent.base.database_sha)) return .wrong_database;
+                const prior = old.parent.lookup(id).prior;
+                if (prior == .chosen) return historicalRetry(allocator, old, id, parts);
+                if (!here) return .wrong_database;
+                if (prior != .checked_absent) return .unconfirmed;
+
+                const result = try Fork.submitLocked(allocator, a, self.pair.book, self.last, current, id, parts);
+                switch (result) {
+                    .published => |v| {
+                        self.last = v.boundary;
+                        return .{ .published = v.chosen.record };
+                    },
+                    .original => |v| return .{ .original = v.proof.chosen.record },
+                    .conflict => return .conflict,
+                    .full => return .full,
+                    .uncertain, .unconfirmed => {
+                        self.stopped = true;
+                        return if (result == .uncertain) .uncertain else .unconfirmed;
+                    },
+                }
+            }
+
+            pub fn closeForRestart(self: *Writer, allocator: Allocator) !void {
+                const io = self.pair.book.io;
+                try self.mutex.lock(io);
+                defer self.mutex.unlock(io);
+                var arena = std.heap.ArenaAllocator.init(allocator);
+                defer arena.deinit();
+                defer self.deinit();
+                _ = try self.checked(arena.allocator());
+                self.stopped = true;
+                try self.pair.save(arena.allocator(), self.last);
+            }
+        };
     };
 }

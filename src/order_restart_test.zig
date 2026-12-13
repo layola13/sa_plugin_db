@@ -679,6 +679,7 @@ fn independentHistory(comptime P: type, base: Dir, exe: []const u8) !void {
 }
 
 pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
+    if (std.mem.eql(u8, mode, restored_mode)) return restoredReader(P, volume.ForRestored(P, init));
     if (std.mem.eql(u8, mode, history_mode)) return historyWorker(volume.ForOrder(P, init));
     if (!std.mem.eql(u8, mode, "volume-restart")) return worker(P, init, mode);
     var space = t.tmpDir(.{ .iterate = true });
@@ -727,5 +728,200 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
     const base = try privateDir(space.dir, arena_name);
     defer base.close(t.io);
     try independentHistory(P, base, exe);
+    try forkChecks(P, init, base, exe, 1);
+    try forkChecks(P, init, base, exe, 3);
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1 restored: g1 and g3 cuts, inherited number retention, one new dual-table append per fork, 2 fresh readers each; source unchanged\n");
     try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal volume processes + separate archive-only process (no volume inputs); g1 and g3 historical only, exact ledger and indexes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; 3 read-only packages (4/4/7 raw files) reopened in fresh processes after closing sources; original directories unchanged; verified after releasing pins and inputs; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
+}
+
+const restored_mode = "volume-restart-restored";
+
+fn forkFiles(book: Dir, witness: Dir) ![2]State {
+    return .{
+        try State.measure(book, &.{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.2.packet" }, false),
+        try State.measure(witness, &.{ "sa-order-v1.0.closed", "sa-order-v1.1.closed", "sa-order-v1.2.closed" }, false),
+    };
+}
+
+fn checkRestored(held: anytype, cutoff: u64, generation: u64) !void {
+    const old = held.historical.read();
+    const now = held.current.read();
+    const earlier: u64 = if (cutoff == 1) 2 else 5;
+    try t.expect(!std.meta.eql(now.base.database_sha, old.base.database_sha));
+    try t.expectEqual(cutoff, old.base.generation);
+    try t.expectEqual(cutoff, old.receipts.len);
+    try t.expectEqual(generation, now.base.generation);
+    try t.expectEqual(generation, now.receipts.len);
+    try t.expectEqual(cutoff + generation, now.base.orders.rows);
+    try t.expectEqual(earlier + 2 * generation, now.base.details.rows);
+    for ([_]@TypeOf(old){ old, now }) |view| {
+        try t.expect(view.orderCents(93017) == 420 and view.lineCents(93017, 1) == 500 and view.lineCents(93017, 2) == -80);
+        try t.expect(view.orderCents(999) == null and view.lineCents(93017, 3) == null);
+        if (cutoff == 3) {
+            try t.expect(view.orderCents(12) == -137 and view.lineCents(12, 1) == -137);
+            try t.expect(view.orderCents(7712) == 250 and view.lineCents(7712, 1) == 300 and view.lineCents(7712, 2) == -50);
+        } else {
+            try t.expect(view.orderCents(12) == null and view.lineCents(12, 1) == null);
+            try t.expect(view.orderCents(7712) == null and view.lineCents(7712, 1) == null);
+        }
+    }
+    for (old.receipts) |receipt| try t.expect(now.receipt(receipt.request.number) == null);
+    try t.expect(old.orderCents(315) == null and old.receipt(9001) == null);
+    if (generation != 0) {
+        try t.expect(now.orderCents(315) == 250 and now.lineCents(315, 1) == 300 and now.lineCents(315, 2) == -50);
+        try t.expectEqual(now.base.database_sha, now.receipt(9001).?.database_sha);
+    } else try t.expect(now.orderCents(315) == null and now.lineCents(315, 1) == null);
+}
+
+fn restoredReader(comptime P: type, comptime Store: type) !void {
+    const a = t.allocator;
+    const root = Dir.cwd();
+    const mark = try read(root, "test-only");
+    defer a.free(mark);
+    try t.expectEqualStrings(marker, mark);
+    var book_id: [32]u8 = undefined;
+    try receive(.stdin(), &book_id);
+    var request: [1]u8 = undefined;
+    try receive(.stdin(), &request);
+    const cut = request[0];
+    try t.expect(cut == 1 or cut == 3);
+    const book = try privateDir(root, if (cut == 1) "fork-one" else "fork-three");
+    defer book.close(t.io);
+    const owner = try privateDir(root, if (cut == 1) "evidence-one" else "evidence-three");
+    defer owner.close(t.io);
+    const wrong = try privateDir(root, "control-owner");
+    defer wrong.close(t.io);
+    for ([_]?Dir{ null, wrong }) |missing| {
+        var visible = try Store.observe(t.io, a, book, missing, on, book_id);
+        defer visible.deinit();
+        try t.expect(visible.status == .unconfirmed);
+        try checkRestored(visible, cut, 1);
+    }
+    var held = try Store.observe(t.io, a, book, owner, on, book_id);
+    defer held.deinit();
+    try t.expect(held.status == .confirmed);
+    try checkRestored(held, cut, 1);
+    var report: [4]P.Receipt = undefined;
+    @memcpy(report[0..cut], held.historical.read().receipts);
+    report[cut] = held.current.read().receipt(9001).?;
+    const bytes = try std.json.Stringify.valueAlloc(a, report[0 .. cut + 1], .{});
+    defer a.free(bytes);
+    try std.Io.File.stdout().writeStreamingAll(t.io, bytes);
+}
+
+fn forkChecks(comptime P: type, comptime init: type, base: Dir, exe: []const u8, comptime cut: usize) !void {
+    const a = t.allocator;
+    const Store = volume.ForRestored(P, init);
+    const before = try sourceState(base, "orders");
+    const original = try custody(base, "orders-owner");
+    defer original.close(t.io);
+    const alternate = try custody(base, "control-owner");
+    defer alternate.close(t.io);
+    const area = try privateDir(base, vault);
+    defer area.close(t.io);
+    const packages = try packageStates(area);
+    const package = try privateDir(area, if (cut == 1) "first-copy" else "third-copy");
+    defer package.close(t.io);
+    const label = if (cut == 1) "one" else "three";
+    try area.createDir(t.io, "fork-" ++ label, .fromMode(0o700));
+    try area.createDir(t.io, "evidence-" ++ label, .fromMode(0o700));
+    const book = try privateDir(area, "fork-" ++ label);
+    defer book.close(t.io);
+    const owner = try privateDir(area, "evidence-" ++ label);
+    defer owner.close(t.io);
+    var ledger: [cut + 1]P.Receipt = undefined;
+    for (([_][]const u8{ "orders-first.json", "orders-second.json", "orders-third.json" })[0..cut], 0..) |name, i| ledger[i] = try retained(P, base, name);
+    const source = ledger[0].database_sha;
+    const empty = try forkFiles(book, owner);
+    try t.expectError(error.Disabled, Store.restore(t.io, a, original, package, source, cut, book, owner, .{}));
+    for ([_]?Dir{ null, alternate }) |bad| try t.expect(try Store.restore(t.io, a, bad, package, source, cut, book, owner, on) == .unverified);
+    try t.expect(try Store.restore(t.io, a, original, package, source, 2, book, owner, on) == .unverified);
+    try t.expectEqualDeep(empty, try forkFiles(book, owner));
+
+    var opened = try Store.restore(t.io, a, original, package, source, cut, book, owner, on);
+    try t.expect(opened == .ready);
+    const writer = &opened.ready;
+    defer writer.deinit();
+    var initial = try writer.read(a);
+    defer initial.deinit();
+    try t.expect(initial.status == .confirmed);
+    try checkRestored(initial, cut, 0);
+    try t.expectEqualDeep(ledger[0..cut], initial.historical.read().receipts);
+    const target = initial.current.read().base.database_sha;
+    const after_create = try forkFiles(book, owner);
+    try t.expectEqual(2, try count(book));
+    try t.expectEqual(1, try count(owner));
+    const first_parts = [_]P.Part{
+        .{ .line = .{ .order = 93017, .number = 2, .cents = -80 } },
+        .{ .order = .{ .id = 93017, .total = 420 } },
+        .{ .line = .{ .order = 93017, .number = 1, .cents = 500 } },
+    };
+    var changed = first_parts;
+    changed[0].line.cents = -100;
+    changed[2].line.cents = 520;
+    for ([_][32]u8{ source, target }) |domain| {
+        const result = try writer.submit(a, domain, 1207, &first_parts);
+        try t.expect(result == .historical);
+        try t.expectEqualDeep(ledger[0], result.historical);
+        try t.expect(try writer.submit(a, domain, 1207, &changed) == .conflict);
+    }
+    const later = [_]P.Part{
+        .{ .order = .{ .id = 12, .total = -137 } },
+        .{ .line = .{ .order = 12, .number = 1, .cents = -137 } },
+    };
+    const second_receipt = try retained(P, base, "orders-second.json");
+    const after_cutoff = try writer.submit(a, source, second_receipt.request.number, &later);
+    if (cut == 1) try t.expect(after_cutoff == .wrong_database) else try t.expectEqualDeep(second_receipt, after_cutoff.historical);
+    const parts = [_]P.Part{
+        .{ .order = .{ .id = 315, .total = 250 } },
+        .{ .line = .{ .order = 315, .number = 2, .cents = -50 } },
+        .{ .line = .{ .order = 315, .number = 1, .cents = 300 } },
+    };
+    try t.expect(try writer.submit(a, source, 9001, &parts) == .wrong_database);
+    try t.expectEqualDeep(after_create, try forkFiles(book, owner));
+    const sale = try writer.submit(a, target, 9001, &parts);
+    try t.expect(sale == .published);
+    ledger[cut] = sale.published;
+    try t.expectEqual(target, ledger[cut].database_sha);
+    try t.expectEqual(1, ledger[cut].generation);
+    const saved = try forkFiles(book, owner);
+    const again = try writer.submit(a, target, 9001, &.{ parts[2], parts[0], parts[1] });
+    try t.expectEqualDeep(sale.published, again.original);
+    var different = parts;
+    different[1].line.cents = -40;
+    different[2].line.cents = 290;
+    try t.expect(try writer.submit(a, target, 9001, &different) == .conflict);
+    try t.expect(try writer.submit(a, source, 9001, &parts) == .wrong_database);
+    try t.expectEqualDeep(ledger[0], (try writer.submit(a, target, 1207, &first_parts)).historical);
+    try t.expectEqualDeep(saved, try forkFiles(book, owner));
+    try writer.closeForRestart(a);
+    try t.expect(try writer.submit(a, target, 9001, &parts) == .unconfirmed);
+    const sealed = try forkFiles(book, owner);
+    try t.expectEqual(3, try count(book));
+    try t.expectEqual(2, try count(owner));
+    try t.expectError(error.NewRootRequired, Store.restore(t.io, a, original, package, source, cut, book, owner, on));
+    const expected = try std.json.Stringify.valueAlloc(a, &ledger, .{});
+    defer a.free(expected);
+    const actual = try a.alloc(u8, expected.len);
+    defer a.free(actual);
+    for (0..2) |_| {
+        var env = std.process.Environ.Map.init(a);
+        defer env.deinit();
+        try env.put("SA_DB_TEST_INPUT_MODE", restored_mode);
+        var child = try std.process.spawn(t.io, .{ .argv = &.{exe}, .environ_map = &env, .cwd = .{ .dir = area }, .stdin = .pipe, .stdout = .pipe });
+        const pipe = child.stdin.?;
+        try pipe.writeStreamingAll(t.io, &target);
+        try pipe.writeStreamingAll(t.io, &.{cut});
+        pipe.close(t.io);
+        child.stdin = null;
+        const received = receive(child.stdout.?, actual);
+        const term = try child.wait(t.io);
+        if (!term.success()) return error.RestoredReaderFailed;
+        try received;
+        try t.expectEqualSlices(u8, expected, actual);
+        try t.expectEqualDeep(sealed, try forkFiles(book, owner));
+    }
+    try checkRestored(initial, cut, 0);
+    try t.expectEqualDeep(before, try sourceState(base, "orders"));
+    try t.expectEqualDeep(packages, try packageStates(area));
 }
