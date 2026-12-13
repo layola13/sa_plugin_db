@@ -1,0 +1,111 @@
+{
+  "activation": false,
+  "cases": {
+    "different_row_order": {
+      "detail_diff": {},
+      "order_diff": {},
+      "result": "equal"
+    },
+    "reallocated": {
+      "detail_diff": {
+        "117/1": [
+          1600,
+          1700
+        ],
+        "9007199254741001/2": [
+          290,
+          190
+        ]
+      },
+      "order_diff": {
+        "117": [
+          1300,
+          1400
+        ],
+        "9007199254741001": [
+          700,
+          600
+        ]
+      },
+      "result": "stop"
+    },
+    "same_headers_new_split": {
+      "detail_diff": {
+        "117/1": [
+          1600,
+          1650
+        ],
+        "117/2": [
+          -300,
+          -350
+        ]
+      },
+      "order_diff": {},
+      "result": "stop"
+    },
+    "same_headers_zero_detail_moved": {
+      "detail_diff": {
+        "117/3": [
+          0,
+          null
+        ],
+        "311/2": [
+          null,
+          0
+        ]
+      },
+      "order_diff": {},
+      "result": "stop"
+    },
+    "zero_order_reissued": {
+      "detail_diff": {
+        "401/1": [
+          0,
+          null
+        ],
+        "404/1": [
+          null,
+          0
+        ]
+      },
+      "order_diff": {
+        "401": [
+          0,
+          null
+        ],
+        "404": [
+          null,
+          0
+        ]
+      },
+      "result": "stop"
+    }
+  },
+  "closed_sources_unchanged_excluding_atime": true,
+  "data_transfer": false,
+  "difference_values": [
+    "sqlite_cents",
+    "native_cents"
+  ],
+  "native_cross_table_transaction": false,
+  "native_library": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+  "null_means": "absent key; both books have only non-null integer fields",
+  "order_comparison": "SQLite rowid order vs native row positions differ for both tables",
+  "per_book": {
+    "independent_reads": 2,
+    "lines": 7,
+    "orders": 4,
+    "point_hits_per_read": 11,
+    "point_misses_per_read": 8,
+    "total_cents": 1850
+  },
+  "sqlite": "3.53.1",
+  "sqlite_point_plans": {
+    "OrderLines_2026": [
+      "SEARCH OrderLines_2026 USING INDEX sqlite_autoindex_OrderLines_2026_1 (ORDERID=? AND LINE=?)"
+    ],
+    "Orders_2026": [
+      "SEARCH Orders_2026 USING INTEGER PRIMARY KEY (rowid=?)"
+    ]
+  }
+}

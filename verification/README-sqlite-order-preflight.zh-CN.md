@@ -41,3 +41,20 @@ WAL/FULL 是测试建库时核实的配置，不从关闭后的文件推断历�
 [验收结果](evidence/sqlite-order-preflight.json)包含 4 单 7 明细的已有参照、不同 ID
 的唯一键样本、容量两侧及逐单错配。原表头摘要另与[已发布原生读结果](evidence/order-maintenance.json)
 比较；本次没有打开自家库。完整迁移与撤回仍按[发布条件 F](../docs/order-sqlite-exit-gate.zh-CN.md)判断。
+
+## 预检后：两引擎的业务对账样本
+
+```sh
+python3 -B verification/check_sqlite_native_orders.py "$LIBDB" "$WORK"
+```
+
+使用[已验证的原生 Linux 构建](order_native_builds.py) `INDEXES`。只接收库文件和工作目录，
+不接收数据库。独立生成 SQLite 与原生测试账本，不从源端导出行来喂给另一端。
+各本停止写入后由两个独立进程重开；SQLite 对同一读事务做完整扫描和按键查找，
+原生通过两张表各自的读句柄核对全行、ID 和 (订单号, 行号) 点查。两端都查业务键并集
+和额外缺失键。只证明这些 API 的观察结果，不推断原生内部查找算法。
+
+[5 组记录](evidence/sqlite-native-orders.json)各有 4 单、7 明细、1,850 分，逐本均能对账。
+仅行顺序不同的一组相等；跨单调整、同表头改拆分、把零元明细改归另一单、零元订单换号
+均须停止。差异值顺序为 SQLite、原生；此处 `null` 表示该端查无此键，不是金额为空。
+这不是从 SQLite 执行导入、跨表事务、在线一致性或切换验收。
