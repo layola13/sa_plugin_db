@@ -197,8 +197,13 @@ fn genesis(database: Digest, capacity: u64) ![prefix]u8 {
 // A normal reopen alone cannot restore that proof. Only the separate
 // owner archive can, and it says nothing about client delivery.
 pub const Boundary = struct {
+    const Origin = struct { directory: FileId, uid: linux.uid_t, tail: Digest };
     root: FileId,
     tip: Tip,
+    // In-process only. A resumed writer must extend precisely the owner
+    // archive it verified, not start a second chain in another private
+    // directory. This binding does not authorize opening either directory.
+    origin: ?Origin = null,
     pub fn database(self: Boundary) Digest {
         return self.tip.database;
     }
@@ -538,8 +543,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             }
             fn save(self: Archive, a: Allocator, prior: Boundary) !void {
                 if (!std.meta.eql(prior.root, self.book.id)) return error.DifferentDatabase;
+                if (prior.origin) |origin| {
+                    if (origin.uid != linux.geteuid() or !std.meta.eql(origin.directory, self.owner.id)) return error.DifferentOwnerArchive;
+                }
                 const tip = prior.tip;
                 const list = try self.scan(a, tip.database);
+                if (prior.origin) |origin| {
+                    if (!std.meta.eql(origin.tail, list.tail)) return error.DifferentOwnerArchive;
+                }
                 const current = try self.verified(a, tip, &list);
                 if (list.slots[@intCast(tip.ordinal)] != null) {
                     // No new order since a verified close: no second record.
@@ -583,7 +594,11 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             _ = try archive.verified(a, sealed, &list);
             // Only the exact independently saved boundary, not the head,
             // becomes writable. The next submit locks and checks it again.
-            return .{ .ready = WriterCursor.initFromSync(.{ .root = archive.book.id, .tip = sealed }) };
+            return .{ .ready = WriterCursor.initFromSync(.{
+                .root = archive.book.id,
+                .tip = sealed,
+                .origin = .{ .directory = archive.owner.id, .uid = linux.geteuid(), .tail = list.tail },
+            }) };
         }
 
         // One cursor inside the existing trusted owner. Keep its address
@@ -654,8 +669,9 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
 
         // There is no separate "finish" call for another owner to race.
         // An ambiguous handoff cannot possibly return a published result.
-        fn confirm(a: Allocator, root: Root, tip: Tip, head: FileId, packet: FileId, awaiting: *Flow.AwaitingSelection) !Result {
-            const boundary = try root.confirmHead(a, tip, head);
+        fn confirm(a: Allocator, root: Root, tip: Tip, head: FileId, packet: FileId, awaiting: *Flow.AwaitingSelection, origin: ?Boundary.Origin) !Result {
+            var boundary = try root.confirmHead(a, tip, head);
+            boundary.origin = origin;
             const current = (try load(a, root, tip, packet)).tx;
             const selected = try awaiting.readback(current.parent, current.capture());
             const evidence = Proof.verify(boundary, root, current, selected.picked);
@@ -668,9 +684,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         pub fn submit(io: Io, allocator: Allocator, directory: Dir, options: Options, previous: ?Boundary, id: u64, parts: []const P.Part) !Result {
             if (options.mode != .linux_order_v1) return error.Disabled;
             const prior = previous orelse return .unconfirmed;
-            const root = try Root.acquire(io, directory, options, .exclusive);
+            var root = try Root.acquire(io, directory, options, .exclusive);
             defer root.release();
             if (!std.meta.eql(root.id, prior.root)) return error.DifferentDatabase;
+            if (prior.origin) |origin| {
+                if (origin.uid != linux.geteuid()) return error.InvalidOwner;
+                try handoff.requirePrivate(root.dir.handle);
+                root.owner_only = true;
+            }
             var arena = std.heap.ArenaAllocator.init(allocator);
             defer arena.deinit();
             const a = arena.allocator();
@@ -699,10 +720,10 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             const tip: Tip = .{ .database = parent.database, .ordinal = prepared.step.generation, .sha = digest(bytes) };
             // Once staging starts, even a local error must not return an
             // ordinary validation refusal to a writer waiting on the cursor.
-            return stageAndSelect(a, root, parent, &prepared, tip, bytes) catch .uncertain;
+            return stageAndSelect(a, root, parent, &prepared, tip, bytes, prior.origin) catch .uncertain;
         }
 
-        fn stageAndSelect(a: Allocator, root: Root, parent: Tip, prepared: *Flow.Prepared, tip: Tip, bytes: []const u8) !Result {
+        fn stageAndSelect(a: Allocator, root: Root, parent: Tip, prepared: *Flow.Prepared, tip: Tip, bytes: []const u8, origin: ?Boundary.Origin) !Result {
             const intent = prepared.step.bind(tip.sha);
             var buf: [48]u8 = undefined;
             const packet = try root.writeFresh(try member(&buf, tip.ordinal), bytes);
@@ -714,7 +735,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             const before = try load(a, root, still, null);
             var awaiting = try prepared.beforeSwitch(before.tx.parent);
             try root.dir.rename(pending_name, root.dir, head_name, root.io);
-            return confirm(a, root, tip, head, packet, &awaiting);
+            return confirm(a, root, tip, head, packet, &awaiting, origin);
         }
     };
 }

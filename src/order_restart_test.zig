@@ -36,12 +36,12 @@ const State = struct {
     const Stamp = struct { inode: @FieldType(Stat, "inode"), mtime: @FieldType(Stat, "mtime"), bytes: u64, sha: [32]u8 };
     inode: @FieldType(Stat, "inode"),
     mtime: @FieldType(Stat, "mtime"),
-    files: [4]?Stamp = @splat(null),
+    files: [5]?Stamp = @splat(null),
 
     fn take(dir: Dir, comptime proof: bool) !State {
         const st = try dir.statFile(t.io, ".", .{});
         var result: State = .{ .inode = st.inode, .mtime = st.mtime };
-        const list = if (proof) [_][]const u8{ "sa-order-v1.1.closed", "sa-order-v1.2.closed" } else [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.2.packet" };
+        const list = if (proof) [_][]const u8{ "sa-order-v1.1.closed", "sa-order-v1.3.closed" } else [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.2.packet", "sa-order-v1.3.packet" };
         const n = try count(dir);
         try t.expect(n <= list.len);
         for (list[0..n], 0..) |name, i| {
@@ -82,6 +82,11 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
     const correction = [_]P.Part{
         .{ .order = .{ .id = 12, .total = -137 } },
         .{ .line = .{ .order = 12, .number = 1, .cents = -137 } },
+    };
+    const next_call = [_]P.Part{
+        .{ .order = .{ .id = 7712, .total = 250 } },
+        .{ .line = .{ .order = 7712, .number = 2, .cents = -50 } },
+        .{ .line = .{ .order = 7712, .number = 1, .cents = 300 } },
     };
     if (std.mem.eql(u8, stage, first)) {
         const created = try Store.create(t.io, a, book, on, 4);
@@ -135,13 +140,29 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
         try t.expectEqual(2, next.chosen.record.generation);
         try saveReceipt(base, label ++ "-second.json", next.chosen.record);
         try t.expect(view.orderCents(12) == null and view.receipt(47) == null);
-        // The control owner requests no new handoff. Its authentic first
-        // seal is now old, not evidence for the second known order.
-        if (!alternate) try recovered.ready.closeForRestart(t.io, a, book, owner, on);
+        // There is no handoff at generation two. A normal close after
+        // multiple requests must bind the full prefix, not just the last.
+        const added = (try recovered.ready.advance(t.io, a, book, on, 593, &next_call)).published;
+        try t.expectEqual(3, added.chosen.record.generation);
+        try saveReceipt(base, label ++ "-third.json", added.chosen.record);
+        try t.expect(view.orderCents(7712) == null and view.receipt(593) == null);
+        if (alternate) {
+            // A different legitimate empty directory of the same owner
+            // is not the archive of this restored writer.
+            const before = try State.take(book, false);
+            try t.expectError(error.DifferentOwnerArchive, recovered.ready.closeForRestart(t.io, a, book, empty, on));
+            try t.expect(recovered.ready.stopped);
+            try t.expectEqualDeep(before, try State.take(book, false));
+            try t.expectEqualDeep(seal, try State.take(owner, true));
+            try t.expectEqualDeep(missing, try State.take(empty, true));
+        } else try recovered.ready.closeForRestart(t.io, a, book, owner, on);
     } else {
         const next = try retained(P, base, label ++ "-second.json");
         try t.expectEqualDeep(next, view.receipt(47).?);
-        try t.expect(view.base.generation == 2 and view.receipts.len == 2 and view.base.orders.rows == 2 and view.base.details.rows == 3);
+        const added = try retained(P, base, label ++ "-third.json");
+        try t.expectEqualDeep(added, view.receipt(593).?);
+        try t.expect(view.base.generation == 3 and view.receipts.len == 3 and view.base.orders.rows == 3 and view.base.details.rows == 5);
+        try t.expect(view.orderCents(7712) == 250 and view.lineCents(7712, 1) == 300 and view.lineCents(7712, 2) == -50 and view.lineCents(7712, 3) == null);
         try t.expect(view.orderCents(12) == -137 and view.lineCents(12, 1) == -137 and view.lineCents(12, 2) == null);
         if (alternate) {
             try t.expect(recovered == .read_only);
@@ -153,13 +174,18 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
             const newest = try recovered.ready.compare(t.io, a, book, on, 47, &correction);
             try t.expectEqualDeep(sale, old.covered.record);
             try t.expectEqualDeep(next, newest.covered.record);
+            const complete = try recovered.ready.compare(t.io, a, book, on, 593, &next_call);
+            try t.expectEqualDeep(added, complete.covered.record);
+            // No new commitment after this clean reopen. Closing a second
+            // time at the same tip does not duplicate or replace a seal.
+            try recovered.ready.closeForRestart(t.io, a, book, owner, on);
         }
     }
     if (last) {
         try t.expectEqualDeep(saved, try State.take(book, false));
         try t.expectEqualDeep(seal, try State.take(owner, true));
     }
-    try t.expectEqual(4, try count(book));
+    try t.expectEqual(5, try count(book));
     try t.expectEqual(if (alternate) @as(usize, 1) else 2, try count(owner));
 }
 fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
@@ -203,5 +229,5 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         pids[i] = try std.fmt.parseInt(i32, pid, 10);
         for (pids[0..i]) |other| try t.expect(other != pids[i]);
     }
-    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; original receipts and both indexes verified; missing, stale and other-book evidence read-only\n");
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; missing, stale and other-book evidence read-only\n");
 }
