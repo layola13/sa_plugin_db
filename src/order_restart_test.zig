@@ -67,6 +67,12 @@ fn retained(comptime P: type, dir: Dir, name: []const u8) !P.Receipt {
     defer receipt.deinit();
     return receipt.value;
 }
+fn noBackup(comptime Store: type, book: Dir, owner: ?Dir, dbid: [32]u8) !void {
+    var result = try Store.openForBackup(t.io, t.allocator, book, owner, on, dbid);
+    defer result.deinit();
+    try t.expect(result == .unverified);
+}
+
 fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8, comptime alternate: bool) !void {
     const a = t.allocator;
     const label = if (alternate) "control" else "orders";
@@ -118,9 +124,32 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
     try t.expect(try Store.reopenForWrite(t.io, a, book, empty, on, dbid) == .read_only);
     try t.expect(try Store.reopenForWrite(t.io, a, book, unrelated, on, dbid) == .read_only);
     try t.expectEqual(0, try count(empty));
+    try t.expectError(error.Disabled, Store.openForBackup(t.io, a, book, owner, .{}, dbid));
+    try noBackup(Store, book, null, dbid);
+    try noBackup(Store, book, empty, dbid);
+    try noBackup(Store, book, unrelated, dbid);
+    var backup = try Store.openForBackup(t.io, a, book, owner, on, dbid);
+    defer backup.deinit();
     var current = try Store.observe(t.io, a, book, on, dbid);
     defer current.deinit();
     const view = current.read();
+    if (last and alternate) {
+        // The independent archive is still at 1. This book really has
+        // all three rows, but observation is not a confirmed backup.
+        try t.expect(backup == .unverified);
+    } else {
+        try t.expect(backup == .confirmed);
+        const pinned = backup.confirmed.read();
+        try t.expectEqualDeep(view, pinned);
+        try t.expectEqual(4, backup.confirmed.capacity);
+        const bytes = try read(owner, if (last) "sa-order-v1.3.closed" else "sa-order-v1.1.closed");
+        defer a.free(bytes);
+        try t.expectEqualSlices(u8, &pinned.base.database_sha, bytes[88..120]);
+        try t.expectEqual(pinned.base.generation, std.mem.readInt(u64, bytes[120..128], .little));
+        try t.expectEqualSlices(u8, &pinned.base.selected_sha, bytes[128..160]);
+        try t.expectEqualSlices(u8, &backup.confirmed.history_sha, bytes[160..192]);
+        try t.expectEqualSlices(u8, &backup.confirmed.seal_sha, bytes[224..256]);
+    }
     try t.expectEqualDeep(sale, view.receipt(1207).?);
     try t.expect(view.orderCents(93017) == 420 and view.lineCents(93017, 1) == 500 and view.lineCents(93017, 2) == -80);
     try t.expect(view.orderCents(43) == null and view.lineCents(93017, 3) == null);
@@ -138,6 +167,12 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
         try t.expectEqualDeep(sale, covered.covered.record);
         const next = (try recovered.ready.advance(t.io, a, book, on, 47, &correction)).published;
         try t.expectEqual(2, next.chosen.record.generation);
+        // A normal in-progress session is now exactly one generation
+        // past the close. A fresh acquisition must not certify it.
+        const between = try State.take(book, false);
+        try noBackup(Store, book, owner, dbid);
+        try t.expectEqualDeep(between, try State.take(book, false));
+        try t.expectEqualDeep(seal, try State.take(owner, true));
         try saveReceipt(base, label ++ "-second.json", next.chosen.record);
         try t.expect(view.orderCents(12) == null and view.receipt(47) == null);
         // There is no handoff at generation two. A normal close after
@@ -156,6 +191,12 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
             try t.expectEqualDeep(seal, try State.take(owner, true));
             try t.expectEqualDeep(missing, try State.take(empty, true));
         } else try recovered.ready.closeForRestart(t.io, a, book, owner, on);
+        // No live handle or current-generation lookup is needed here.
+        // The retained pair, indexes and proof remain at one.
+        try t.expectEqualDeep(view, backup.confirmed.read());
+        try t.expectEqualDeep(sale, backup.confirmed.read().receipt(1207).?);
+        try t.expect(backup.confirmed.read().orderCents(12) == null and backup.confirmed.read().lineCents(7712, 1) == null);
+        try t.expectEqual(@import("order_handoff.zig").history(&[_]P.Receipt{sale}), backup.confirmed.history_sha);
     } else {
         const next = try retained(P, base, label ++ "-second.json");
         try t.expectEqualDeep(next, view.receipt(47).?);
@@ -170,6 +211,9 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
             try t.expectEqualDeep(next, visible.selected.record);
         } else {
             try t.expect(recovered == .ready);
+            const expected = [_]P.Receipt{ sale, next, added };
+            try t.expectEqualDeep(@as([]const P.Receipt, &expected), backup.confirmed.read().receipts);
+            try t.expectEqual(@import("order_handoff.zig").history(&expected), backup.confirmed.history_sha);
             const old = try recovered.ready.compare(t.io, a, book, on, 1207, &first_call);
             const newest = try recovered.ready.compare(t.io, a, book, on, 47, &correction);
             try t.expectEqualDeep(sale, old.covered.record);
@@ -229,5 +273,5 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         pids[i] = try std.fmt.parseInt(i32, pid, 10);
         for (pids[0..i]) |other| try t.expect(other != pids[i]);
     }
-    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; missing, stale and other-book evidence read-only\n");
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; closed backup bound to both images and full prefix; missing, stale and other-book evidence not certified\n");
 }

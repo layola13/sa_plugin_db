@@ -149,11 +149,16 @@ fn bench(comptime P: type, comptime Store: type, phase: usize, c: usize) !void {
     try m.end(c, phase, if (start == stop) "reseal" else "seal", stop, if (start == stop) 0 else 256);
     try t.expect(writer.stopped);
 
-    // Untimed: independent full decode and both real index paths, including
-    // every original receipt retained outside both directories.
-    var current = try Store.observe(t.io, alloc, data, opt, originals[0].database_sha);
-    defer current.deinit();
-    const view = current.read();
+    // Untimed: independent full decode of the closed book and seal, both
+    // real indexes and every original receipt saved outside both directories.
+    const before = try Writes.read();
+    var closed = try Store.openForBackup(t.io, alloc, data, proof, opt, originals[0].database_sha);
+    defer closed.deinit();
+    try t.expectEqual(before.logical, (try Writes.read()).logical);
+    try t.expect(closed == .confirmed);
+    const view = closed.confirmed.read();
+    try t.expectEqual(capacity, closed.confirmed.capacity);
+    try t.expectEqual(@import("order_handoff.zig").history(originals[0..stop]), closed.confirmed.history_sha);
     try t.expectEqual(stop, view.base.generation);
     try t.expectEqual(stop, view.base.orders.rows);
     try t.expectEqual(stop * spec.width, view.base.details.rows);

@@ -580,6 +580,20 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 try list.verify(current);
                 return current;
             }
+            // Both forms of reopening begin here, under the same pair
+            // of locks. The separately owned record chooses the expected
+            // boundary BEFORE reading the head. Never combine a cursor
+            // with a later observation or infer a close from packet files.
+            const Closed = struct { opened: Opened, seal: Entry };
+
+            fn checkedClose(self: Archive, a: Allocator, database: Digest) !Closed {
+                const list = try self.scan(a, database);
+                const latest = list.latest orelse return error.UnverifiedOwnerRecord;
+                const seal = list.slots[@intCast(latest.ordinal)] orelse return error.UnverifiedOwnerRecord;
+                const opened = try self.verified(a, latest, &list);
+                return .{ .opened = opened, .seal = seal };
+            }
+
             fn save(self: Archive, a: Allocator, prior: Boundary) !void {
                 if (!std.meta.eql(prior.root, self.book.id)) return error.DifferentDatabase;
                 if (prior.origin) |origin| {
@@ -610,6 +624,60 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             }
         };
 
+        // A detached point-in-time view of one verified normal close.
+        // A later advance does not update this evidence. Never a Boundary,
+        // writer lease, proof of client delivery, or proof of a copied DB.
+        pub const Backup = struct {
+            held: Tx.Held,
+            capacity: u64,
+            history_sha: Digest,
+            seal_sha: Digest,
+
+            pub fn read(self: *const Backup) Tx.View {
+                return self.held.read();
+            }
+            pub fn deinit(self: *Backup) void {
+                self.held.deinit();
+                self.* = undefined;
+            }
+        };
+
+        pub const BackupResult = union(enum) {
+            unverified,
+            confirmed: Backup,
+
+            pub fn deinit(self: *BackupResult) void {
+                if (self.* == .confirmed) self.confirmed.deinit();
+                self.* = undefined;
+            }
+        };
+
+        // Same trusted owner and orderly shutdown requirement as the
+        // writer handoff. Take the complete selected pair, both indexes,
+        // receipt prefix and the *matching* independent seal in ONE pass.
+        // In particular, an older valid seal does not confirm newer rows.
+        pub fn openForBackup(io: Io, allocator: Allocator, directory: Dir, evidence: ?Dir, options: Options, database: Digest) !BackupResult {
+            if (options.mode != .linux_order_v1) return error.Disabled;
+            return retainClosed(io, allocator, directory, evidence orelse return .unverified, options, database) catch |err| switch (err) {
+                error.Busy, error.OutOfMemory, error.Canceled => return err,
+                else => .unverified,
+            };
+        }
+
+        fn retainClosed(io: Io, allocator: Allocator, directory: Dir, evidence: Dir, options: Options, database: Digest) !BackupResult {
+            const archive = try Archive.acquire(io, directory, evidence, options, .shared);
+            defer archive.release();
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const closed = try archive.checkedClose(arena.allocator(), database);
+            return .{ .confirmed = .{
+                .held = try closed.opened.tx.read().retain(allocator),
+                .capacity = closed.opened.capacity,
+                .history_sha = closed.seal.history,
+                .seal_sha = closed.seal.checksum,
+            } };
+        }
+
         pub const Resume = union(enum) { read_only, ready: WriterCursor };
 
         // Called only by the same authorized owner after a normal close
@@ -627,16 +695,13 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             defer archive.release();
             var arena = std.heap.ArenaAllocator.init(allocator);
             defer arena.deinit();
-            const a = arena.allocator();
-            const list = try archive.scan(a, database);
-            const sealed = list.latest orelse return .read_only;
-            _ = try archive.verified(a, sealed, &list);
+            const closed = try archive.checkedClose(arena.allocator(), database);
             // Only the exact independently saved boundary, not the head,
             // becomes writable. The next submit locks and checks it again.
             return .{ .ready = WriterCursor.initFromSync(.{
                 .root = archive.book.id,
-                .tip = sealed,
-                .origin = .{ .directory = archive.owner.id, .uid = linux.geteuid(), .tail = list.tail },
+                .tip = closed.seal.tip,
+                .origin = .{ .directory = archive.owner.id, .uid = linux.geteuid(), .tail = closed.seal.checksum },
             }) };
         }
 
