@@ -1,6 +1,6 @@
-//! Run only via the existing opt-in native fixture runner. Three clean,
-//! sequential executions of the same binary, all under one trusted Linux
-//! owner. No raw pointer, live writer, database FD or Boundary crosses exit.
+//! Run only via the existing opt-in native fixture runner. Three normal
+//! volume processes and one separately launched historical reader under the
+//! same Linux owner. No raw pointer, writer, DB fd or Boundary crosses exit.
 const std = @import("std");
 const volume = @import("order_volume.zig");
 const t = std.testing;
@@ -11,6 +11,13 @@ const arena_name = "native-v1-hand-off";
 const first = "volume-restart-first";
 const second = "volume-restart-second";
 const third = "volume-restart-third";
+const history_mode = "volume-restart-history";
+const vault = "owner-only";
+fn custody(base: Dir, name: []const u8) !Dir {
+    const dir = try privateDir(base, vault);
+    defer dir.close(t.io);
+    return privateDir(dir, name);
+}
 
 fn privateDir(root: Dir, name: []const u8) !Dir {
     return root.openDir(t.io, name, .{ .iterate = true, .follow_symlinks = false });
@@ -143,7 +150,7 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
     const label = if (alternate) "control" else "orders";
     const book = try privateDir(base, label);
     defer book.close(t.io);
-    const owner = try privateDir(base, label ++ "-owner");
+    const owner = try custody(base, label ++ "-owner");
     defer owner.close(t.io);
     const first_call = [_]P.Part{
         .{ .order = .{ .id = 93017, .total = 420 } },
@@ -176,9 +183,9 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
     const last = std.mem.eql(u8, stage, third);
     const sale = try retained(P, base, label ++ "-first.json");
     const dbid = sale.database_sha;
-    const empty = try privateDir(base, "no-witness");
+    const empty = try custody(base, "no-witness");
     defer empty.close(t.io);
-    const unrelated = try privateDir(base, if (alternate) "orders-owner" else "control-owner");
+    const unrelated = try custody(base, if (alternate) "orders-owner" else "control-owner");
     defer unrelated.close(t.io);
     const saved = try State.take(book, false);
     const seal = try State.take(owner, true);
@@ -309,7 +316,7 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
 fn sourceState(base: Dir, comptime label: []const u8) ![2]State {
     const book = try privateDir(base, label);
     defer book.close(t.io);
-    const owner = try privateDir(base, label ++ "-owner");
+    const owner = try custody(base, label ++ "-owner");
     defer owner.close(t.io);
     return .{ try State.take(book, false), try State.take(owner, true) };
 }
@@ -317,7 +324,7 @@ fn sourceState(base: Dir, comptime label: []const u8) ![2]State {
 fn anchor(comptime Store: type, base: Dir, comptime label: []const u8, dbid: [32]u8, last: bool, generation: u64) !?Store.Cutoff {
     const book = try privateDir(base, label);
     defer book.close(t.io);
-    const owner = try privateDir(base, label ++ "-owner");
+    const owner = try custody(base, label ++ "-owner");
     defer owner.close(t.io);
     const data = try State.take(book, false);
     const proof = try State.take(owner, true);
@@ -346,9 +353,9 @@ fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !Store
     // Both source and both owner directories are closed. The parent
     // wrote real package files, never a pointer, token or selector hint.
     const a = t.allocator;
-    const package = try privateDir(base, "first-copy");
+    const package = try custody(base, "first-copy");
     defer package.close(t.io);
-    const other_package = try privateDir(base, "control-copy");
+    const other_package = try custody(base, "control-copy");
     defer other_package.close(t.io);
     const before = try State.package(package, false);
     const foreign = try State.package(other_package, false);
@@ -361,7 +368,7 @@ fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !Store
     try t.expect(frozen.receipt(47) == null and frozen.orderCents(12) == null and frozen.lineCents(7712, 1) == null);
     if (last) {
         try t.expect(control == null);
-        const complete = try privateDir(base, "third-copy");
+        const complete = try custody(base, "third-copy");
         defer complete.close(t.io);
         const stamps = try State.package(complete, true);
         var newest = try fresh.?.openPackage(t.io, a, complete, on);
@@ -470,13 +477,15 @@ fn Observer(comptime P: type, comptime Store: type) type {
             const files = blk: {
                 const book = try privateDir(base, label);
                 defer book.close(t.io);
-                const owner = try privateDir(base, label ++ "-owner");
+                const owner = try custody(base, label ++ "-owner");
                 defer owner.close(t.io);
                 break :blk try collect(scratch.allocator(), book, owner, &proof.expected);
             };
             std.mem.reverse(Store.BackupFile, files);
-            try base.createDir(t.io, name, .fromMode(0o700));
-            const destination = try privateDir(base, name);
+            const holder = try privateDir(base, vault);
+            defer holder.close(t.io);
+            try holder.createDir(t.io, name, .fromMode(0o700));
+            const destination = try privateDir(holder, name);
             defer destination.close(t.io);
             try t.expectError(error.Disabled, proof.exportPackage(t.io, a, destination, .{}, files));
             try t.expectError(error.IncompleteBackup, proof.openFiles(a, files[1..]));
@@ -501,7 +510,7 @@ fn Observer(comptime P: type, comptime Store: type) type {
         fn afterExit(self: *Self, base: Dir, comptime label: []const u8, stage: usize, comptime stale: bool) !void {
             const book = try privateDir(base, label);
             defer book.close(t.io);
-            const owner = try privateDir(base, label ++ "-owner");
+            const owner = try custody(base, label ++ "-owner");
             defer owner.close(t.io);
             const before = try State.take(book, false);
             const seals = try State.take(owner, true);
@@ -546,7 +555,131 @@ fn Observer(comptime P: type, comptime Store: type) type {
     };
 }
 
+fn receive(file: std.Io.File, out: []u8) !void {
+    var received: usize = 0;
+    while (received != out.len) {
+        const n = try file.readStreaming(t.io, &.{out[received..]});
+        if (n == 0) return error.ShortReport;
+        received += n;
+    }
+}
+
+// This process starts in the private custody area only. No original
+// volume, saved customer receipt, prebuilt view or expected packet hash
+// is passed to the reader. The only test input on stdin is the trusted
+// database identity from each customer's first acknowledged order.
+fn historyWorker(comptime Store: type) !void {
+    const a = t.allocator;
+    const root = Dir.cwd();
+    const mark = try read(root, "test-only");
+    defer a.free(mark);
+    try t.expectEqualStrings(marker, mark);
+    var primary: [32]u8 = undefined;
+    var other: [32]u8 = undefined;
+    try receive(.stdin(), &primary);
+    try receive(.stdin(), &other);
+    try t.expect(!std.meta.eql(primary, other));
+    const first_package = try privateDir(root, "first-copy");
+    defer first_package.close(t.io);
+    const last_package = try privateDir(root, "third-copy");
+    defer last_package.close(t.io);
+    const control_package = try privateDir(root, "control-copy");
+    defer control_package.close(t.io);
+    const original = try privateDir(root, "orders-owner");
+    defer original.close(t.io);
+    const alternate = try privateDir(root, "control-owner");
+    defer alternate.close(t.io);
+    const empty = try privateDir(root, "no-witness");
+    defer empty.close(t.io);
+    try t.expectError(error.Disabled, Store.openHistoricalPackage(t.io, a, original, first_package, .{}, primary, 1));
+    try t.expect(try Store.openHistoricalPackage(t.io, a, null, first_package, on, primary, 1) == .unverified);
+    try t.expect(try Store.openHistoricalPackage(t.io, a, empty, first_package, on, primary, 1) == .unverified);
+    try t.expect(try Store.openHistoricalPackage(t.io, a, alternate, first_package, on, primary, 1) == .unverified);
+    try t.expect(try Store.openHistoricalPackage(t.io, a, original, first_package, on, other, 1) == .unverified);
+    try t.expect(try Store.openHistoricalPackage(t.io, a, original, control_package, on, primary, 1) == .unverified);
+    try t.expect(try Store.openHistoricalPackage(t.io, a, original, last_package, on, primary, 2) == .unverified);
+    try t.expect(try Store.openHistoricalPackage(t.io, a, original, first_package, on, primary, 3) == .unverified);
+    var old = try Store.openHistoricalPackage(t.io, a, original, first_package, on, primary, 1);
+    defer old.deinit();
+    var third_cut = try Store.openHistoricalPackage(t.io, a, original, last_package, on, primary, 3);
+    defer third_cut.deinit();
+    var control = try Store.openHistoricalPackage(t.io, a, alternate, control_package, on, other, 1);
+    defer control.deinit();
+    try t.expect(old == .historical and third_cut == .historical and control == .historical);
+    const x = old.historical.read();
+    const y = third_cut.historical.read();
+    const z = control.historical.read();
+    try t.expectEqualDeep(x.receipt(1207).?, y.receipt(1207).?);
+    try t.expect(x.base.generation == 1 and x.receipts.len == 1 and x.receipt(47) == null and x.orderCents(12) == null);
+    try t.expect(x.orderCents(93017) == 420 and x.lineCents(93017, 1) == 500 and x.lineCents(93017, 2) == -80);
+    try t.expectEqual(other, z.base.database_sha);
+    try t.expect(z.base.generation == 1 and z.orderCents(93017) == 420 and z.lineCents(93017, 2) == -80);
+    try t.expectEqual(primary, y.base.database_sha);
+    try t.expect(y.base.generation == 3 and y.receipts.len == 3 and y.base.orders.rows == 3 and y.base.details.rows == 5);
+    try t.expect(y.orderCents(93017) == 420 and y.lineCents(93017, 1) == 500 and y.lineCents(93017, 2) == -80);
+    try t.expect(y.orderCents(12) == -137 and y.lineCents(12, 1) == -137);
+    try t.expect(y.orderCents(7712) == 250 and y.lineCents(7712, 1) == 300 and y.lineCents(7712, 2) == -50);
+    try t.expect(y.orderCents(43) == null and y.lineCents(7712, 3) == null and y.receipt(43) == null);
+    // Return every field to the observer for comparison with the saved
+    // test ledger. No authority, history or result is written to disk.
+    const report = try std.json.Stringify.valueAlloc(a, y.receipts, .{});
+    defer a.free(report);
+    try std.Io.File.stdout().writeStreamingAll(t.io, report);
+}
+
+fn packageStates(owner: Dir) ![3]State {
+    var result: [3]State = undefined;
+    for ([_][]const u8{ "first-copy", "control-copy", "third-copy" }, &result, 0..) |name, *out, i| {
+        const package = try privateDir(owner, name);
+        defer package.close(t.io);
+        out.* = try State.package(package, i == 2);
+    }
+    return result;
+}
+
+fn independentHistory(comptime P: type, base: Dir, exe: []const u8) !void {
+    const a = t.allocator;
+    const before = try sourceState(base, "orders");
+    const other = try sourceState(base, "control");
+    const ledger = [_]P.Receipt{
+        try retained(P, base, "orders-first.json"),
+        try retained(P, base, "orders-second.json"),
+        try retained(P, base, "orders-third.json"),
+    };
+    const control = try retained(P, base, "control-first.json");
+    const expected = try std.json.Stringify.valueAlloc(a, &ledger, .{});
+    defer a.free(expected);
+    const actual = try a.alloc(u8, expected.len);
+    defer a.free(actual);
+    const owner = try privateDir(base, vault);
+    defer owner.close(t.io);
+    const packages = try packageStates(owner);
+    var env = std.process.Environ.Map.init(a);
+    defer env.deinit();
+    try env.put("SA_DB_TEST_INPUT_MODE", history_mode);
+    var child = try std.process.spawn(t.io, .{ .argv = &.{exe}, .environ_map = &env, .cwd = .{ .dir = owner }, .stdin = .pipe, .stdout = .pipe });
+    const output = blk: {
+        const pipe = child.stdin.?;
+        defer {
+            pipe.close(t.io);
+            child.stdin = null;
+        }
+        try pipe.writeStreamingAll(t.io, &ledger[0].database_sha);
+        try pipe.writeStreamingAll(t.io, &control.database_sha);
+        break :blk child.stdout.?;
+    };
+    const received = receive(output, actual);
+    const term = try child.wait(t.io);
+    if (!term.success()) return error.HistoricalReaderFailed;
+    try received;
+    try t.expectEqualSlices(u8, expected, actual);
+    try t.expectEqualDeep(before, try sourceState(base, "orders"));
+    try t.expectEqualDeep(other, try sourceState(base, "control"));
+    try t.expectEqualDeep(packages, try packageStates(owner));
+}
+
 pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
+    if (std.mem.eql(u8, mode, history_mode)) return historyWorker(volume.ForOrder(P, init));
     if (!std.mem.eql(u8, mode, "volume-restart")) return worker(P, init, mode);
     var space = t.tmpDir(.{ .iterate = true });
     defer space.cleanup();
@@ -555,7 +688,11 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         const dir = try privateDir(space.dir, arena_name);
         defer dir.close(t.io);
         try write(dir, "test-only", marker);
-        for ([_][]const u8{ "orders", "orders-owner", "control", "control-owner", "no-witness" }) |leaf| try dir.createDir(t.io, leaf, .fromMode(0o700));
+        for ([_][]const u8{ "orders", "control", vault }) |leaf| try dir.createDir(t.io, leaf, .fromMode(0o700));
+        const owner = try privateDir(dir, vault);
+        defer owner.close(t.io);
+        try write(owner, "test-only", marker);
+        for ([_][]const u8{ "orders-owner", "control-owner", "no-witness" }) |leaf| try owner.createDir(t.io, leaf, .fromMode(0o700));
     }
     const exe = try std.process.executablePathAlloc(t.io, t.allocator);
     defer t.allocator.free(exe);
@@ -587,5 +724,8 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
             try Reader.exportCopy(dir, "orders", "third-copy", 3, &.{});
         }
     }
-    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; 3 read-only packages (4/4/7 raw files) reopened in fresh processes after closing sources; original directories unchanged; verified after releasing pins and inputs; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
+    const base = try privateDir(space.dir, arena_name);
+    defer base.close(t.io);
+    try independentHistory(P, base, exe);
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal volume processes + separate archive-only process (no volume inputs); g1 and g3 historical only, exact ledger and indexes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; 3 read-only packages (4/4/7 raw files) reopened in fresh processes after closing sources; original directories unchanged; verified after releasing pins and inputs; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
 }

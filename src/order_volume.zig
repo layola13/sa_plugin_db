@@ -531,12 +531,15 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 tail: Digest = @splat(0),
 
                 fn verify(self: *const @This(), current: Opened) !void {
-                    const head = current.tx.parent;
-                    for (self.slots, 0..) |slot, i| {
+                    try self.verifyRecords(current.tx.parent, current.capacity, self.slots.len);
+                }
+
+                fn verifyRecords(self: *const @This(), head: State.Head, capacity: u64, end: usize) !void {
+                    for (self.slots[0..end], 0..) |slot, i| {
                         const e = slot orelse continue;
                         if (i > head.records.len or !std.meta.eql(e.tip.database, head.base.database_sha))
                             return error.DifferentHistory;
-                        const selected = if (i == 0) digest(&try genesis(head.base.database_sha, current.capacity)) else head.records[i - 1].selected_sha;
+                        const selected = if (i == 0) digest(&try genesis(head.base.database_sha, capacity)) else head.records[i - 1].selected_sha;
                         if (!std.meta.eql(e.tip.sha, selected) or !std.meta.eql(e.history, handoff.history(head.records[0..i])))
                             return error.DifferentHistory;
                     }
@@ -564,13 +567,20 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             // record makes the whole handoff unavailable. Never fall back
             // to an earlier seal. At most 129 fixed-size records including g0.
             fn scan(self: Archive, a: Allocator, dbid: Digest) !List {
+                return scanOwner(self.owner, self.book.id, a, dbid);
+            }
+
+            // A live open always supplies the actual locked book identity.
+            // The historical reader instead checks the book label from the
+            // independent owner record. Never open a book by that label.
+            fn scanOwner(owner: Root, book_id: FileId, a: Allocator, dbid: Digest) !List {
                 var result: List = .{};
-                var it = self.owner.dir.iterate();
+                var it = owner.dir.iterate();
                 var buf: [48]u8 = undefined;
                 const start = "sa-order-v1.";
                 const end = ".closed";
                 var count: usize = 0;
-                while (try it.next(self.owner.io)) |entry| {
+                while (try it.next(owner.io)) |entry| {
                     count += 1;
                     const leaf = entry.name;
                     if (count > max_rows + 1 or entry.kind != .file or leaf.len <= start.len + end.len or leaf.len > start.len + end.len + 3 or
@@ -579,12 +589,12 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                     if (g > max_rows or result.slots[g] != null) return error.UnverifiedOwnerRecord;
                     const canonical = try handoff.name(&buf, g);
                     if (!std.mem.eql(u8, canonical, leaf)) return error.UnverifiedOwnerRecord;
-                    const raw = try self.owner.read(a, canonical, handoff.size, null);
+                    const raw = try owner.read(a, canonical, handoff.size, null);
                     if (raw.len != handoff.size) return error.UnverifiedOwnerRecord;
                     const tip = try Tip.decode(raw[80..160]);
                     if (tip.ordinal != g or !std.meta.eql(tip.database, dbid)) return error.UnverifiedOwnerRecord;
                     const chain = raw[160..192].*;
-                    const expected = handoff.encode(self.book.id, self.owner.id, tip.encode(), chain, raw[192..224].*);
+                    const expected = handoff.encode(book_id, owner.id, tip.encode(), chain, raw[192..224].*);
                     if (!std.mem.eql(u8, raw, &expected)) return error.UnverifiedOwnerRecord;
                     result.slots[g] = .{ .tip = tip, .history = chain, .previous = raw[192..224].*, .checksum = raw[224..256].*, .raw = raw };
                 }
@@ -921,12 +931,12 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 return .{ .status = status, .view = try actual.retain(allocator) };
             }
 
-            fn packageRoot(self: *const Cutoff, io: Io, directory: Dir, options: Options, comptime mode: std.Io.File.Lock) !Root {
+            fn packageRoot(source: Source, io: Io, directory: Dir, options: Options, comptime mode: std.Io.File.Lock) !Root {
                 var root = try Root.acquire(io, directory, options, mode);
                 errdefer root.release();
                 try handoff.requirePrivate(root.dir.handle);
-                if (linux.geteuid() != self.source.uid) return error.InvalidOwner;
-                for ([_]FileId{ self.source.book, self.source.archive }) |original| {
+                if (linux.geteuid() != source.uid) return error.InvalidOwner;
+                for ([_]FileId{ source.book, source.archive }) |original| {
                     if (root.id.device_major == original.device_major and root.id.device_minor == original.device_minor and
                         root.id.inode == original.inode) return error.InvalidOwner;
                 }
@@ -935,14 +945,14 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 return root;
             }
 
-            fn checkCount(self: *const Cutoff, root: Root) !void {
+            fn checkCount(root: Root, expected: usize) !void {
                 var it = root.dir.iterate();
                 var n: usize = 0;
                 while (try it.next(root.io)) |entry| {
                     n += 1;
-                    if (entry.kind != .file or n > self.expected.members.len) return error.DifferentBackup;
+                    if (entry.kind != .file or n > expected) return error.DifferentBackup;
                 }
-                if (n != self.expected.members.len) return error.IncompleteBackup;
+                if (n != expected) return error.IncompleteBackup;
             }
 
             // One owner-provisioned, empty, private directory per export.
@@ -958,7 +968,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                     .different => return error.DifferentBackup,
                     .current_at_pin, .historical_at_pin => {},
                 }
-                const root = try self.packageRoot(io, directory, options, .exclusive);
+                const root = try packageRoot(self.source, io, directory, options, .exclusive);
                 defer root.release();
                 try root.requireEmpty();
                 const members = self.expected.members;
@@ -976,7 +986,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                         break;
                     } else return error.IncompleteBackup;
                 }
-                try self.checkCount(root);
+                try checkCount(root, self.expected.members.len);
                 try sync(root.dir.handle);
             }
 
@@ -984,9 +994,9 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             // every domain, name, byte bound and expected hash. No live
             // source is accessed. Return only a detached, read-only view.
             pub fn openPackage(self: *const Cutoff, io: Io, allocator: Allocator, directory: Dir, options: Options) !Detached {
-                const root = try self.packageRoot(io, directory, options, .shared);
+                const root = try packageRoot(self.source, io, directory, options, .shared);
                 defer root.release();
-                try self.checkCount(root);
+                try checkCount(root, self.expected.members.len);
                 var arena = std.heap.ArenaAllocator.init(allocator);
                 defer arena.deinit();
                 const a = arena.allocator();
@@ -1008,6 +1018,94 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 self.* = undefined;
             }
         };
+
+        // With no source volume there is no notion of latest, authority to
+        // append, or inference about delivery. Even the last known seal
+        // can establish only the explicitly requested historical selection.
+        pub const ArchivedRead = union(enum) {
+            unverified,
+            historical: Tx.Held,
+
+            pub fn deinit(self: *ArchivedRead) void {
+                if (self.* == .historical) self.historical.deinit();
+                self.* = undefined;
+            }
+        };
+
+        // Supply the original private owner directory and expected database
+        // ID independently of the package. An archive inside the package, a
+        // copied set of seals, or an unauthenticated head is not that trust.
+        pub fn openHistoricalPackage(io: Io, allocator: Allocator, evidence: ?Dir, package: Dir, options: Options, database: Digest, generation: u64) !ArchivedRead {
+            if (options.mode != .linux_order_v1) return error.Disabled;
+            if (generation > max_rows) return .unverified;
+            const held = historicalRead(io, allocator, evidence orelse return .unverified, package, options, database, @intCast(generation)) catch |err| switch (err) {
+                error.Busy, error.OutOfMemory, error.Canceled => return err,
+                else => return .unverified,
+            };
+            return .{ .historical = held };
+        }
+
+        fn historicalRead(io: Io, allocator: Allocator, evidence: Dir, package: Dir, options: Options, database: Digest, ordinal: usize) !Tx.Held {
+            var owner = try Root.acquire(io, evidence, options, .shared);
+            defer owner.release();
+            try handoff.requirePrivate(owner.dir.handle);
+            owner.owner_only = true;
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var buf: [48]u8 = undefined;
+            // This label is data from the *original* owner, not a borrowed
+            // root or a substitute for a live volume. Check the full seal
+            // chain against that one label and the actual archive handle.
+            const raw = try owner.read(a, try handoff.name(&buf, ordinal), handoff.size, null);
+            if (raw.len != handoff.size or word(raw, 16) > std.math.maxInt(u32) or word(raw, 24) > std.math.maxInt(u32))
+                return error.UnverifiedOwnerRecord;
+            const book: FileId = .{
+                .device_major = @intCast(word(raw, 16)),
+                .device_minor = @intCast(word(raw, 24)),
+                .mount = word(raw, 32),
+                .inode = word(raw, 40),
+            };
+            if (std.meta.eql(book, owner.id)) return error.UnverifiedOwnerRecord;
+            const list = try Archive.scanOwner(owner, book, a, database);
+            const seal = list.slots[ordinal] orelse return error.UnverifiedOwnerRecord;
+            if (!std.mem.eql(u8, raw, seal.raw)) return error.UnverifiedOwnerRecord;
+            const source = Cutoff.Source{ .uid = linux.geteuid(), .book = book, .archive = owner.id };
+            const root = try Cutoff.packageRoot(source, io, package, options, .shared);
+            defer root.release();
+            const included = list.slots[0 .. ordinal + 1];
+            var member_count: usize = ordinal + 2; // head and packets 0..ordinal
+            for (included) |entry| {
+                if (entry != null) member_count += 1;
+            }
+            try Cutoff.checkCount(root, member_count);
+            const selected = try root.read(a, head_name, 80, null);
+            if (!std.mem.eql(u8, selected, seal.raw[80..160])) return error.DifferentBackup;
+            for (included, 0..) |slot, i| {
+                const entry = slot orelse continue;
+                const bytes = try root.read(a, try handoff.name(&buf, i), handoff.size, null);
+                if (!std.mem.eql(u8, bytes, entry.raw)) return error.DifferentBackup;
+            }
+
+            // Authenticate each actual member before relying on its parent
+            // link. Only then run the normal forward native decoder, using
+            // those exact bytes and the independently selected tip. No
+            // caller-provided lookup digest or physical source is involved.
+            const packets = try a.alloc(BackupFile, ordinal + 1);
+            var expected = seal.tip.sha;
+            var n = packets.len;
+            while (n != 0) {
+                n -= 1;
+                const leaf = try a.dupe(u8, try member(&buf, n));
+                const bytes = try root.read(a, leaf, max_packet, null);
+                if (bytes.len < prefix or !std.meta.eql(digest(bytes), expected)) return error.DifferentBackup;
+                packets[n] = .{ .source = .book, .leaf = leaf, .bytes = bytes };
+                expected = bytes[40..72].*;
+            }
+            const chain = try decodeChain(a, PacketInput{ .files = packets }, seal.tip, null, null);
+            try list.verifyRecords(chain.tx.parent, chain.capacity, included.len);
+            return chain.tx.read().retain(allocator);
+        }
 
         // A new process needs no earlier in-memory Backup. The owner must
         // name an ACTUAL closed generation of the specified original book.
