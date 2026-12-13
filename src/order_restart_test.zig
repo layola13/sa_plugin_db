@@ -106,6 +106,18 @@ fn inventory(comptime Store: type, book: Dir, owner: Dir, other: Dir, backup: *c
     std.mem.reverse(Store.BackupFile, files);
     try t.expect(backup.checkFiles(files) == .matched);
     try t.expect(backup.checkFiles(files[1..]) == .incomplete);
+    // Decode the full generation-three package as well as the earlier
+    // cutoff. Its physical generation order differs from the file order.
+    if (last) {
+        var pin = (try Store.pinCutoff(t.io, t.allocator, book, owner, on, backup.read().base.database_sha, 3)) orelse return error.MissingProof;
+        defer pin.deinit();
+        var detached = try pin.openFiles(t.allocator, files);
+        defer detached.deinit();
+        try t.expect(detached.status == .current_at_pin);
+        try t.expectEqualDeep(backup.read(), detached.read());
+        try t.expect(detached.read().orderCents(12) == -137);
+        try t.expect(detached.read().lineCents(7712, 2) == -50);
+    }
     // Two real, equal-length generation-one packets with the same
     // customer rows from two separate normal books are not interchangeable.
     const foreign = try read(other, names[2]);
@@ -286,7 +298,7 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
     try t.expectEqual(if (alternate) @as(usize, 1) else 2, try count(owner));
 }
 // Only the four original, unmodified files of each first close flow
-// through the test pipe. No checksum, pointer, Boundary or authorization
+// through the test pipe. No extra digest, pointer, Boundary or authority
 // from the old observer is passed to this process.
 fn firstFiles(comptime Store: type, a: std.mem.Allocator) ![4]Store.BackupFile {
     const names = [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.1.closed" };
@@ -325,7 +337,7 @@ fn anchor(comptime Store: type, base: Dir, comptime label: []const u8, dbid: [32
     return result;
 }
 
-fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !void {
+fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !Store.Detached {
     const sale = try retained(P, base, "orders-first.json");
     const other = try retained(P, base, "control-first.json");
     var proof = (try anchor(Store, base, "orders", sale.database_sha, last)) orelse return error.MissingProof;
@@ -339,6 +351,8 @@ fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !void 
     const foreign = try firstFiles(Store, scratch.allocator());
     try t.expect(proof.authenticate(&foreign) == .different);
     try t.expect(proof.authenticate(files[1..]) == .incomplete);
+    try t.expectError(error.DifferentBackup, proof.openFiles(t.allocator, &foreign));
+    try t.expectError(error.IncompleteBackup, proof.openFiles(t.allocator, files[1..]));
     const frozen = proof.expected.read();
     try t.expectEqualDeep(sale, frozen.receipt(1207).?);
     try t.expect(frozen.base.generation == 1 and frozen.receipts.len == 1 and frozen.orderCents(93017) == 420);
@@ -354,6 +368,7 @@ fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !void 
         try t.expect(control.?.authenticate(&foreign) == .current_at_pin);
         try t.expect(proof.later.len == 0 and control.?.later.len == 0);
     }
+    return proof.openFiles(t.allocator, &files);
 }
 
 fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
@@ -364,7 +379,20 @@ fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
     defer t.allocator.free(mark);
     try t.expectEqualStrings(marker, mark);
     const Store = volume.ForOrder(P, init);
-    if (!std.mem.eql(u8, stage, first)) try offline(P, Store, base, std.mem.eql(u8, stage, third));
+    if (!std.mem.eql(u8, stage, first)) {
+        const last = std.mem.eql(u8, stage, third);
+        var detached = try offline(P, Store, base, last);
+        defer detached.deinit();
+        // The source anchor and all raw input buffers were released by
+        // offline(). Read the decoded result, not the source comparison.
+        const view = detached.read();
+        const first_record = try retained(P, base, "orders-first.json");
+        try t.expect(if (last) detached.status == .historical_at_pin else detached.status == .current_at_pin);
+        try t.expectEqualDeep(first_record, view.receipt(1207).?);
+        try t.expect(view.base.generation == 1 and view.receipts.len == 1 and view.base.orders.rows == 1 and view.base.details.rows == 2);
+        try t.expect(view.orderCents(93017) == 420 and view.lineCents(93017, 1) == 500 and view.lineCents(93017, 2) == -80);
+        try t.expect(view.receipt(47) == null and view.orderCents(12) == null and view.lineCents(7712, 1) == null);
+    }
     try fixture(P, Store, base, stage, false);
     try fixture(P, Store, base, stage, true);
     var pid: [24]u8 = undefined;
@@ -497,5 +525,5 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         try orders.afterExit(dir, "orders", i, false);
         try control.afterExit(dir, "control", i, true);
     }
-    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; fresh offline cutoff pins verified after closing source handles; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; detached backup decoded after closing sources; verified after releasing pins and inputs; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
 }

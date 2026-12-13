@@ -282,9 +282,22 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         // The new packet still gets a full independent decode both staged
         // and selected. All opens, observations and retries start cold.
         fn decode(a: Allocator, root: Root, tip: Tip, expected: ?FileId, prior: ?*const Opened) !Opened {
+            if (prior) |old| if (!std.meta.eql(old.root, root.id)) return error.DifferentHistory;
+            const chain = try decodeChain(a, root, tip, expected, prior);
+            return .{ .tx = chain.tx, .capacity = chain.capacity, .root = root.id, .packets = chain.packets };
+        }
+
+        // No physical identity or writer authority is assigned to a
+        // detached packet chain. Only decode() above can return Opened.
+        const Chain = struct { tx: Tx, capacity: u64, packets: []const []const u8 };
+
+        fn decodeChain(a: Allocator, source: anytype, tip: Tip, expected: ?FileId, prior: ?*const Opened) !Chain {
+            if (comptime @TypeOf(source) != Root) {
+                if (expected != null or prior != null) return error.InvalidMember;
+            }
             if (tip.ordinal > max_rows) return error.InvalidCapacity;
             var buf: [48]u8 = undefined;
-            const seed = try root.read(a, try member(&buf, 0), prefix, if (tip.ordinal == 0) expected else null);
+            const seed = try source.read(a, try member(&buf, 0), prefix, if (tip.ordinal == 0) expected else null);
             if (seed.len != prefix) return error.InvalidMember;
             const capacity = word(seed, 240);
             const canonical = try genesis(tip.database, capacity);
@@ -303,13 +316,13 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 const n = old.packets.len;
                 // Only the unchanged parent or its one new member is a
                 // legal second read. Never skip expected-member identity.
-                if (!std.meta.eql(old.root, root.id) or old.capacity != capacity or
+                if (old.capacity != capacity or
                     !std.meta.eql(old.tx.parent.base.database_sha, tip.database) or
                     n != old.tx.parent.base.generation or n != old.tx.parent.records.len or
                     n + @as(usize, @intFromBool(expected != null)) != records.len)
                     return error.DifferentHistory;
                 for (old.packets, 1..) |verified, i| {
-                    const actual = try root.read(a, try member(&buf, i), max_packet, null);
+                    const actual = try source.read(a, try member(&buf, i), max_packet, null);
                     if (!std.mem.eql(u8, verified, actual)) return error.DifferentMember;
                 }
                 @memcpy(packets[0..n], old.packets);
@@ -322,7 +335,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 .details = try capture(a, true, base, &empty, &.{}),
             });
             for (records[start..], start + 1..) |*entry, g| {
-                const raw = try root.read(a, try member(&buf, g), max_packet, if (g == tip.ordinal) expected else null);
+                const raw = try source.read(a, try member(&buf, g), max_packet, if (g == tip.ordinal) expected else null);
                 packets[g - 1] = raw;
                 if (raw.len < prefix or word(raw, 136) != g or word(raw, 144) > max_rows or
                     !std.mem.eql(u8, raw[0..40], canonical[0..40]) or
@@ -359,7 +372,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 tx = try Tx.bind(.{ .base = next, .records = records[0..g] }, pair);
             }
             if (!std.meta.eql(tx.parent.base.selected_sha, tip.sha)) return error.DifferentSelection;
-            return .{ .tx = tx, .capacity = capacity, .root = root.id, .packets = packets };
+            return .{ .tx = tx, .capacity = capacity, .packets = packets };
         }
         pub fn create(io: Io, allocator: Allocator, directory: Dir, options: Options, capacity: u64) !Boundary {
             const root = try Root.acquire(io, directory, options, .exclusive);
@@ -817,6 +830,36 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             };
         }
 
+        // Labels are matched in memory only, after authentication of
+        // the ENTIRE supplied set. Never consult a volume for missing data.
+        const PacketInput = struct {
+            files: []const BackupFile,
+
+            fn read(self: PacketInput, _: Allocator, key: []const u8, bound: usize, expected: ?FileId) ![]const u8 {
+                if (expected != null) return error.InvalidMember;
+                for (self.files) |file| {
+                    if (file.source != .book or !std.mem.eql(u8, file.leaf, key)) continue;
+                    if (file.bytes.len > bound) return error.InvalidMember;
+                    return file.bytes;
+                }
+                return error.MissingMember;
+            }
+        };
+
+        pub const Detached = struct {
+            const Status = enum { current_at_pin, historical_at_pin };
+            status: Status,
+            view: Tx.Held,
+
+            pub fn read(self: *const Detached) Tx.View {
+                return self.view.read();
+            }
+            pub fn deinit(self: *Detached) void {
+                self.view.deinit();
+                self.* = undefined;
+            }
+        };
+
         // A same-owner, read-only anchor sourced exclusively from the
         // original volume and its independent close archive. Not a new
         // persistent token. The caller can close BOTH source directories
@@ -834,6 +877,39 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                     .different => .different,
                     .matched => if (self.later.len == 0) .current_at_pin else .historical_at_pin,
                 };
+            }
+
+            // Borrow immutable bytes only until return. Decode exactly
+            // those bytes, including every native index and receipt. The
+            // retained source view is an oracle, never an input or fallback
+            // to the decoder. The result outlives both it and the package.
+            pub fn openFiles(self: *const Cutoff, allocator: Allocator, files: []const BackupFile) !Detached {
+                const status: Detached.Status = switch (self.authenticate(files)) {
+                    .incomplete => return error.IncompleteBackup,
+                    .different => return error.DifferentBackup,
+                    .current_at_pin => .current_at_pin,
+                    .historical_at_pin => .historical_at_pin,
+                };
+                var arena = std.heap.ArenaAllocator.init(allocator);
+                defer arena.deinit();
+                const a = arena.allocator();
+                const input = PacketInput{ .files = files };
+                const tip = try Tip.decode(try input.read(a, head_name, 80, null));
+                const chain = try decodeChain(a, input, tip, null, null);
+                const expected = self.expected.read();
+                const actual = chain.tx.read();
+                if (chain.capacity != self.expected.capacity) return error.DifferentBackup;
+                try expected.head().requireSame(actual.head());
+                inline for (.{ "orders", "details" }) |name| {
+                    const src = @field(expected, name);
+                    const got = @field(actual, name);
+                    if (src.columns.len != got.columns.len or !std.mem.eql(u8, src.index, got.index))
+                        return error.DifferentBackup;
+                    for (src.columns, got.columns) |left, right| {
+                        if (!std.mem.eql(u8, left.bytes, right.bytes)) return error.DifferentBackup;
+                    }
+                }
+                return .{ .status = status, .view = try actual.retain(allocator) };
             }
 
             pub fn deinit(self: *Cutoff) void {
