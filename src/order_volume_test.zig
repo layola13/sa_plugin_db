@@ -204,6 +204,9 @@ pub fn append(comptime P: type, comptime init: type) !void {
     try t.expect(held.read().orderCents(12) == null and held.read().lineCents(12, 1) == null);
     try t.expect(held.read().chosen(47) == null and held.read().receipts.len == 1);
     try fullDetails(P, init);
+    for ([_]Race{ .same, .conflict, .distinct }) |race| {
+        for ([_]Schedule{ .left, .right, .together }) |when| try contend(P, Store, race, when);
+    }
 }
 
 // The detail capacity is independent of the number of retained requests.
@@ -249,4 +252,150 @@ fn fullDetails(comptime P: type, comptime init: type) !void {
     try t.expect(view.lineCents(88, 1) == null);
     try t.expectEqual(head, try fingerprint(dir, "sa-order-v1.head"));
     try t.expectEqual(4, try count(dir));
+}
+
+const Race = enum { same, conflict, distinct };
+const Schedule = enum { left, right, together };
+
+// Real independent opens by two workers of the same authorized native
+// owner. Events order normal entry only. No callbacks in the commit path.
+fn contend(comptime P: type, comptime Store: type, shape: Race, order: Schedule) !void {
+    const Cursor = Store.WriterCursor;
+    const Event = std.Io.Event;
+    const Worker = struct {
+        cursor: *Cursor,
+        dir: std.Io.Dir,
+        number: u64,
+        parts: []const P.Part,
+        ready: Event = .unset,
+        start: *Event,
+        done: Event = .unset,
+        answer: anyerror!Store.Result = error.NotStarted,
+
+        fn run(self: *@This()) void {
+            self.ready.set(t.io);
+            self.start.waitUncancelable(t.io);
+            self.answer = self.cursor.advance(t.io, t.allocator, self.dir, enabled, self.number, self.parts);
+            self.done.set(t.io);
+        }
+    };
+    const a = t.allocator;
+    var scratch = t.tmpDir(.{ .iterate = true });
+    defer scratch.cleanup();
+    const seed = try Store.create(t.io, a, scratch.dir, enabled, 4);
+    var cursor = Cursor.initFromSync(seed);
+    const control = [_]P.Part{
+        .{ .order = .{ .id = 222, .total = 10 } },
+        .{ .line = .{ .order = 222, .number = 1, .cents = 10 } },
+    };
+    {
+        const dir = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
+        defer dir.close(t.io);
+        const shared: std.Io.File = .{ .handle = dir.handle, .flags = .{ .nonblocking = false } };
+        try t.expect(try shared.tryLock(t.io, .shared));
+        try t.expectError(error.Busy, cursor.advance(t.io, a, scratch.dir, enabled, 42, &control));
+        try t.expect(!cursor.stopped);
+        try t.expectEqual(2, try count(dir));
+    }
+    const keeper = (try cursor.advance(t.io, a, scratch.dir, enabled, 42, &control)).published;
+    // An ordinary duplicate business key is rejected before staging and
+    // does not prevent two other, legitimate submissions.
+    try t.expectError(error.ConstraintViolation, cursor.advance(t.io, a, scratch.dir, enabled, 43, &control));
+    try t.expect(!cursor.stopped);
+    try t.expect(try cursor.inspectRequest(t.io, a, scratch.dir, enabled, 43) == .absent_at_boundary);
+    try t.expectEqual(3, try count(scratch.dir));
+    var held = try Store.observe(t.io, a, scratch.dir, enabled, seed.database());
+    defer held.deinit();
+    const left = [_]P.Part{
+        .{ .order = .{ .id = 101, .total = 625 } },
+        .{ .line = .{ .order = 101, .number = 1, .cents = 700 } },
+        .{ .line = .{ .order = 101, .number = 2, .cents = -75 } },
+    };
+    var other = [_]P.Part{ left[2], left[0], left[1] };
+    if (shape == .conflict) {
+        other[0].line.cents = -95;
+        other[2].line.cents = 720;
+    }
+    const second = [_]P.Part{
+        .{ .order = .{ .id = 15, .total = -100 } },
+        .{ .line = .{ .order = 15, .number = 1, .cents = -100 } },
+    };
+    const x = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
+    defer x.close(t.io);
+    const y = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
+    defer y.close(t.io);
+    var starts = [_]Event{ .unset, .unset };
+    var workers = [_]Worker{
+        .{ .cursor = &cursor, .dir = x, .number = 31, .parts = &left, .start = &starts[0] },
+        .{ .cursor = &cursor, .dir = y, .number = if (shape == .distinct) 27 else 31, .parts = if (shape == .distinct) &second else &other, .start = &starts[if (order == .together) 0 else 1] },
+    };
+    {
+        const first = try std.Thread.spawn(.{}, Worker.run, .{&workers[0]});
+        defer {
+            starts[0].set(t.io);
+            first.join();
+        }
+        const last = try std.Thread.spawn(.{}, Worker.run, .{&workers[1]});
+        defer {
+            starts[1].set(t.io);
+            last.join();
+        }
+        for (&workers) |*worker| worker.ready.waitUncancelable(t.io);
+        if (order == .together) starts[0].set(t.io) else {
+            const early: usize = if (order == .left) 0 else 1;
+            starts[early].set(t.io);
+            workers[early].done.waitUncancelable(t.io);
+            starts[1 - early].set(t.io);
+        }
+    }
+    const answers = [_]Store.Result{ try workers[0].answer, try workers[1].answer };
+    const first: usize = if (answers[0] == .published and answers[0].published.chosen.record.generation == 2) 0 else 1;
+    const latest = answers[first].published;
+    try t.expectEqual(2, latest.chosen.record.generation);
+    if (order != .together) try t.expectEqual(order == .left, first == 0);
+    const other_result = answers[1 - first];
+    switch (shape) {
+        .same => try t.expectEqualDeep(latest.chosen, other_result.original.proof.chosen),
+        .conflict => try t.expect(other_result == .conflict),
+        .distinct => try t.expectEqual(3, other_result.published.chosen.record.generation),
+    }
+    const rows: usize = if (shape == .distinct) 3 else 2;
+    const old = held.read();
+    try t.expect(old.orderCents(222) == 10 and old.lineCents(222, 1) == 10 and old.orderCents(101) == null and old.orderCents(15) == null);
+    try t.expectEqualDeep(keeper.chosen, old.chosen(42).?);
+    // A stale copy must not refresh itself by reading the selected head.
+    var earlier = Cursor.initFromSync(keeper.boundary);
+    try t.expect(try earlier.advance(t.io, a, scratch.dir, enabled, 31, &left) == .unconfirmed);
+    try t.expect(earlier.stopped and try earlier.inspectRequest(t.io, a, scratch.dir, enabled, 31) == .selected);
+    try t.expect(try earlier.inspectRequest(t.io, a, scratch.dir, enabled, 42) == .covered);
+    try t.expect(try earlier.advance(t.io, a, scratch.dir, enabled, 27, &second) == .unconfirmed);
+    for (0..2) |_| {
+        const dir = try scratch.dir.openDir(t.io, ".", .{ .iterate = true });
+        defer dir.close(t.io);
+        var fresh = try Store.observe(t.io, a, dir, enabled, seed.database());
+        defer fresh.deinit();
+        const view = fresh.read();
+        try t.expectEqual(rows, view.base.generation);
+        try t.expectEqual(rows, view.base.orders.rows);
+        try t.expectEqual(rows + 1, view.base.details.rows);
+        try t.expectEqual(rows, view.receipts.len);
+        try t.expectEqualDeep(keeper.chosen, view.chosen(42).?);
+        try t.expect(view.orderCents(222) == 10 and view.lineCents(222, 1) == 10);
+        try t.expect(view.orderCents(101) == 625);
+        const cents: i64 = if (shape == .conflict and first == 1) 720 else 700;
+        try t.expect(view.lineCents(101, 1) == cents and view.lineCents(101, 2) == 625 - cents);
+        if (shape == .distinct) {
+            try t.expect(view.orderCents(15) == -100 and view.lineCents(15, 1) == -100);
+        } else try t.expect(view.orderCents(15) == null and view.lineCents(15, 1) == null);
+        for (answers) |answer| {
+            if (answer != .published) continue;
+            const chosen = answer.published.chosen;
+            const request = chosen.record.request.number;
+            try t.expectEqualDeep(chosen, view.chosen(request).?);
+            const known = try cursor.inspectRequest(t.io, a, dir, enabled, request);
+            try t.expectEqualDeep(chosen, known.covered);
+        }
+        try t.expect(try cursor.inspectRequest(t.io, a, dir, enabled, 99) == .absent_at_boundary);
+        try t.expectEqual(rows + 2, try count(dir));
+    }
 }

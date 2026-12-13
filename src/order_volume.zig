@@ -421,6 +421,51 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             uncertain,
         };
 
+        // One cursor inside the existing trusted owner. Keep its address
+        // stable while in use. It owns no directory, allocator or authority;
+        // every operation still borrows and locks the actual original root.
+        // Serialize the handoff of a newly synced boundary to the next
+        // same-owner submitter. No resubmission if a handoff is uncertain.
+        pub const WriterCursor = struct {
+            mutex: Io.Mutex = .init,
+            last: Boundary,
+            stopped: bool = false,
+
+            pub fn initFromSync(boundary: Boundary) WriterCursor {
+                return .{ .last = boundary };
+            }
+
+            // The previously synchronized prefix is still useful when
+            // stopped; querying it cannot authorize a later advance.
+            pub fn inspectRequest(self: *WriterCursor, io: Io, allocator: Allocator, directory: Dir, options: Options, id: u64) !Observation {
+                try self.mutex.lock(io);
+                defer self.mutex.unlock(io);
+                return inspect(io, allocator, directory, options, self.last.database(), self.last, id);
+            }
+
+            pub fn advance(self: *WriterCursor, io: Io, allocator: Allocator, directory: Dir, options: Options, id: u64, parts: []const P.Part) !Result {
+                if (options.mode != .linux_order_v1) return error.Disabled;
+                try self.mutex.lock(io);
+                defer self.mutex.unlock(io);
+                if (self.stopped) return .unconfirmed;
+                const answer = submit(io, allocator, directory, options, self.last, id, parts) catch |err| {
+                    // The input/constraint checks and busy lock
+                    // precede staging. Other errors stop this cursor.
+                    switch (err) {
+                        error.Busy, error.DifferentDatabase, error.ConstraintViolation, error.OutsidePlan => {},
+                        else => self.stopped = true,
+                    }
+                    return err;
+                };
+                switch (answer) {
+                    .published => |value| self.last = value.boundary,
+                    .uncertain, .unconfirmed => self.stopped = true,
+                    .original, .full, .conflict => {},
+                }
+                return answer;
+            }
+        };
+
         // There is no separate "finish" call for another owner to race.
         // An ambiguous handoff cannot possibly return a published result.
         fn confirm(a: Allocator, root: Root, tip: Tip, head: FileId, packet: FileId, awaiting: *Flow.AwaitingSelection) !Result {
@@ -466,6 +511,12 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             var prepared = try Flow.Prepared.begin(tx.parent, tx.parent, candidate);
             const bytes = try encode(a, prepared.step, current, candidate);
             const tip: Tip = .{ .database = parent.database, .ordinal = prepared.step.generation, .sha = digest(bytes) };
+            // Once staging starts, even a local error must not return an
+            // ordinary validation refusal to a writer waiting on the cursor.
+            return stageAndSelect(a, root, parent, &prepared, tip, bytes) catch .uncertain;
+        }
+
+        fn stageAndSelect(a: Allocator, root: Root, parent: Tip, prepared: *Flow.Prepared, tip: Tip, bytes: []const u8) !Result {
             const intent = prepared.step.bind(tip.sha);
             var buf: [48]u8 = undefined;
             const packet = try root.writeFresh(try member(&buf, tip.ordinal), bytes);
@@ -476,8 +527,8 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             if (!std.meta.eql(still, parent)) return error.StaleParent;
             const before = try load(a, root, still, null);
             var awaiting = try prepared.beforeSwitch(before.tx.parent);
-            root.dir.rename(pending_name, root.dir, head_name, io) catch return .uncertain;
-            return confirm(a, root, tip, head, packet, &awaiting) catch .uncertain;
+            try root.dir.rename(pending_name, root.dir, head_name, root.io);
+            return confirm(a, root, tip, head, packet, &awaiting);
         }
     };
 }
