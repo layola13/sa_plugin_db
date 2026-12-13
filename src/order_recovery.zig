@@ -46,22 +46,29 @@ pub fn openBook(comptime P: type, comptime init: type, comptime Book: type, allo
     return Book.fromSelected(allocator, &selected);
 }
 
-pub fn openSnapshot(comptime P: type, comptime init: type, comptime Book: type, allocator: Allocator, root: Dir) !Book.Held {
+// The caller's existing arena pins the decoded selection for this session.
+// The commit path uses native metadata directly, not an imported memory book.
+pub fn openCurrent(comptime P: type, comptime init: type, comptime Tx: type, a: Allocator, root: Dir) !Tx {
+    const selected = try decode(P, init, a, root);
+    return selected.transaction(Tx);
+}
+
+pub fn openSnapshot(comptime P: type, comptime init: type, comptime Tx: type, allocator: Allocator, root: Dir) !Tx.Held {
     var scratch = std.heap.ArenaAllocator.init(allocator);
     defer scratch.deinit();
-    const selected = try decode(P, init, scratch.allocator(), root);
-    return Book.snapshotSelected(allocator, &selected);
+    const current = try openCurrent(P, init, Tx, scratch.allocator(), root);
+    return current.read().retain(allocator);
 }
 
 // Exactly one root and one borrowed current view. The observer gets no
 // coordinator, write API, directory, durable reply, or original receipt.
 // It must copy any data it wants to keep beyond the callback.
-pub fn inspect(comptime P: type, comptime init: type, comptime Book: type, allocator: Allocator, domain: Domain, root: Dir, prefix: ?TrustedPrefix(P), observer: anytype) !void {
+pub fn inspect(comptime P: type, comptime init: type, comptime Tx: type, allocator: Allocator, domain: Domain, root: Dir, prefix: ?TrustedPrefix(P), observer: anytype) !void {
     switch (domain) {
         .private_order_publisher_v1 => {},
     }
     const id = try identity(root);
-    var snapshot = try openSnapshot(P, init, Book, allocator, root);
+    var snapshot = try openSnapshot(P, init, Tx, allocator, root);
     defer snapshot.deinit();
     var scratch = std.heap.ArenaAllocator.init(allocator);
     defer scratch.deinit();

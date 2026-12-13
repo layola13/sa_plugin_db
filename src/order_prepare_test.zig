@@ -451,6 +451,37 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expect(unknown.lookup(8306).prior == .unavailable);
             try t.expectError(error.ReceiptUnavailable, unknown.advance(&follow));
 
+            // The native transaction itself needs no directory, synthetic
+            // metadata rebuild, coordinator or transport. Exercise both valid
+            // first histories before handing any pair to a publisher.
+            const Tx = @import("order_transaction.zig").ForOrder(P, header_source, detail_source);
+            try t.expectError(error.MissingHistory, Tx.bind(unknown, first.pair()));
+            try t.expectError(error.DifferentBase, Tx.bind(prior, final.pair()));
+            const opening = try Tx.bind(seed, base.pair());
+            const chosen = try Tx.bind(prior, first.pair());
+            const alternative = try Tx.bind(other_prior, first.pair());
+            const closed = try Tx.bind(complete, final.pair());
+            var prepared = try opening.prepare(t.allocator, 8305, &sale);
+            defer prepared.deinit();
+            try t.expect(prepared == .pending);
+            try t.expect(try prepared.pending.recheck(opening) == .candidate_current);
+            try t.expectEqualDeep(left.record, (try prepared.pending.recheck(closed)).chosen.record);
+            try t.expect(try prepared.pending.recheck(alternative) == .reprepare);
+            var same = try closed.prepare(t.allocator, 8305, &sale);
+            defer same.deinit();
+            try t.expectEqualDeep(left.record, same.chosen.record);
+            try t.expectError(error.RequestConflict, closed.prepare(t.allocator, 8305, &split));
+
+            var next_order = try chosen.prepare(t.allocator, 8306, &zero);
+            defer next_order.deinit();
+            try t.expectError(error.DifferentHistory, next_order.pending.recheck(alternative));
+            try t.expect(try next_order.pending.recheck(chosen) == .candidate_current);
+            try t.expectEqualDeep(follow.view.*, next_order.pending.pair.view.*);
+            try t.expectEqualDeep(next.record, (try next_order.pending.recheck(closed)).chosen.record);
+            try t.expect(chosen.read().orderCents(306) == null and chosen.read().lineCents(306, 1) == null);
+            try t.expect(closed.read().orderCents(306) == 0 and closed.read().lineCents(306, 1) == 0);
+            try t.expect(closed.read().orderCents(305) == 420 and closed.read().lineCents(305, 2) == -80);
+
             const later = try Fixture.make(a, expectedLedger(true, 1));
             try t.expectError(error.StaleParent, decision.verify(later.observation(8305, .checked_absent), &original));
             var sibling = base;
@@ -695,14 +726,14 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 try t.expect(inputs.lookup(8305).prior == .unavailable and inputs.lookup(8306).prior == .unavailable);
                 try t.expectError(error.ReceiptUnavailable, snapshot.image(proof, parts));
                 try t.expectError(error.ReceiptUnavailable, Book.fromSelected(t.allocator, &inputs));
-                try t.expectError(error.ReceiptUnavailable, Book.snapshotSelected(t.allocator, &inputs));
+                try t.expectError(error.ReceiptUnavailable, inputs.transaction(Book.Transaction));
                 try t.expectEqual(before, try snapshot.fingerprint(a));
                 return;
             }
             try t.expectEqualStrings("complete", mode);
             // Complete but independently supplied pins are not a root selection.
             try t.expectError(error.UnverifiedReceipt, Book.fromSelected(t.allocator, &inputs));
-            try t.expectError(error.UnverifiedReceipt, Book.snapshotSelected(t.allocator, &inputs));
+            try t.expectError(error.UnverifiedReceipt, inputs.transaction(Book.Transaction));
             try t.expect(proof.prior == .checked_absent);
             const seed = inputs.seed orelse return error.MissingFixture;
             const records = inputs.receipts orelse return error.MissingFixture;

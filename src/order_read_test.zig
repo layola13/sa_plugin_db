@@ -141,6 +141,15 @@ pub fn Captured(comptime P: type) type {
         parent: ?Snapshot(P) = null,
         selected: bool = false,
 
+        // Only the owner-selected adapter can admit a transaction. Neither
+        // a body-only view nor an independent fixture pin transfers that role.
+        pub fn transaction(self: *const @This(), comptime Tx: type) !Tx {
+            const records = self.receipts orelse return error.ReceiptUnavailable;
+            if (!self.selected or records.len == 0 or records.len > 3 or records.len != self.tip.base.generation)
+                return error.UnverifiedReceipt;
+            return Tx.bind(try self.head(), self.tip.pair());
+        }
+
         pub fn ownTip(self: *const @This(), allocator: std.mem.Allocator) !P.Candidate {
             const records = self.receipts orelse return error.ReceiptUnavailable;
             if (!self.selected or records.len == 0 or records.len != self.tip.base.generation)

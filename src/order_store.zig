@@ -133,26 +133,10 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
         // The trusted private decoder has validated the entire chain and
         // the one selected pair. Never substitute a memory-only root digest.
         const Captured = @import("order_read_test.zig").Captured(P);
-        fn checkedHead(selected: *const Captured) !Head {
-            const records = selected.receipts orelse return error.ReceiptUnavailable;
-            if (!selected.selected) return error.UnverifiedReceipt;
-            const base = selected.tip.base;
-            if (records.len == 0 or records.len > limit or base.generation != records.len) return error.UnverifiedReceipt;
-            if (!std.meta.eql(base.orders.schema_sha, hash(header)) or !std.meta.eql(base.details.schema_sha, hash(detail)))
-                return error.UnsupportedShape;
-            return .{ .base = base, .records = records };
-        }
-
-        // The decoder's complete chain (including the last native index
-        // check) is already pinned. Keep only selected bytes, not writable
-        // metadata or a coordinator with a submission capability.
-        pub fn snapshotSelected(allocator: Allocator, selected: *const Captured) !Held {
-            const head = try checkedHead(selected);
-            return Snapshot.borrowed(head, selected.tip.orders, selected.tip.details).retain(allocator);
-        }
+        pub const Transaction = @import("order_transaction.zig").ForOrder(P, header, detail);
 
         pub fn fromSelected(allocator: Allocator, selected: *const Captured) !*Self {
-            const head = try checkedHead(selected);
+            const head = (try selected.transaction(Transaction)).parent;
             const records = head.records;
             var image = try selected.ownTip(allocator);
             errdefer image.deinit();

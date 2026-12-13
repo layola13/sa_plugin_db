@@ -260,12 +260,12 @@ pub fn Evidence(comptime P: type) type {
 // Neither the directory owner nor the selected store can acknowledge a
 // submission alone. This session owns one held view for one request. The
 // root and its attached owner must remain valid through close.
-pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comptime Owner: type) type {
+pub fn ForStore(comptime P: type, comptime init: type, comptime Tx: type, comptime Owner: type) type {
     return struct {
         const Self = @This();
         const Proof = Evidence(P);
         pub const Result = union(enum) {
-            published: struct { proof: Proof.Durable, selected: Book.Held },
+            published: struct { proof: Proof.Durable, selected: Tx.Held },
             original: Proof.Original,
             historical: P.Chosen,
             busy,
@@ -284,7 +284,8 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
         allocator: Allocator,
         root: Dir,
         owner: Owner,
-        held: *Book,
+        decoded: std.heap.ArenaAllocator,
+        held: Tx,
         submitted: bool = false,
 
         pub fn open(allocator: Allocator, domain: recovery.Domain, root: Dir, owner: Owner) !Self {
@@ -292,13 +293,16 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
                 .private_order_publisher_v1 => {},
             }
             if (!std.meta.eql(try recovery.identity(root), owner.root)) return error.DifferentDirectory;
-            return .{ .allocator = allocator, .root = root, .owner = owner, .held = try recovery.openBook(P, init, Book, allocator, root) };
+            var decoded = std.heap.ArenaAllocator.init(allocator);
+            errdefer decoded.deinit();
+            const held = try recovery.openCurrent(P, init, Tx, decoded.allocator(), root);
+            return .{ .allocator = allocator, .root = root, .owner = owner, .decoded = decoded, .held = held };
         }
         pub fn close(self: *Self) void {
-            self.held.destroy();
+            self.decoded.deinit();
             self.* = undefined;
         }
-        pub fn read(self: *const Self) Book.View {
+        pub fn read(self: *const Self) Tx.View {
             return self.held.read();
         }
 
@@ -315,7 +319,7 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
         // happen under the same writer ownership, in that order.
         fn confirm(self: *const Self, a: Allocator, choice: Selection(P)) !Result {
             try self.owner.selected(self.root, choice.selector);
-            var next = try recovery.openSnapshot(P, init, Book, self.allocator, self.root);
+            var next = try recovery.openSnapshot(P, init, Tx, self.allocator, self.root);
             errdefer next.deinit();
             const view = next.read();
             try choice.placement.verify(view.head());
@@ -333,7 +337,7 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
             var scratch = std.heap.ArenaAllocator.init(self.allocator);
             defer scratch.deinit();
             const a = scratch.allocator();
-            var draft = self.held.prepareHeld(id, parts, .complete) catch |err| switch (err) {
+            var draft = self.held.prepare(self.allocator, id, parts) catch |err| switch (err) {
                 error.RequestConflict => return .conflict,
                 else => return err,
             };
@@ -341,10 +345,8 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
             // A selected match is readable during an ongoing publication.
             // It is not an original receipt until the owner confirms it.
             if (draft == .chosen) return self.existing(a, draft.chosen);
-            const candidate = self.held.forPublisher(&draft.pending) catch |err| switch (err) {
-                error.HistoryFull => return .full,
-                else => return err,
-            };
+            if (self.held.parent.records.len >= 3) return .full;
+            const candidate = &draft.pending.pair;
             const file = pinned.lock(t.io, self.root.handle, "PrivateOrderPair", .nonblocking) catch |err| switch (err) {
                 error.Locked => return .busy,
                 else => return err,
@@ -352,7 +354,7 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
             defer file.close(t.io);
             defer file.unlock(t.io);
             const current = try reader.openSelectedAt(P, init, a, self.root);
-            const checked = candidate.reconcile(current.lookup(id)) catch |err| switch (err) {
+            const checked = draft.pending.recheck(try current.transaction(Tx)) catch |err| switch (err) {
                 error.RequestConflict => return .conflict,
                 else => return err,
             };
@@ -361,9 +363,6 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
                 .reprepare => return .reprepare,
                 .candidate_current => {},
             }
-            // The held parent and writer's fresh observation must agree on
-            // request history too, even if all physical table bytes match.
-            try self.held.read().head().requireSame(try current.head());
             // Before creating any slot, prove the entire selected ancestry.
             for (current.receipts orelse return error.MissingHistory) |r| {
                 const prior = try Proof.verify(a, self.root, self.owner, .{ .record = r });
