@@ -661,8 +661,11 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         fn inventory(a: Allocator, closed: Archive.Closed, list: *const Archive.List) ![]const BackupMember {
             const tip = closed.seal.tip;
             const n = closed.opened.packets.len;
+            // A historical selection includes every actual handoff up
+            // to its independently requested seal, never a later one.
+            const seals = list.slots[0 .. n + 1];
             var count: usize = n + 2;
-            for (list.slots) |slot| {
+            for (seals) |slot| {
                 if (slot != null) count += 1;
             }
             const files = try a.alloc(BackupMember, count);
@@ -674,7 +677,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 files[g + 1] = .{ .role = .packet, .generation = g, .length = raw.len, .sha256 = digest(raw) };
             }
             var i = n + 2;
-            for (list.slots) |slot| {
+            for (seals) |slot| {
                 const seal = slot orelse continue;
                 // Hash the entire original seal including its checksum,
                 // not merely its 224-byte checksummed prefix.
@@ -798,16 +801,84 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             defer arena.deinit();
             var list: Archive.List = undefined;
             const closed = try archive.checkedClose(arena.allocator(), database, &list);
+            return .{ .confirmed = try detach(allocator, closed, &list) };
+        }
+
+        fn detach(allocator: Allocator, closed: Archive.Closed, list: *const Archive.List) !Backup {
             var held = try closed.opened.tx.read().retain(allocator);
             errdefer held.deinit();
-            const files = try inventory(held.arena.allocator(), closed, &list);
-            return .{ .confirmed = .{
+            const files = try inventory(held.arena.allocator(), closed, list);
+            return .{
                 .held = held,
                 .members = files,
                 .capacity = closed.opened.capacity,
                 .history_sha = closed.seal.history,
                 .seal_sha = closed.seal.checksum,
-            } };
+            };
+        }
+
+        // A same-owner, read-only anchor sourced exclusively from the
+        // original volume and its independent close archive. Not a new
+        // persistent token. The caller can close BOTH source directories
+        // before supplying any backup bytes; those bytes never choose a
+        // database, a generation or a verification key.
+        pub const Cutoff = struct {
+            expected: Backup,
+            later: []const P.Receipt,
+
+            pub const Match = enum { incomplete, different, current_at_pin, historical_at_pin };
+
+            pub fn authenticate(self: *const Cutoff, files: []const BackupFile) Match {
+                return switch (self.expected.checkFiles(files)) {
+                    .incomplete => .incomplete,
+                    .different => .different,
+                    .matched => if (self.later.len == 0) .current_at_pin else .historical_at_pin,
+                };
+            }
+
+            pub fn deinit(self: *Cutoff) void {
+                self.expected.deinit();
+                self.* = undefined;
+            }
+        };
+
+        // A new process needs no earlier in-memory Backup. The owner must
+        // name an ACTUAL closed generation of the specified original book.
+        // No nearest-generation or last-readable fallback. Null means that
+        // this owner could not prove that cutoff, not a missing order.
+        pub fn pinCutoff(io: Io, allocator: Allocator, directory: Dir, evidence: ?Dir, options: Options, database: Digest, generation: u64) !?Cutoff {
+            if (options.mode != .linux_order_v1) return error.Disabled;
+            if (generation > max_rows) return null;
+            return pinVerified(io, allocator, directory, evidence orelse return null, options, database, generation) catch |err| switch (err) {
+                error.Busy, error.OutOfMemory, error.Canceled => return err,
+                else => null,
+            };
+        }
+
+        fn pinVerified(io: Io, allocator: Allocator, directory: Dir, evidence: Dir, options: Options, database: Digest, generation: u64) !Cutoff {
+            const archive = try Archive.acquire(io, directory, evidence, options, .shared);
+            defer archive.release();
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var list: Archive.List = undefined;
+            const live = try archive.checkedClose(a, database, &list);
+            const seal = list.slots[@intCast(generation)] orelse return error.UnverifiedOwnerRecord;
+            if (generation == live.seal.tip.ordinal)
+                return .{ .expected = try detach(allocator, live, &list), .later = &.{} };
+
+            // Only the original archive supplies the earlier head. Every
+            // packet remains immutable, so we can verify that complete
+            // selection again without guessing it from today's selector.
+            const old = try load(a, archive.book, seal.tip, null);
+            var expected = try detach(allocator, .{ .opened = old, .seal = seal }, &list);
+            errdefer expected.deinit();
+            var fresh = try detach(allocator, live, &list);
+            defer fresh.deinit();
+            if (!expected.retainedBy(&fresh)) return error.DifferentHistory;
+            const suffix = fresh.read().receipts[expected.read().receipts.len..];
+            const later = try expected.held.arena.allocator().dupe(P.Receipt, suffix);
+            return .{ .expected = expected, .later = later };
         }
 
         // Historical holds the independently reopened pair so both

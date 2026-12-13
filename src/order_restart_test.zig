@@ -285,6 +285,77 @@ fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8,
     try t.expectEqual(5, try count(book));
     try t.expectEqual(if (alternate) @as(usize, 1) else 2, try count(owner));
 }
+// Only the four original, unmodified files of each first close flow
+// through the test pipe. No checksum, pointer, Boundary or authorization
+// from the old observer is passed to this process.
+fn firstFiles(comptime Store: type, a: std.mem.Allocator) ![4]Store.BackupFile {
+    const names = [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.1.closed" };
+    const sizes = [_]usize{ 80, 256, 384, 256 };
+    var files: [4]Store.BackupFile = undefined;
+    for (&files, names, sizes, 0..) |*out, leaf, size, i| {
+        const bytes = try a.alloc(u8, size);
+        var done: usize = 0;
+        while (done < bytes.len) {
+            const n = try std.Io.File.stdin().readStreaming(t.io, &.{bytes[done..]});
+            if (n == 0) return error.MissingSample;
+            done += n;
+        }
+        out.* = .{ .source = if (i == 3) .owner else .book, .leaf = leaf, .bytes = bytes };
+    }
+    return files;
+}
+
+fn anchor(comptime Store: type, base: Dir, comptime label: []const u8, dbid: [32]u8, last: bool) !?Store.Cutoff {
+    const book = try privateDir(base, label);
+    defer book.close(t.io);
+    const owner = try privateDir(base, label ++ "-owner");
+    defer owner.close(t.io);
+    const data = try State.take(book, false);
+    const proof = try State.take(owner, true);
+    const a = t.allocator;
+    try t.expectError(error.Disabled, Store.pinCutoff(t.io, a, book, owner, .{}, dbid, 1));
+    try t.expect(try Store.pinCutoff(t.io, a, book, null, on, dbid, 1) == null);
+    // Generation two is a genuine committed order in the later book,
+    // but was never an independently closed backup boundary.
+    if (last) try t.expect(try Store.pinCutoff(t.io, a, book, owner, on, dbid, 2) == null);
+    var result = try Store.pinCutoff(t.io, a, book, owner, on, dbid, 1);
+    errdefer if (result) |*cut| cut.deinit();
+    try t.expectEqualDeep(data, try State.take(book, false));
+    try t.expectEqualDeep(proof, try State.take(owner, true));
+    return result;
+}
+
+fn offline(comptime P: type, comptime Store: type, base: Dir, last: bool) !void {
+    const sale = try retained(P, base, "orders-first.json");
+    const other = try retained(P, base, "control-first.json");
+    var proof = (try anchor(Store, base, "orders", sale.database_sha, last)) orelse return error.MissingProof;
+    defer proof.deinit();
+    var control = try anchor(Store, base, "control", other.database_sha, last);
+    defer if (control) |*cut| cut.deinit();
+    // Both databases and both owners' proof directories are now closed.
+    var scratch = std.heap.ArenaAllocator.init(t.allocator);
+    defer scratch.deinit();
+    const files = try firstFiles(Store, scratch.allocator());
+    const foreign = try firstFiles(Store, scratch.allocator());
+    try t.expect(proof.authenticate(&foreign) == .different);
+    try t.expect(proof.authenticate(files[1..]) == .incomplete);
+    const frozen = proof.expected.read();
+    try t.expectEqualDeep(sale, frozen.receipt(1207).?);
+    try t.expect(frozen.base.generation == 1 and frozen.receipts.len == 1 and frozen.orderCents(93017) == 420);
+    try t.expect(frozen.lineCents(93017, 1) == 500 and frozen.lineCents(93017, 2) == -80);
+    try t.expect(frozen.receipt(47) == null and frozen.orderCents(12) == null and frozen.lineCents(7712, 1) == null);
+    if (last) {
+        try t.expect(control == null);
+        try t.expect(proof.authenticate(&files) == .historical_at_pin);
+        const exact = [_]P.Receipt{ try retained(P, base, "orders-second.json"), try retained(P, base, "orders-third.json") };
+        try t.expectEqualDeep(@as([]const P.Receipt, &exact), proof.later);
+    } else {
+        try t.expect(proof.authenticate(&files) == .current_at_pin);
+        try t.expect(control.?.authenticate(&foreign) == .current_at_pin);
+        try t.expect(proof.later.len == 0 and control.?.later.len == 0);
+    }
+}
+
 fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
     if (!std.mem.eql(u8, stage, first) and !std.mem.eql(u8, stage, second) and !std.mem.eql(u8, stage, third)) return error.UnknownFixture;
     const base = try privateDir(Dir.cwd(), arena_name);
@@ -293,6 +364,7 @@ fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
     defer t.allocator.free(mark);
     try t.expectEqualStrings(marker, mark);
     const Store = volume.ForOrder(P, init);
+    if (!std.mem.eql(u8, stage, first)) try offline(P, Store, base, std.mem.eql(u8, stage, third));
     try fixture(P, Store, base, stage, false);
     try fixture(P, Store, base, stage, true);
     var pid: [24]u8 = undefined;
@@ -405,7 +477,15 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         var env = std.process.Environ.Map.init(t.allocator);
         defer env.deinit();
         try env.put("SA_DB_TEST_INPUT_MODE", stage);
-        var process = try std.process.spawn(t.io, .{ .argv = &.{exe}, .environ_map = &env, .cwd = .{ .dir = space.dir }, .stdin = .ignore, .stdout = .ignore });
+        var process = try std.process.spawn(t.io, .{ .argv = &.{exe}, .environ_map = &env, .cwd = .{ .dir = space.dir }, .stdin = if (i == 0) .ignore else .pipe, .stdout = .ignore });
+        if (process.stdin) |pipe| {
+            defer {
+                pipe.close(t.io);
+                process.stdin = null;
+            }
+            for (orders.files) |input| try pipe.writeStreamingAll(t.io, input.bytes);
+            for (control.files) |input| try pipe.writeStreamingAll(t.io, input.bytes);
+        }
         const term = try process.wait(t.io);
         if (!term.success()) return error.OwnerProcessFailed;
         const dir = try privateDir(space.dir, arena_name);
@@ -417,5 +497,5 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         try orders.afterExit(dir, "orders", i, false);
         try control.afterExit(dir, "control", i, true);
     }
-    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; fresh offline cutoff pins verified after closing source handles; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
 }
