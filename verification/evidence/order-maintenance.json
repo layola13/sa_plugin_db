@@ -1,0 +1,229 @@
+{
+  "journal": {
+    "assessed": {
+      "epoch": 3,
+      "misses": [
+        305,
+        999
+      ],
+      "rows_and_hits": 110,
+      "sha256": "3eb052708a91b818a4126a94f8633957827af2b9153c4beeee3ea11ac8bc51b8",
+      "sum_cents": 1254
+    },
+    "first_new_order": {
+      "fresh_processes": 2,
+      "receipt": [
+        111,
+        3,
+        6,
+        0
+      ],
+      "view": {
+        "epoch": 6,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 111,
+        "sha256": "3c45d1dd384812fff872173fb1c516844509b1e3c4fae74e3034748c2d59183b",
+        "sum_cents": 1169
+      }
+    },
+    "held_epochs": [
+      2,
+      3,
+      4
+    ],
+    "locked": {
+      "fresh_processes": 2,
+      "receipt": [
+        110,
+        2,
+        4,
+        1
+      ],
+      "view": {
+        "epoch": 4,
+        "misses": [
+          305,
+          999
+        ],
+        "rows_and_hits": 110,
+        "sha256": "3eb052708a91b818a4126a94f8633957827af2b9153c4beeee3ea11ac8bc51b8",
+        "sum_cents": 1254
+      }
+    },
+    "refusal_slot": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "refused_book_unchanged": true,
+    "refused_new_order": 4,
+    "row_receipts": [
+      {
+        "epoch": 2,
+        "rows": 2,
+        "table": "Orders_2026"
+      },
+      {
+        "epoch": 3,
+        "rows": 110,
+        "table": "Orders_2026"
+      },
+      {
+        "epoch": 6,
+        "rows": 111,
+        "table": "Orders_2026"
+      }
+    ],
+    "seed": {
+      "epoch": 2,
+      "misses": [
+        7001,
+        7108,
+        305,
+        999
+      ],
+      "rows_and_hits": 2,
+      "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+      "sum_cents": 1200
+    },
+    "unlocked": {
+      "fresh_processes": 2,
+      "receipt": [
+        110,
+        2,
+        5,
+        0
+      ],
+      "view": {
+        "epoch": 5,
+        "misses": [
+          305,
+          999
+        ],
+        "rows_and_hits": 110,
+        "sha256": "3eb052708a91b818a4126a94f8633957827af2b9153c4beeee3ea11ac8bc51b8",
+        "sum_cents": 1254
+      }
+    }
+  },
+  "journal_before_after_review": [
+    4162,
+    0
+  ],
+  "power_failure_tested": false,
+  "reviewed_before_lock": true,
+  "sdk_sha256": "33605f0c8b75bd56ccee03c4923ce176b43f63f33c81888c9b518f22aed3ac9c",
+  "small": {
+    "assessed": {
+      "epoch": 3,
+      "misses": [
+        305,
+        999
+      ],
+      "rows_and_hits": 4,
+      "sha256": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b",
+      "sum_cents": 1785
+    },
+    "first_new_order": {
+      "fresh_processes": 2,
+      "receipt": [
+        5,
+        3,
+        6,
+        0
+      ],
+      "view": {
+        "epoch": 6,
+        "misses": [
+          999
+        ],
+        "rows_and_hits": 5,
+        "sha256": "90905dde845534f5d282013f5daff6bc625c8229d2f24359b614107117b63191",
+        "sum_cents": 1700
+      }
+    },
+    "held_epochs": [
+      2,
+      3,
+      4
+    ],
+    "locked": {
+      "fresh_processes": 2,
+      "receipt": [
+        4,
+        2,
+        4,
+        1
+      ],
+      "view": {
+        "epoch": 4,
+        "misses": [
+          305,
+          999
+        ],
+        "rows_and_hits": 4,
+        "sha256": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b",
+        "sum_cents": 1785
+      }
+    },
+    "refusal_slot": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "refused_book_unchanged": true,
+    "refused_new_order": 4,
+    "row_receipts": [
+      {
+        "epoch": 2,
+        "rows": 2,
+        "table": "Orders_2026"
+      },
+      {
+        "epoch": 3,
+        "rows": 4,
+        "table": "Orders_2026"
+      },
+      {
+        "epoch": 6,
+        "rows": 5,
+        "table": "Orders_2026"
+      }
+    ],
+    "seed": {
+      "epoch": 2,
+      "misses": [
+        303,
+        304,
+        305,
+        999
+      ],
+      "rows_and_hits": 2,
+      "sha256": "2765b690df97142fb471c0bf82760a893e1108cb0ccc28df6dfcff7f2f9af509",
+      "sum_cents": 1200
+    },
+    "unlocked": {
+      "fresh_processes": 2,
+      "receipt": [
+        4,
+        2,
+        5,
+        0
+      ],
+      "view": {
+        "epoch": 5,
+        "misses": [
+          305,
+          999
+        ],
+        "rows_and_hits": 4,
+        "sha256": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b",
+        "sum_cents": 1785
+      }
+    }
+  }
+}
