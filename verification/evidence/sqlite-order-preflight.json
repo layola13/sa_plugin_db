@@ -1,0 +1,124 @@
+{
+  "cases": {
+    "count_128": {
+      "row_sha256": {
+        "OrderLines_2026": "3409365a85075fc75d3b36b2115c97aed66003e2294edf5b296c4c17e6215e10",
+        "Orders_2026": "ba5d3ec2d82d511078aacc29009a979931eaa154d17176df2ca22e793a8435f8"
+      },
+      "rows": [
+        128,
+        128
+      ],
+      "status": "exact_rows",
+      "total_cents_decimal": "-8256"
+    },
+    "count_129": {
+      "observed": "Orders_2026.over_capacity",
+      "status": "rejected"
+    },
+    "fraction": {
+      "observed": "OrderLines_2026.CENTS.real",
+      "status": "rejected"
+    },
+    "gap": {
+      "observed": "nonconsecutive_line_numbers",
+      "status": "rejected"
+    },
+    "large_integers": {
+      "row_sha256": {
+        "OrderLines_2026": "40fd39d41749383318e4d0413baad4bc24f774de4ebdfadddcd0e0fb2299c5e8",
+        "Orders_2026": "427ab97e60a9708e797d4e0ea7af5f46bad63bc2ff91a063e5d9c8f68438cbed"
+      },
+      "rows": [
+        4,
+        4
+      ],
+      "status": "exact_rows",
+      "total_cents_decimal": "9223372036854775816"
+    },
+    "missing_fk": {
+      "observed": "review_detail_reference",
+      "status": "needs_policy"
+    },
+    "missing_key": {
+      "observed": "OrderLines_2026.missing_declared_key",
+      "status": "needs_policy"
+    },
+    "missing_zero_detail": {
+      "observed": "missing_details",
+      "status": "rejected"
+    },
+    "negative_key": {
+      "observed": "Orders_2026.negative_unsigned_key",
+      "status": "rejected"
+    },
+    "no_digest": {
+      "observed": "owner_digest_required",
+      "status": "unverified"
+    },
+    "note": {
+      "observed": "Orders_2026.unmapped_column",
+      "status": "needs_policy",
+      "unmapped_values": {
+        "empty_text": 1,
+        "null": 1,
+        "text": 1
+      }
+    },
+    "null": {
+      "observed": "Orders_2026.TOTAL.null",
+      "status": "rejected"
+    },
+    "nullable_ddl": {
+      "observed": "Orders_2026.review_ddl",
+      "status": "needs_policy"
+    },
+    "orphan": {
+      "observed": "orphan_detail",
+      "status": "rejected"
+    },
+    "other_book_digest": {
+      "observed": "owner_digest_mismatch",
+      "status": "unverified"
+    },
+    "prior_book": {
+      "row_sha256": {
+        "OrderLines_2026": "a962dc6ef41ca09b19096d10bff2d352a6419892736361acf61c2cdbc6a4a4cb",
+        "Orders_2026": "4de3ef323331a96724195dc5af7b2d3496d43b2ebf57b22367bcfa2bec14665b"
+      },
+      "rows": [
+        4,
+        7
+      ],
+      "status": "exact_rows",
+      "total_cents_decimal": "1785"
+    },
+    "repeat_id": {
+      "observed": "Orders_2026.duplicate_business_key",
+      "status": "rejected"
+    },
+    "repeat_line": {
+      "observed": "OrderLines_2026.duplicate_business_key",
+      "status": "rejected"
+    },
+    "same_net_wrong_orders": {
+      "observed": "per_order_cents_mismatch",
+      "status": "rejected"
+    },
+    "text_amount": {
+      "observed": "Orders_2026.TOTAL.text",
+      "status": "rejected"
+    }
+  },
+  "counts": {
+    "exact_rows": 3,
+    "needs_policy": 4,
+    "rejected": 11,
+    "unverified": 2
+  },
+  "native_database_opened": false,
+  "real_migration_or_activation": false,
+  "source_directories_unchanged_excluding_atime": true,
+  "sqlite": "3.53.1",
+  "writer_settings_checked_when_created": "WAL/FULL foreign_keys=ON"
+}
