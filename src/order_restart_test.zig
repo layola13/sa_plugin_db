@@ -298,6 +298,90 @@ fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
     var pid: [24]u8 = undefined;
     try write(base, stage, try std.fmt.bufPrint(&pid, "{d}", .{std.os.linux.getpid()}));
 }
+// The observer is a different process from all three writers. It
+// keeps only the sealed cut and ordinary bytes in memory across waits;
+// no borrowed descriptor, lease, cursor or Boundary is handed to a child.
+fn Observer(comptime P: type, comptime Store: type) type {
+    return struct {
+        const Self = @This();
+        old: ?Store.BackupResult = null,
+        files: []const Store.BackupFile = &.{},
+        scratch: std.heap.ArenaAllocator,
+
+        fn deinit(self: *Self) void {
+            if (self.old) |*result| result.deinit();
+            self.scratch.deinit();
+        }
+
+        fn capture(self: *Self, book: Dir, owner: Dir, dbid: [32]u8) !void {
+            self.old = try Store.openForBackup(t.io, t.allocator, book, owner, on, dbid);
+            try t.expect(self.old.? == .confirmed);
+            const frozen = &self.old.?.confirmed;
+            try t.expectEqual(1, frozen.read().base.generation);
+            const a = self.scratch.allocator();
+            const files = try a.alloc(Store.BackupFile, frozen.members.len);
+            for (frozen.members, files) |wanted, *out| {
+                var buf: [48]u8 = undefined;
+                const leaf = try a.dupe(u8, try wanted.name(&buf));
+                const evidence = wanted.role == .owner_close;
+                const dir = if (evidence) owner else book;
+                out.* = .{
+                    .source = if (evidence) .owner else .book,
+                    .leaf = leaf,
+                    .bytes = try dir.readFileAlloc(t.io, leaf, a, .limited(8192)),
+                };
+            }
+            self.files = files;
+        }
+
+        fn afterExit(self: *Self, base: Dir, comptime label: []const u8, stage: usize, comptime stale: bool) !void {
+            const book = try privateDir(base, label);
+            defer book.close(t.io);
+            const owner = try privateDir(base, label ++ "-owner");
+            defer owner.close(t.io);
+            const before = try State.take(book, false);
+            const seals = try State.take(owner, true);
+            const first_record = try retained(P, base, label ++ "-first.json");
+            if (stage == 0) try self.capture(book, owner, first_record.database_sha);
+            const old = &self.old.?.confirmed;
+            try t.expectEqualDeep(first_record, old.read().receipt(1207).?);
+            try t.expect(old.read().receipt(47) == null and old.read().orderCents(7712) == null);
+            var review = try Store.reviewBackup(t.io, t.allocator, book, owner, on, old, self.files);
+            defer review.deinit();
+            if (stage == 0) {
+                try t.expect(review == .current);
+                var absent = try Store.reviewBackup(t.io, t.allocator, book, null, on, old, self.files);
+                defer absent.deinit();
+                try t.expect(absent == .unverified);
+                var short = try Store.reviewBackup(t.io, t.allocator, book, owner, on, old, self.files[1..]);
+                defer short.deinit();
+                try t.expect(short == .incomplete);
+            } else if (stale) {
+                var apparent = try Store.observe(t.io, t.allocator, book, on, first_record.database_sha);
+                defer apparent.deinit();
+                try t.expectEqual(3, apparent.read().base.generation);
+                try t.expect(review == .unverified);
+            } else {
+                try t.expect(review == .historical);
+                const after = &review.historical;
+                const exact = [_]P.Receipt{
+                    try retained(P, base, label ++ "-second.json"),
+                    try retained(P, base, label ++ "-third.json"),
+                };
+                try t.expectEqualDeep(@as([]const P.Receipt, &exact), after.added());
+                const now = after.fresh.read();
+                try t.expectEqualDeep(first_record, now.receipts[0]);
+                try t.expect(now.base.generation == 3 and now.receipts.len == 3);
+                try t.expect(now.orderCents(12) == -137 and now.lineCents(12, 1) == -137);
+                try t.expect(now.orderCents(7712) == 250 and now.lineCents(7712, 1) == 300 and now.lineCents(7712, 2) == -50);
+                try t.expect(now.orderCents(99) == null and now.lineCents(7712, 3) == null);
+            }
+            try t.expectEqualDeep(before, try State.take(book, false));
+            try t.expectEqualDeep(seals, try State.take(owner, true));
+        }
+    };
+}
+
 pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
     if (!std.mem.eql(u8, mode, "volume-restart")) return worker(P, init, mode);
     var space = t.tmpDir(.{ .iterate = true });
@@ -311,6 +395,11 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
     }
     const exe = try std.process.executablePathAlloc(t.io, t.allocator);
     defer t.allocator.free(exe);
+    const Reader = Observer(P, volume.ForOrder(P, init));
+    var orders = Reader{ .scratch = .init(t.allocator) };
+    defer orders.deinit();
+    var control = Reader{ .scratch = .init(t.allocator) };
+    defer control.deinit();
     var pids: [3]i32 = undefined;
     for ([_][]const u8{ first, second, third }, 0..) |stage, i| {
         var env = std.process.Environ.Map.init(t.allocator);
@@ -325,6 +414,8 @@ pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
         defer t.allocator.free(pid);
         pids[i] = try std.fmt.parseInt(i32, pid, 10);
         for (pids[0..i]) |other| try t.expect(other != pids[i]);
+        try orders.afterExit(dir, "orders", i, false);
+        try control.afterExit(dir, "control", i, true);
     }
-    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; closed backup bound to both images and full prefix; missing, stale and other-book evidence not certified\n");
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; 1 to 3 handoff; owner archive pinned; original receipts and both indexes verified; closed backup current at 1, historic at 3 with two confirmed additions; missing, stale and other-book evidence not certified\n");
 }

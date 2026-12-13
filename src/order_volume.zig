@@ -729,6 +729,40 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 return if (files.len == self.members.len) .matched else .incomplete;
             }
 
+            // Two independently sealed cuts. The old head itself is
+            // mutable; every packet (including genesis), actual owner
+            // seal and original receipt in the old cut must be retained.
+            // The owner seals commit to UID and BOTH directory identities.
+            fn retainedBy(self: *const Backup, fresh: *const Backup) bool {
+                const old = self.read();
+                const now = fresh.read();
+                if (old.receipts.len != old.base.generation or now.receipts.len != now.base.generation or
+                    old.receipts.len > now.receipts.len or self.capacity != fresh.capacity or
+                    !std.meta.eql(old.base.database_sha, now.base.database_sha)) return false;
+
+                const prefix_records = now.receipts[0..old.receipts.len];
+                for (old.receipts, prefix_records) |left, right| {
+                    if (!std.meta.eql(left, right)) return false;
+                }
+                if (!std.meta.eql(self.history_sha, handoff.history(prefix_records))) return false;
+                const old_end = old.receipts.len + 2;
+                const new_end = now.receipts.len + 2;
+                if (self.members.len <= old_end or fresh.members.len <= new_end or
+                    !std.meta.eql(old.base.selected_sha, self.members[old_end - 1].sha256)) return false;
+                for (self.members[1..old_end], fresh.members[1..old_end]) |a, b| {
+                    if (!std.meta.eql(a, b)) return false;
+                }
+                const earlier = self.members[old_end..];
+                const later = fresh.members[new_end..];
+                if (earlier.len > later.len or earlier[earlier.len - 1].generation != old.base.generation) return false;
+                for (earlier, later[0..earlier.len]) |a, b| {
+                    if (!std.meta.eql(a, b)) return false;
+                }
+                if (old.base.generation < now.base.generation) return earlier.len < later.len;
+                return earlier.len == later.len and std.meta.eql(old.base, now.base) and
+                    std.meta.eql(self.members[0], fresh.members[0]) and std.meta.eql(self.seal_sha, fresh.seal_sha);
+            }
+
             pub fn deinit(self: *Backup) void {
                 self.held.deinit();
                 self.* = undefined;
@@ -774,6 +808,55 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 .history_sha = closed.seal.history,
                 .seal_sha = closed.seal.checksum,
             } };
+        }
+
+        // Historical holds the independently reopened pair so both
+        // indexed reads and the exact suffix always use that same cut.
+        // No borrowed slices from the earlier backup survive this call.
+        pub const Historical = struct {
+            fresh: Backup,
+            cutoff: usize,
+
+            pub fn added(self: *const Historical) []const P.Receipt {
+                return self.fresh.read().receipts[self.cutoff..];
+            }
+        };
+
+        pub const BackupReview = union(enum) {
+            incomplete, // supplied set lacks a member
+            different, // not the pinned backup
+            unverified, // no verified continuation of this cutoff
+            current, // only as of the fresh, independently sealed read
+            historical: Historical,
+
+            pub fn deinit(self: *BackupReview) void {
+                if (self.* == .historical) self.historical.fresh.deinit();
+                self.* = undefined;
+            }
+        };
+
+        // Only this owner can supply the two live, authorized directories.
+        // A second held snapshot or a head on its own cannot establish
+        // currency. This report never issues a cursor, ACK or replay plan.
+        pub fn reviewBackup(io: Io, allocator: Allocator, directory: Dir, evidence: ?Dir, options: Options, prior: *const Backup, files: []const BackupFile) !BackupReview {
+            if (options.mode != .linux_order_v1) return error.Disabled;
+            switch (prior.checkFiles(files)) {
+                .incomplete => return .incomplete,
+                .different => return .different,
+                .matched => {},
+            }
+            const old = prior.read();
+            var latest = try openForBackup(io, allocator, directory, evidence, options, old.base.database_sha);
+            if (latest == .unverified) return .unverified;
+            if (!prior.retainedBy(&latest.confirmed)) {
+                latest.deinit();
+                return .unverified;
+            }
+            if (old.base.generation == latest.confirmed.read().base.generation) {
+                latest.deinit();
+                return .current;
+            }
+            return .{ .historical = .{ .fresh = latest.confirmed, .cutoff = old.receipts.len } };
         }
 
         pub const Resume = union(enum) { read_only, ready: WriterCursor };
