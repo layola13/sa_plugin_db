@@ -1,0 +1,207 @@
+//! Run only via the existing opt-in native fixture runner. Three clean,
+//! sequential executions of the same binary, all under one trusted Linux
+//! owner. No raw pointer, live writer, database FD or Boundary crosses exit.
+const std = @import("std");
+const volume = @import("order_volume.zig");
+const t = std.testing;
+const Dir = std.Io.Dir;
+const on = volume.Options{ .mode = .linux_order_v1 };
+const marker = "owned-normal-linux-v1-restart.fixture";
+const arena_name = "native-v1-hand-off";
+const first = "volume-restart-first";
+const second = "volume-restart-second";
+const third = "volume-restart-third";
+
+fn privateDir(root: Dir, name: []const u8) !Dir {
+    return root.openDir(t.io, name, .{ .iterate = true, .follow_symlinks = false });
+}
+fn write(dir: Dir, name: []const u8, data: []const u8) !void {
+    const f = try dir.createFile(t.io, name, .{ .exclusive = true, .truncate = false, .permissions = .fromMode(0o600) });
+    defer f.close(t.io);
+    try f.writeStreamingAll(t.io, data);
+}
+fn read(dir: Dir, name: []const u8) ![]u8 {
+    return dir.readFileAlloc(t.io, name, t.allocator, .limited(8192));
+}
+fn count(dir: Dir) !usize {
+    var it = dir.iterate();
+    var result: usize = 0;
+    while (try it.next(t.io) != null) result += 1;
+    return result;
+}
+// For this small fixture only: exact known members plus the parent;
+// omit access times, which may change on a read.
+const State = struct {
+    const Stat = std.Io.File.Stat;
+    const Stamp = struct { inode: @FieldType(Stat, "inode"), mtime: @FieldType(Stat, "mtime"), bytes: u64, sha: [32]u8 };
+    inode: @FieldType(Stat, "inode"),
+    mtime: @FieldType(Stat, "mtime"),
+    files: [4]?Stamp = @splat(null),
+
+    fn take(dir: Dir, comptime proof: bool) !State {
+        const st = try dir.statFile(t.io, ".", .{});
+        var result: State = .{ .inode = st.inode, .mtime = st.mtime };
+        const list = if (proof) [_][]const u8{ "sa-order-v1.1.closed", "sa-order-v1.2.closed" } else [_][]const u8{ "sa-order-v1.head", "sa-order-v1.0.packet", "sa-order-v1.1.packet", "sa-order-v1.2.packet" };
+        const n = try count(dir);
+        try t.expect(n <= list.len);
+        for (list[0..n], 0..) |name, i| {
+            const f = try dir.statFile(t.io, name, .{});
+            const data = try read(dir, name);
+            defer t.allocator.free(data);
+            var sha: [32]u8 = undefined;
+            std.crypto.hash.sha2.Sha256.hash(data, &sha, .{});
+            result.files[i] = .{ .inode = f.inode, .mtime = f.mtime, .bytes = f.size, .sha = sha };
+        }
+        return result;
+    }
+};
+fn saveReceipt(dir: Dir, name: []const u8, value: anytype) !void {
+    const bytes = try std.json.Stringify.valueAlloc(t.allocator, value, .{});
+    defer t.allocator.free(bytes);
+    try write(dir, name, bytes);
+}
+fn retained(comptime P: type, dir: Dir, name: []const u8) !P.Receipt {
+    const bytes = try read(dir, name);
+    defer t.allocator.free(bytes);
+    const receipt = try std.json.parseFromSlice(P.Receipt, t.allocator, bytes, .{});
+    defer receipt.deinit();
+    return receipt.value;
+}
+fn fixture(comptime P: type, comptime Store: type, base: Dir, stage: []const u8, comptime alternate: bool) !void {
+    const a = t.allocator;
+    const label = if (alternate) "control" else "orders";
+    const book = try privateDir(base, label);
+    defer book.close(t.io);
+    const owner = try privateDir(base, label ++ "-owner");
+    defer owner.close(t.io);
+    const first_call = [_]P.Part{
+        .{ .order = .{ .id = 93017, .total = 420 } },
+        .{ .line = .{ .order = 93017, .number = 1, .cents = 500 } },
+        .{ .line = .{ .order = 93017, .number = 2, .cents = -80 } },
+    };
+    const correction = [_]P.Part{
+        .{ .order = .{ .id = 12, .total = -137 } },
+        .{ .line = .{ .order = 12, .number = 1, .cents = -137 } },
+    };
+    if (std.mem.eql(u8, stage, first)) {
+        const created = try Store.create(t.io, a, book, on, 4);
+        var writer = Store.WriterCursor.initFromSync(created);
+        const sale = (try writer.advance(t.io, a, book, on, 1207, &first_call)).published;
+        try saveReceipt(base, label ++ "-first.json", sale.chosen.record);
+        try writer.closeForRestart(t.io, a, book, owner, on);
+        try t.expect(writer.stopped);
+        try t.expect(try writer.advance(t.io, a, book, on, 47, &correction) == .unconfirmed);
+        try t.expectEqual(3, try count(book));
+        try t.expectEqual(1, try count(owner));
+        return;
+    }
+    // Saved customer records are the independent oracle and expected book
+    // ID. Never provide them to the recovery code as synchronization proof.
+    const last = std.mem.eql(u8, stage, third);
+    const sale = try retained(P, base, label ++ "-first.json");
+    const dbid = sale.database_sha;
+    const empty = try privateDir(base, "no-witness");
+    defer empty.close(t.io);
+    const unrelated = try privateDir(base, if (alternate) "orders-owner" else "control-owner");
+    defer unrelated.close(t.io);
+    const saved = try State.take(book, false);
+    const seal = try State.take(owner, true);
+    const foreign = try State.take(unrelated, true);
+    const missing = try State.take(empty, true);
+    try t.expect(try Store.reopenForWrite(t.io, a, book, null, on, dbid) == .read_only);
+    try t.expectError(error.Disabled, Store.reopenForWrite(t.io, a, book, owner, .{}, dbid));
+    try t.expect(try Store.reopenForWrite(t.io, a, book, empty, on, dbid) == .read_only);
+    try t.expect(try Store.reopenForWrite(t.io, a, book, unrelated, on, dbid) == .read_only);
+    try t.expectEqual(0, try count(empty));
+    var current = try Store.observe(t.io, a, book, on, dbid);
+    defer current.deinit();
+    const view = current.read();
+    try t.expectEqualDeep(sale, view.receipt(1207).?);
+    try t.expect(view.orderCents(93017) == 420 and view.lineCents(93017, 1) == 500 and view.lineCents(93017, 2) == -80);
+    try t.expect(view.orderCents(43) == null and view.lineCents(93017, 3) == null);
+    const check = try Store.compareRequest(t.io, a, book, on, dbid, null, 1207, &first_call);
+    try t.expectEqualDeep(sale, check.selected.record);
+    var recovered = try Store.reopenForWrite(t.io, a, book, owner, on, dbid);
+    try t.expectEqualDeep(saved, try State.take(book, false));
+    try t.expectEqualDeep(seal, try State.take(owner, true));
+    try t.expectEqualDeep(foreign, try State.take(unrelated, true));
+    try t.expectEqualDeep(missing, try State.take(empty, true));
+    if (!last) {
+        try t.expect(recovered == .ready);
+        try t.expect(view.base.generation == 1 and view.receipts.len == 1 and view.orderCents(12) == null);
+        const covered = try recovered.ready.compare(t.io, a, book, on, 1207, &first_call);
+        try t.expectEqualDeep(sale, covered.covered.record);
+        const next = (try recovered.ready.advance(t.io, a, book, on, 47, &correction)).published;
+        try t.expectEqual(2, next.chosen.record.generation);
+        try saveReceipt(base, label ++ "-second.json", next.chosen.record);
+        try t.expect(view.orderCents(12) == null and view.receipt(47) == null);
+        // The control owner requests no new handoff. Its authentic first
+        // seal is now old, not evidence for the second known order.
+        if (!alternate) try recovered.ready.closeForRestart(t.io, a, book, owner, on);
+    } else {
+        const next = try retained(P, base, label ++ "-second.json");
+        try t.expectEqualDeep(next, view.receipt(47).?);
+        try t.expect(view.base.generation == 2 and view.receipts.len == 2 and view.base.orders.rows == 2 and view.base.details.rows == 3);
+        try t.expect(view.orderCents(12) == -137 and view.lineCents(12, 1) == -137 and view.lineCents(12, 2) == null);
+        if (alternate) {
+            try t.expect(recovered == .read_only);
+            const visible = try Store.compareRequest(t.io, a, book, on, dbid, null, 47, &correction);
+            try t.expectEqualDeep(next, visible.selected.record);
+        } else {
+            try t.expect(recovered == .ready);
+            const old = try recovered.ready.compare(t.io, a, book, on, 1207, &first_call);
+            const newest = try recovered.ready.compare(t.io, a, book, on, 47, &correction);
+            try t.expectEqualDeep(sale, old.covered.record);
+            try t.expectEqualDeep(next, newest.covered.record);
+        }
+    }
+    if (last) {
+        try t.expectEqualDeep(saved, try State.take(book, false));
+        try t.expectEqualDeep(seal, try State.take(owner, true));
+    }
+    try t.expectEqual(4, try count(book));
+    try t.expectEqual(if (alternate) @as(usize, 1) else 2, try count(owner));
+}
+fn worker(comptime P: type, comptime init: type, stage: []const u8) !void {
+    if (!std.mem.eql(u8, stage, first) and !std.mem.eql(u8, stage, second) and !std.mem.eql(u8, stage, third)) return error.UnknownFixture;
+    const base = try privateDir(Dir.cwd(), arena_name);
+    defer base.close(t.io);
+    const mark = try read(base, "test-only");
+    defer t.allocator.free(mark);
+    try t.expectEqualStrings(marker, mark);
+    const Store = volume.ForOrder(P, init);
+    try fixture(P, Store, base, stage, false);
+    try fixture(P, Store, base, stage, true);
+    var pid: [24]u8 = undefined;
+    try write(base, stage, try std.fmt.bufPrint(&pid, "{d}", .{std.os.linux.getpid()}));
+}
+pub fn run(comptime P: type, comptime init: type, mode: []const u8) !void {
+    if (!std.mem.eql(u8, mode, "volume-restart")) return worker(P, init, mode);
+    var space = t.tmpDir(.{ .iterate = true });
+    defer space.cleanup();
+    try space.dir.createDir(t.io, arena_name, .fromMode(0o700));
+    {
+        const dir = try privateDir(space.dir, arena_name);
+        defer dir.close(t.io);
+        try write(dir, "test-only", marker);
+        for ([_][]const u8{ "orders", "orders-owner", "control", "control-owner", "no-witness" }) |leaf| try dir.createDir(t.io, leaf, .fromMode(0o700));
+    }
+    const exe = try std.process.executablePathAlloc(t.io, t.allocator);
+    defer t.allocator.free(exe);
+    var pids: [3]i32 = undefined;
+    for ([_][]const u8{ first, second, third }, 0..) |stage, i| {
+        var env = std.process.Environ.Map.init(t.allocator);
+        defer env.deinit();
+        try env.put("SA_DB_TEST_INPUT_MODE", stage);
+        var process = try std.process.spawn(t.io, .{ .argv = &.{exe}, .environ_map = &env, .cwd = .{ .dir = space.dir }, .stdin = .ignore, .stdout = .ignore });
+        const term = try process.wait(t.io);
+        if (!term.success()) return error.OwnerProcessFailed;
+        const dir = try privateDir(space.dir, arena_name);
+        defer dir.close(t.io);
+        const pid = try read(dir, stage);
+        defer t.allocator.free(pid);
+        pids[i] = try std.fmt.parseInt(i32, pid, 10);
+        for (pids[0..i]) |other| try t.expect(other != pids[i]);
+    }
+    try std.Io.File.stdout().writeStreamingAll(t.io, "v1: 3 normal processes; 2 independent books; original receipts and both indexes verified; missing, stale and other-book evidence read-only\n");
+}

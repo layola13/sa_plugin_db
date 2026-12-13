@@ -10,6 +10,7 @@
 //! A selected view carries no caller-delivery or original sync evidence.
 const std = @import("std");
 const linux = std.os.linux;
+const handoff = @import("order_handoff.zig");
 const db = @import("table.zig");
 const Dir = std.Io.Dir;
 const Io = std.Io;
@@ -68,6 +69,7 @@ const Root = struct {
     io: Io,
     dir: Dir,
     id: FileId,
+    owner_only: bool = false,
 
     fn acquire(io: Io, borrowed: Dir, options: Options, comptime mode: std.Io.File.Lock) !Root {
         if (options.mode != .linux_order_v1) return error.Disabled;
@@ -111,6 +113,7 @@ const Root = struct {
         });
         defer file.close(self.io);
         const id = try identity(file.handle, false);
+        if (self.owner_only) try handoff.requirePrivate(file.handle);
         if (id.mount != self.id.mount) return error.InvalidMember;
         try file.writeStreamingAll(self.io, bytes);
         try sync(file.handle);
@@ -120,6 +123,7 @@ const Root = struct {
         const file = try self.dir.openFile(self.io, leaf, .{ .follow_symlinks = false, .allow_directory = false });
         defer file.close(self.io);
         const id = try identity(file.handle, false);
+        if (self.owner_only) try handoff.requirePrivate(file.handle);
         if (id.mount != self.id.mount) return error.InvalidMember;
         if (expected) |wanted| if (!std.meta.eql(id, wanted)) return error.DifferentMember;
         const length = try file.length(self.io);
@@ -143,10 +147,7 @@ const Root = struct {
         return .{ .root = self.id, .tip = tip };
     }
     fn selected(self: Root, a: Allocator, staged: ?FileId) !Tip {
-        const raw = try self.read(a, head_name, 80, staged);
-        if (raw.len != 80 or !std.mem.eql(u8, raw[0..8], head_magic) or word(raw, 40) > max_rows)
-            return error.UnsupportedVolume;
-        return .{ .database = raw[8..40].*, .ordinal = word(raw, 40), .sha = raw[48..80].* };
+        return Tip.decode(try self.read(a, head_name, 80, staged));
     }
 };
 const Tip = struct {
@@ -154,6 +155,11 @@ const Tip = struct {
     ordinal: u64,
     sha: Digest,
 
+    fn decode(raw: []const u8) !Tip {
+        if (raw.len != 80 or !std.mem.eql(u8, raw[0..8], head_magic) or word(raw, 40) > max_rows)
+            return error.UnsupportedVolume;
+        return .{ .database = raw[8..40].*, .ordinal = word(raw, 40), .sha = raw[48..80].* };
+    }
     fn encode(self: Tip) [80]u8 {
         var raw: [80]u8 = undefined;
         @memcpy(raw[0..8], head_magic);
@@ -187,9 +193,9 @@ fn genesis(database: Digest, capacity: u64) ![prefix]u8 {
     return raw;
 }
 
-// Only a successful synchronization under the owner's directory lock can
-// issue this in-process boundary. It is neither serialized nor implied by
-// a successful reopen. It does not attest delivery to any client.
+// Issued only by a successful sync under the owner's directory lock.
+// A normal reopen alone cannot restore that proof. Only the separate
+// owner archive can, and it says nothing about client delivery.
 pub const Boundary = struct {
     root: FileId,
     tip: Tip,
@@ -443,6 +449,143 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             uncertain,
         };
 
+        // A separate already-owned private directory, never the database
+        // itself. Hold the volume before the archive, on both paths. No
+        // search above either borrowed descriptor, no permissions changes.
+        const Archive = struct {
+            book: Root,
+            owner: Root,
+            const Entry = struct { tip: Tip, history: Digest, previous: Digest, checksum: Digest };
+            const List = struct {
+                slots: [max_rows + 1]?Entry = @splat(null),
+                latest: ?Tip = null,
+                tail: Digest = @splat(0),
+
+                fn verify(self: *const @This(), current: Opened) !void {
+                    const head = current.tx.parent;
+                    for (self.slots, 0..) |slot, i| {
+                        const e = slot orelse continue;
+                        if (i > head.records.len or !std.meta.eql(e.tip.database, head.base.database_sha))
+                            return error.DifferentHistory;
+                        const selected = if (i == 0) digest(&try genesis(head.base.database_sha, current.capacity)) else head.records[i - 1].selected_sha;
+                        if (!std.meta.eql(e.tip.sha, selected) or !std.meta.eql(e.history, handoff.history(head.records[0..i])))
+                            return error.DifferentHistory;
+                    }
+                }
+            };
+
+            fn acquire(io: Io, dir: Dir, evidence: Dir, options: Options, comptime mode: std.Io.File.Lock) !Archive {
+                var book = try Root.acquire(io, dir, options, .exclusive);
+                errdefer book.release();
+                try handoff.requirePrivate(book.dir.handle);
+                if (std.meta.eql(book.id, try identity(evidence.handle, true))) return error.InvalidOwner;
+                var owner = try Root.acquire(io, evidence, options, mode);
+                errdefer owner.release();
+                try handoff.requirePrivate(owner.dir.handle);
+                book.owner_only = true;
+                owner.owner_only = true;
+                return .{ .book = book, .owner = owner };
+            }
+            fn release(self: Archive) void {
+                self.owner.release();
+                self.book.release();
+            }
+            // Read the owner records BEFORE looking up the volume's head.
+            // An unexpected entry (including pending-close) or a partial
+            // record makes the whole handoff unavailable. Never fall back
+            // to an earlier seal. At most 129 fixed-size records including g0.
+            fn scan(self: Archive, a: Allocator, dbid: Digest) !List {
+                var result: List = .{};
+                var it = self.owner.dir.iterate();
+                var buf: [48]u8 = undefined;
+                const start = "sa-order-v1.";
+                const end = ".closed";
+                var count: usize = 0;
+                while (try it.next(self.owner.io)) |entry| {
+                    count += 1;
+                    const leaf = entry.name;
+                    if (count > max_rows + 1 or entry.kind != .file or leaf.len <= start.len + end.len or leaf.len > start.len + end.len + 3 or
+                        !std.mem.startsWith(u8, leaf, start) or !std.mem.endsWith(u8, leaf, end)) return error.UnverifiedOwnerRecord;
+                    const g = try std.fmt.parseInt(usize, leaf[start.len .. leaf.len - end.len], 10);
+                    if (g > max_rows or result.slots[g] != null) return error.UnverifiedOwnerRecord;
+                    const canonical = try handoff.name(&buf, g);
+                    if (!std.mem.eql(u8, canonical, leaf)) return error.UnverifiedOwnerRecord;
+                    const raw = try self.owner.read(a, canonical, handoff.size, null);
+                    if (raw.len != handoff.size) return error.UnverifiedOwnerRecord;
+                    const tip = try Tip.decode(raw[80..160]);
+                    if (tip.ordinal != g or !std.meta.eql(tip.database, dbid)) return error.UnverifiedOwnerRecord;
+                    const chain = raw[160..192].*;
+                    const expected = handoff.encode(self.book.id, self.owner.id, tip.encode(), chain, raw[192..224].*);
+                    if (!std.mem.eql(u8, raw, &expected)) return error.UnverifiedOwnerRecord;
+                    result.slots[g] = .{ .tip = tip, .history = chain, .previous = raw[192..224].*, .checksum = raw[224..256].* };
+                }
+                // Clean shutdown may follow several ordinary appends. Link
+                // every actual handoff, not one mandatory seal per request.
+                for (result.slots) |slot| {
+                    const entry = slot orelse continue;
+                    if (!std.meta.eql(entry.previous, result.tail)) return error.UnverifiedOwnerRecord;
+                    result.tail = entry.checksum;
+                    result.latest = entry.tip;
+                }
+                return result;
+            }
+            fn verified(self: Archive, a: Allocator, tip: Tip, list: *const List) !Opened {
+                if (!std.meta.eql(try self.book.selected(a, null), tip)) return error.DifferentSelection;
+                const current = try load(a, self.book, tip, null);
+                if (!try self.book.onlySelection(tip)) return error.UnverifiedOwnerRecord;
+                try list.verify(current);
+                return current;
+            }
+            fn save(self: Archive, a: Allocator, prior: Boundary) !void {
+                if (!std.meta.eql(prior.root, self.book.id)) return error.DifferentDatabase;
+                const tip = prior.tip;
+                const list = try self.scan(a, tip.database);
+                const current = try self.verified(a, tip, &list);
+                if (list.slots[@intCast(tip.ordinal)] != null) {
+                    // No new order since a verified close: no second record.
+                    try sync(self.owner.dir.handle);
+                    return;
+                }
+                const bytes = handoff.encode(prior.root, self.owner.id, tip.encode(), handoff.history(current.tx.parent.records), list.tail);
+                const staged = try self.owner.writeFresh(handoff.pending, &bytes);
+                const pending = try self.owner.read(a, handoff.pending, handoff.size, staged);
+                if (!std.mem.eql(u8, pending, &bytes)) return error.UnverifiedOwnerRecord;
+                try sync(self.owner.dir.handle);
+                var buf: [48]u8 = undefined;
+                const leaf = try handoff.name(&buf, tip.ordinal);
+                try self.owner.dir.renamePreserve(handoff.pending, self.owner.dir, leaf, self.owner.io);
+                try sync(self.owner.dir.handle);
+                const closed = try self.owner.read(a, leaf, handoff.size, staged);
+                if (!std.mem.eql(u8, closed, &bytes)) return error.UnverifiedOwnerRecord;
+            }
+        };
+
+        pub const Resume = union(enum) { read_only, ready: WriterCursor };
+
+        // Called only by the same authorized owner after a normal close
+        // and normal process exit. The service manager waits for exit;
+        // this is NOT a takeover, crash-recovery or delivery protocol.
+        pub fn reopenForWrite(io: Io, allocator: Allocator, directory: Dir, evidence: ?Dir, options: Options, database: Digest) !Resume {
+            if (options.mode != .linux_order_v1) return error.Disabled;
+            return restoreCursor(io, allocator, directory, evidence orelse return .read_only, options, database) catch |err| switch (err) {
+                error.Busy, error.OutOfMemory, error.Canceled => return err,
+                else => .read_only,
+            };
+        }
+        fn restoreCursor(io: Io, allocator: Allocator, directory: Dir, evidence: Dir, options: Options, database: Digest) !Resume {
+            const archive = try Archive.acquire(io, directory, evidence, options, .shared);
+            defer archive.release();
+            var arena = std.heap.ArenaAllocator.init(allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const list = try archive.scan(a, database);
+            const sealed = list.latest orelse return .read_only;
+            _ = try archive.verified(a, sealed, &list);
+            // Only the exact independently saved boundary, not the head,
+            // becomes writable. The next submit locks and checks it again.
+            return .{ .ready = WriterCursor.initFromSync(.{ .root = archive.book.id, .tip = sealed }) };
+        }
+
         // One cursor inside the existing trusted owner. Keep its address
         // stable while in use. It owns no directory, allocator or authority;
         // every operation still borrows and locks the actual original root.
@@ -455,6 +598,21 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
 
             pub fn initFromSync(boundary: Boundary) WriterCursor {
                 return .{ .last = boundary };
+            }
+
+            // Retire this same-owner cursor before saving its last proven
+            // boundary. An unsuccessful close never re-enables this writer.
+            pub fn closeForRestart(self: *WriterCursor, io: Io, allocator: Allocator, directory: Dir, evidence: Dir, options: Options) !void {
+                if (options.mode != .linux_order_v1) return error.Disabled;
+                try self.mutex.lock(io);
+                defer self.mutex.unlock(io);
+                if (self.stopped) return error.UnverifiedOwnerRecord;
+                self.stopped = true;
+                const archive = try Archive.acquire(io, directory, evidence, options, .exclusive);
+                defer archive.release();
+                var arena = std.heap.ArenaAllocator.init(allocator);
+                defer arena.deinit();
+                try archive.save(arena.allocator(), self.last);
             }
 
             // The previously synchronized prefix is still useful when

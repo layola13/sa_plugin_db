@@ -734,6 +734,8 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             const a = arena.allocator();
             if (comptime @import("builtin").os.tag != .linux) return error.SkipZigTest;
             const mode = t.environ.getPosix("SA_DB_TEST_INPUT_MODE") orelse return error.SkipZigTest;
+            if (std.mem.startsWith(u8, mode, "volume-restart"))
+                return @import("order_restart_test.zig").run(P, init, mode);
             if (std.mem.eql(u8, mode, "pilot-memory"))
                 return @import("order_pilot_test.zig").run(P, init, header_source, detail_source, a);
             const native = @import("order_publish_test.zig");
