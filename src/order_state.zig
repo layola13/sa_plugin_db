@@ -121,9 +121,38 @@ pub fn ForOrder(comptime P: type) type {
                 if (!sameRecords(self.parent.records, observed.records[0..n])) return error.DifferentHistory;
                 if (!std.meta.eql(self.record, observed.records[n])) return error.UnverifiedReceipt;
             }
+
+            // Immediate post-selection check, NOT a retry classifier. The
+            // owner independently reopens and validates one selected pair.
+            // Require the exact proposal, not just its request ID or total.
+            // No sync, durability or delivery evidence is produced here.
+            pub fn readback(self: Placement, original: Head, candidate: *const P.Candidate, observed: Head, pair: Snapshot) !P.Chosen {
+                try original.requireSame(self.parent);
+                try self.verify(observed);
+                if (!std.meta.eql(observed.base, pair.base)) return error.DifferentBase;
+                const expected = (try original.advance(candidate)).bind(self.base.selected_sha);
+                if (!std.meta.eql(expected.base, self.base) or !std.meta.eql(expected.record, self.record))
+                    return error.CandidateMismatch;
+                try pair.requireImages(candidate);
+                const picked = try candidate.reconcile(observed.lookup(self.record.request.number));
+                if (picked != .chosen or !std.meta.eql(self.record, picked.chosen.record))
+                    return error.UnverifiedReceipt;
+                return picked.chosen;
+            }
         };
 
-        pub const Snapshot = struct { base: P.Base, orders: P.Capture, details: P.Capture };
+        pub const Snapshot = struct {
+            base: P.Base,
+            orders: P.Capture,
+            details: P.Capture,
+
+            // Both members have passed native metadata and index validation.
+            // Compare actual physical bytes, including unchanged prefix rows.
+            pub fn requireImages(self: Snapshot, candidate: *const P.Candidate) !void {
+                try checkImage(self.orders, candidate.view.orders);
+                try checkImage(self.details, candidate.view.details);
+            }
+        };
 
         // The decoder supplies an authenticated parent link and complete
         // records through 'after'. Rebuild from the physical signed append,
@@ -162,16 +191,17 @@ pub fn ForOrder(comptime P: type) type {
             errdefer rebuilt.deinit();
             const expected = (try parent.advance(&rebuilt)).bind(after.base.selected_sha);
             try expected.verify(.{ .base = after.base, .records = records });
-            try checkImage(after.orders, rebuilt.view.orders);
-            try checkImage(after.details, rebuilt.view.details);
+            try after.requireImages(&rebuilt);
             return rebuilt;
         }
 
         fn checkImage(saved: P.Capture, rebuilt: anytype) !void {
+            if (saved.meta.row_count != rebuilt.rows or saved.columns.len != rebuilt.columns.len)
+                return error.CandidateMismatch;
+            if (!std.mem.eql(u8, saved.index, rebuilt.index.entries)) return error.DifferentIndexImage;
             for (saved.columns, rebuilt.columns) |column, expected| {
                 if (!std.mem.eql(u8, column.bytes, expected.bytes)) return error.CandidateMismatch;
             }
-            if (!std.mem.eql(u8, saved.index, rebuilt.index.entries)) return error.CandidateMismatch;
         }
     };
 }

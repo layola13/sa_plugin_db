@@ -115,7 +115,7 @@ fn Snapshot(comptime P: type) type {
         orders: P.Capture,
         details: P.Capture,
 
-        fn pair(self: *const @This()) state.ForOrder(P).Snapshot {
+        pub fn pair(self: *const @This()) state.ForOrder(P).Snapshot {
             return .{ .base = self.base, .orders = self.orders, .details = self.details };
         }
     };

@@ -233,10 +233,7 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, cu
 pub fn selectFilesForTest(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate) !P.Chosen {
     const result = try selectPair(P, init, a, root, current, candidate, null);
     const after = try reader.openSelectedAt(P, init, a, root);
-    try result.placement.verify(try after.head());
-    const observed = try candidate.reconcile(after.lookup(result.placement.record.request.number));
-    if (observed != .chosen or !std.meta.eql(result.placement.record, observed.chosen.record)) return error.UnverifiedReceipt;
-    return observed.chosen;
+    return result.placement.readback(try current.head(), candidate, try after.head(), after.tip.pair());
 }
 
 pub fn Evidence(comptime P: type) type {
@@ -317,15 +314,13 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Tx: type, compti
         // No success branch is reachable by selection alone. The directory
         // barrier, complete independent reopen and exact owner receipt all
         // happen under the same writer ownership, in that order.
-        fn confirm(self: *const Self, a: Allocator, choice: Selection(P)) !Result {
+        fn confirm(self: *const Self, a: Allocator, choice: Selection(P), candidate: *const P.Candidate) !Result {
             try self.owner.selected(self.root, choice.selector);
-            var next = try recovery.openSnapshot(P, init, Tx, self.allocator, self.root);
+            const current = try recovery.openCurrent(P, init, Tx, a, self.root);
+            const actual = try choice.placement.readback(self.held.parent, candidate, current.parent, current.capture());
+            // Retain exactly what we checked, never a second selector read.
+            var next = try current.read().retain(self.allocator);
             errdefer next.deinit();
-            const view = next.read();
-            try choice.placement.verify(view.head());
-            const expected = choice.placement.record;
-            const actual = view.chosen(expected.request.number) orelse return error.MissingReceipt;
-            if (!std.meta.eql(expected, actual.record)) return error.UnverifiedReceipt;
             const evidence = try Proof.verify(a, self.root, self.owner, actual);
             if (evidence != .confirmed) return error.UnverifiedReceipt;
             return .{ .published = .{ .proof = evidence.confirmed, .selected = next } };
@@ -369,7 +364,7 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Tx: type, compti
                 if (prior == .unconfirmed) return .unconfirmed;
             }
             const choice = try selectPair(P, init, a, self.root, current, candidate, self.owner);
-            return self.confirm(a, choice) catch .uncertain;
+            return self.confirm(a, choice, candidate) catch .uncertain;
         }
     };
 }

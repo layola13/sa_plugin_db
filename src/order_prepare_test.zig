@@ -482,6 +482,34 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expect(closed.read().orderCents(306) == 0 and closed.read().lineCents(306, 1) == 0);
             try t.expect(closed.read().orderCents(305) == 420 and closed.read().lineCents(305, 2) == -80);
 
+            // An immediate readback must be this proposal's own generation.
+            // A later view can prove a historical retry (above), not this cut.
+            const picked: P.Chosen = try next.readback(chosen.parent, &next_order.pending.pair, closed.parent, closed.capture());
+            try t.expectEqualDeep(next.record, picked.record);
+            try t.expectError(error.DifferentSelection, left.readback(seed, &original, complete, final.pair()));
+            try t.expectError(error.DifferentHistory, next.readback(other_prior, &follow, complete, final.pair()));
+            try t.expectError(error.DifferentHistory, next.readback(prior, &follow, other_complete, final.pair()));
+            try t.expectError(error.CandidateMismatch, left.readback(seed, &different, prior, first.pair()));
+            try t.expectError(error.CandidateMismatch, left.readback(seed, &renamed, prior, first.pair()));
+
+            // Independent, valid images: identical signed totals and IDs,
+            // but either a different allocation or different physical rows.
+            const redistributed = try Fixture.make(a, signedLedger(true, 2));
+            try t.expectError(error.CandidateMismatch, redistributed.pair().requireImages(&follow));
+            const reversed = try Fixture.make(a, expectedLedger(true, 2));
+            try t.expectError(error.DifferentIndexImage, reversed.pair().requireImages(&follow));
+            var swapped = expectedLedger(false, 2);
+            std.mem.swap([3]i64, &swapped.details[4], &swapped.details[5]);
+            const detail_order = try Fixture.make(a, swapped);
+            try t.expectEqualSlices(u8, final.orders.index, detail_order.orders.index);
+            try t.expectError(error.DifferentIndexImage, detail_order.pair().requireImages(&follow));
+            var split_total = expectedLedger(false, 2);
+            split_total.details[7][2] += 20;
+            split_total.details[8][2] -= 20;
+            const alternate_lines = try Fixture.make(a, split_total);
+            try t.expectEqualSlices(u8, final.details.index, alternate_lines.details.index);
+            try t.expectError(error.CandidateMismatch, alternate_lines.pair().requireImages(&follow));
+
             const later = try Fixture.make(a, expectedLedger(true, 1));
             try t.expectError(error.StaleParent, decision.verify(later.observation(8305, .checked_absent), &original));
             var sibling = base;

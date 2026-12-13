@@ -39,6 +39,10 @@ pub fn ForOrder(comptime P: type, comptime header: []const u8, comptime detail: 
             return .{ .parent = parent, .orders = pair.orders, .details = pair.details };
         }
 
+        pub fn capture(self: Self) State.Snapshot {
+            return .{ .base = self.parent.base, .orders = self.orders, .details = self.details };
+        }
+
         pub fn read(self: Self) View {
             return Snapshot.borrowed(self.parent, self.orders, self.details);
         }
