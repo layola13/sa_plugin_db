@@ -33,7 +33,7 @@ BASES = {
     "closed-order-snapshot": "8cb1d2ae20f553328dca309f47a82bbe0c078a10623cff173108ab1d3763efd7",
     "closed-order-pair": "7afccce47eec27a06539c3e9202ab58a262acb0180f59f79e961b381e642544f",
 }
-DB_SRC_TREE = "d84dd9235543d9f5937a8f13ce81c95d3d8d26f6"
+DB_SRC_TREE = "2a803b700dbb7b35e1869ba1e334fbaebbf71752"
 
 
 def baseline(name):

@@ -217,7 +217,15 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
 
         const State = @import("order_state.zig").ForOrder(P);
         const Flow = @import("order_coordinator.zig").ForOrder(P);
-        const Opened = struct { tx: Tx, capacity: u64 };
+        // The captured immutable bytes borrow this operation's arena. An
+        // Opened never crosses a release of the root lock or survives as
+        // writer state. Only the first full load in submit is reused.
+        const Opened = struct {
+            tx: Tx,
+            capacity: u64,
+            root: FileId,
+            packets: []const []const u8,
+        };
 
         fn encode(a: Allocator, step: State.Step, current: Opened, candidate: *const P.Candidate) ![]const u8 {
             if (step.generation > current.capacity or step.details.rows > max_rows) return error.InvalidCapacity;
@@ -263,6 +271,17 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
         // final digest commits to every prior receipt via the parent links.
         // No unknown prefix can be interpreted as a fresh request number.
         fn load(a: Allocator, root: Root, tip: Tip, expected: ?FileId) !Opened {
+            return decode(a, root, tip, expected, null);
+        }
+
+        // Never use the selector or a packet hash as a cache hit. On a
+        // second read under this same writer, re-open each original member
+        // with the normal file checks and compare every byte with the full
+        // verified input of this operation. Identical immutable packets
+        // produce the identical images, native indexes and receipt prefix.
+        // The new packet still gets a full independent decode both staged
+        // and selected. All opens, observations and retries start cold.
+        fn decode(a: Allocator, root: Root, tip: Tip, expected: ?FileId, prior: ?*const Opened) !Opened {
             if (tip.ordinal > max_rows) return error.InvalidCapacity;
             var buf: [48]u8 = undefined;
             const seed = try root.read(a, try member(&buf, 0), prefix, if (tip.ordinal == 0) expected else null);
@@ -277,14 +296,34 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 .orders = .{ .epoch = 0, .rows = 0, .schema_sha = digest(header) },
                 .details = .{ .epoch = 0, .rows = 0, .schema_sha = digest(detail) },
             };
-            var tx = try Tx.bind(.{ .base = base, .records = &.{} }, .{
+            const records = try a.alloc(P.Receipt, @intCast(tip.ordinal));
+            const packets = try a.alloc([]const u8, records.len);
+            var start: usize = 0;
+            var tx = if (prior) |old| reuse: {
+                const n = old.packets.len;
+                // Only the unchanged parent or its one new member is a
+                // legal second read. Never skip expected-member identity.
+                if (!std.meta.eql(old.root, root.id) or old.capacity != capacity or
+                    !std.meta.eql(old.tx.parent.base.database_sha, tip.database) or
+                    n != old.tx.parent.base.generation or n != old.tx.parent.records.len or
+                    n + @as(usize, @intFromBool(expected != null)) != records.len)
+                    return error.DifferentHistory;
+                for (old.packets, 1..) |verified, i| {
+                    const actual = try root.read(a, try member(&buf, i), max_packet, null);
+                    if (!std.mem.eql(u8, verified, actual)) return error.DifferentMember;
+                }
+                @memcpy(packets[0..n], old.packets);
+                @memcpy(records[0..n], old.tx.parent.records);
+                start = n;
+                break :reuse old.tx;
+            } else try Tx.bind(.{ .base = base, .records = &.{} }, .{
                 .base = base,
                 .orders = try capture(a, false, base, empty[0..2], &.{}),
                 .details = try capture(a, true, base, &empty, &.{}),
             });
-            const records = try a.alloc(P.Receipt, @intCast(tip.ordinal));
-            for (records, 1..) |*entry, g| {
+            for (records[start..], start + 1..) |*entry, g| {
                 const raw = try root.read(a, try member(&buf, g), max_packet, if (g == tip.ordinal) expected else null);
+                packets[g - 1] = raw;
                 if (raw.len < prefix or word(raw, 136) != g or word(raw, 144) > max_rows or
                     !std.mem.eql(u8, raw[0..40], canonical[0..40]) or
                     !std.mem.eql(u8, raw[72..136], canonical[72..136]) or
@@ -320,7 +359,7 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
                 tx = try Tx.bind(.{ .base = next, .records = records[0..g] }, pair);
             }
             if (!std.meta.eql(tx.parent.base.selected_sha, tip.sha)) return error.DifferentSelection;
-            return .{ .tx = tx, .capacity = capacity };
+            return .{ .tx = tx, .capacity = capacity, .root = root.id, .packets = packets };
         }
         pub fn create(io: Io, allocator: Allocator, directory: Dir, options: Options, capacity: u64) !Boundary {
             const root = try Root.acquire(io, directory, options, .exclusive);
@@ -669,10 +708,10 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
 
         // There is no separate "finish" call for another owner to race.
         // An ambiguous handoff cannot possibly return a published result.
-        fn confirm(a: Allocator, root: Root, tip: Tip, head: FileId, packet: FileId, awaiting: *Flow.AwaitingSelection, origin: ?Boundary.Origin) !Result {
+        fn confirm(a: Allocator, root: Root, prior: *const Opened, tip: Tip, head: FileId, packet: FileId, awaiting: *Flow.AwaitingSelection, origin: ?Boundary.Origin) !Result {
             var boundary = try root.confirmHead(a, tip, head);
             boundary.origin = origin;
-            const current = (try load(a, root, tip, packet)).tx;
+            const current = (try decode(a, root, tip, packet, prior)).tx;
             const selected = try awaiting.readback(current.parent, current.capture());
             const evidence = Proof.verify(boundary, root, current, selected.picked);
             return .{ .published = try Finish.confirmed(selected, evidence) };
@@ -720,22 +759,22 @@ pub fn ForOrder(comptime P: type, comptime init: type) type {
             const tip: Tip = .{ .database = parent.database, .ordinal = prepared.step.generation, .sha = digest(bytes) };
             // Once staging starts, even a local error must not return an
             // ordinary validation refusal to a writer waiting on the cursor.
-            return stageAndSelect(a, root, parent, &prepared, tip, bytes, prior.origin) catch .uncertain;
+            return stageAndSelect(a, root, parent, &current, &prepared, tip, bytes, prior.origin) catch .uncertain;
         }
 
-        fn stageAndSelect(a: Allocator, root: Root, parent: Tip, prepared: *Flow.Prepared, tip: Tip, bytes: []const u8, origin: ?Boundary.Origin) !Result {
+        fn stageAndSelect(a: Allocator, root: Root, parent: Tip, prior: *const Opened, prepared: *Flow.Prepared, tip: Tip, bytes: []const u8, origin: ?Boundary.Origin) !Result {
             const intent = prepared.step.bind(tip.sha);
             var buf: [48]u8 = undefined;
             const packet = try root.writeFresh(try member(&buf, tip.ordinal), bytes);
-            const staged = (try load(a, root, tip, packet)).tx;
+            const staged = (try decode(a, root, tip, packet, prior)).tx;
             try prepared.verifyStage(intent, staged.parent, staged.capture());
             const head = try root.stageHead(a, tip);
             const still = try root.selected(a, null);
             if (!std.meta.eql(still, parent)) return error.StaleParent;
-            const before = try load(a, root, still, null);
+            const before = try decode(a, root, still, null, prior);
             var awaiting = try prepared.beforeSwitch(before.tx.parent);
             try root.dir.rename(pending_name, root.dir, head_name, root.io);
-            return confirm(a, root, tip, head, packet, &awaiting, origin);
+            return confirm(a, root, prior, tip, head, packet, &awaiting, origin);
         }
     };
 }
