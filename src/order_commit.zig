@@ -10,6 +10,7 @@ const reader = @import("order_read_test.zig");
 const pinned = @import("pinned_wal.zig");
 const recovery = @import("order_recovery.zig");
 const state = @import("order_state.zig");
+const coordinator = @import("order_coordinator.zig");
 const space = "private-native-order-input.v1";
 const Digest = [32]u8;
 
@@ -140,7 +141,7 @@ pub const Record = struct {
 // This is a private intermediate, never a positive result. Only the
 // files-only comparison path may omit the directory owner.
 fn Selection(comptime P: type) type {
-    return struct { placement: state.ForOrder(P).Placement, selector: Digest };
+    return struct { awaiting: coordinator.ForOrder(P).AwaitingSelection, selector: Digest };
 }
 
 fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, original: state.ForOrder(P).Head, current: anytype, candidate: *const P.Candidate, owner: anytype) !Selection(P) {
@@ -152,9 +153,8 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, or
     if ((prior.len != 1 and !third) or current.tip.base.generation != prior.len or
         plan.next_generation != prior.len + 1)
         return error.OutsideFixture;
-    const parent = try current.head();
-    try original.requireSame(parent);
-    const step = try parent.advance(candidate);
+    var prepared = try coordinator.ForOrder(P).Prepared.begin(original, try current.head(), candidate);
+    const step = prepared.step;
     const slot = if (third) try child(root, "next") else try child(root, "first");
     defer slot.close(t.io);
     const from = try child(slot, space);
@@ -207,7 +207,7 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, or
     const staged = try reader.load(P, init, a, to, selected, hash(history));
     // Nothing has been selected. Verify both actual staged images and
     // the complete request history before even writing a pending selector.
-    try placement.verifyPrepared(original, candidate, try staged.head(), staged.tip.pair());
+    try prepared.verifyStage(placement, try staged.head(), staged.tip.pair());
     const selector = try json(a, .{
         .history_sha = octets(hash(history)),
         .selected_sha = octets(selected),
@@ -216,8 +216,7 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, or
     });
     try staging.write(root, "pending", selector);
     const before = try reader.openSelectedAt(P, init, a, root);
-    try step.parent.requireSame(try before.head());
-    try plan.verify(before.lookup(plan.request.number), candidate);
+    const awaiting = try prepared.beforeSwitch(try before.head());
     // 12 leaves for each historical pair (including the seed), then
     // 12 for the new pair, one complete history, one pending selector.
     const expected: usize = 14 + 12 * @as(usize, @intCast(plan.next_generation));
@@ -227,23 +226,22 @@ fn selectPair(comptime P: type, comptime init: type, a: Allocator, root: Dir, or
     try root.rename("pending.fixture", root, "selected.fixture", t.io);
     // Nothing fallible between selection and transfer to the confirmation
     // boundary. From here on every missing proof means an uncertain result.
-    return .{ .placement = placement, .selector = selector_sha };
+    return .{ .awaiting = awaiting, .selector = selector_sha };
 }
 
 // Existing visibility-only compatibility tests hold the same writer lock.
 // They can inspect a selection; the return type carries no confirmation.
 pub fn selectFilesForTest(comptime P: type, comptime init: type, a: Allocator, root: Dir, current: anytype, candidate: *const P.Candidate) !P.Chosen {
     const original = try current.head();
-    const result = try selectPair(P, init, a, root, original, current, candidate, null);
+    var result = try selectPair(P, init, a, root, original, current, candidate, null);
     const after = try reader.openSelectedAt(P, init, a, root);
-    return result.placement.readback(original, candidate, try after.head(), after.tip.pair());
+    return (try result.awaiting.readback(try after.head(), after.tip.pair())).picked;
 }
 
 pub fn Evidence(comptime P: type) type {
     return struct {
-        const Durable = struct { chosen: P.Chosen };
-        const Original = struct { proof: Durable };
-        const Verified = union(enum) { historical, unconfirmed, confirmed: Durable };
+        pub const Durable = struct { chosen: P.Chosen };
+        pub const Verified = union(enum) { historical, unconfirmed, confirmed: Durable };
 
         pub fn verify(a: Allocator, root: Dir, owner: anytype, picked: P.Chosen) !Verified {
             const r = picked.record;
@@ -264,9 +262,10 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Tx: type, compti
     return struct {
         const Self = @This();
         const Proof = Evidence(P);
+        const Finish = coordinator.ForOrder(P).WithEvidence(Proof);
         pub const Result = union(enum) {
             published: struct { proof: Proof.Durable, selected: Tx.Held },
-            original: Proof.Original,
+            original: Finish.Original,
             historical: P.Chosen,
             busy,
             conflict,
@@ -310,23 +309,23 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Tx: type, compti
             return switch (try Proof.verify(a, self.root, self.owner, picked)) {
                 .historical => .{ .historical = picked },
                 .unconfirmed => .unconfirmed,
-                .confirmed => |proof| .{ .original = .{ .proof = proof } },
+                .confirmed => |proof| .{ .original = try Finish.original(picked, proof) },
             };
         }
 
         // No success branch is reachable by selection alone. The directory
         // barrier, complete independent reopen and exact owner receipt all
         // happen under the same writer ownership, in that order.
-        fn confirm(self: *const Self, a: Allocator, choice: Selection(P), candidate: *const P.Candidate) !Result {
+        fn confirm(self: *const Self, a: Allocator, choice: *Selection(P)) !Result {
             try self.owner.selected(self.root, choice.selector);
             const current = try recovery.openCurrent(P, init, Tx, a, self.root);
-            const actual = try choice.placement.readback(self.held.parent, candidate, current.parent, current.capture());
+            const selected = try choice.awaiting.readback(current.parent, current.capture());
             // Retain exactly what we checked, never a second selector read.
             var next = try current.read().retain(self.allocator);
             errdefer next.deinit();
-            const evidence = try Proof.verify(a, self.root, self.owner, actual);
-            if (evidence != .confirmed) return error.UnverifiedReceipt;
-            return .{ .published = .{ .proof = evidence.confirmed, .selected = next } };
+            const evidence = try Proof.verify(a, self.root, self.owner, selected.picked);
+            const proof = try Finish.confirmed(selected, evidence);
+            return .{ .published = .{ .proof = proof, .selected = next } };
         }
 
         pub fn submit(self: *Self, id: u64, parts: []const P.Part) !Result {
@@ -363,11 +362,15 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Tx: type, compti
             }
             // Before creating any slot, prove the entire selected ancestry.
             for (current.receipts orelse return error.MissingHistory) |r| {
-                const prior = try Proof.verify(a, self.root, self.owner, .{ .record = r });
-                if (prior == .unconfirmed) return .unconfirmed;
+                const picked = P.Chosen{ .record = r };
+                switch (try Proof.verify(a, self.root, self.owner, picked)) {
+                    .historical => {},
+                    .confirmed => |proof| try Finish.requireMatch(picked, proof),
+                    .unconfirmed => return .unconfirmed,
+                }
             }
-            const choice = try selectPair(P, init, a, self.root, self.held.parent, current, candidate, self.owner);
-            return self.confirm(a, choice, candidate) catch .uncertain;
+            var choice = try selectPair(P, init, a, self.root, self.held.parent, current, candidate, self.owner);
+            return self.confirm(a, &choice) catch .uncertain;
         }
     };
 }

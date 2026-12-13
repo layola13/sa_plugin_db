@@ -493,6 +493,25 @@ pub fn Suite(comptime P: type, comptime init: type) type {
             try t.expectError(error.CandidateMismatch, left.verifyPrepared(seed, &different, prior, first.pair()));
             try t.expectError(error.DifferentSelection, left.verifyPrepared(seed, &original, complete, final.pair()));
 
+            // The adapter cannot skip the staged check, arm another
+            // selection, or supply a different plan during selected readback.
+            const Flow = @import("order_coordinator.zig").ForOrder(P);
+            var prepared_step = try Flow.Prepared.begin(prior, chosen.parent, &next_order.pending.pair);
+            try t.expectError(error.NotStaged, prepared_step.beforeSwitch(prior));
+            try t.expectError(error.DifferentHistory, prepared_step.verifyStage(next, other_complete, final.pair()));
+            try t.expectError(error.NotStaged, prepared_step.beforeSwitch(prior));
+            try prepared_step.verifyStage(next, complete, final.pair());
+            try t.expectError(error.StageConsumed, prepared_step.verifyStage(next, complete, final.pair()));
+            var awaiting = try prepared_step.beforeSwitch(prior);
+            try t.expectError(error.StageConsumed, prepared_step.beforeSwitch(prior));
+            const selected: Flow.Selected = try awaiting.readback(closed.parent, closed.capture());
+            try t.expectEqualDeep(next.record, selected.picked.record);
+            try t.expectError(error.ReadbackConsumed, awaiting.readback(closed.parent, closed.capture()));
+            var stale = try Flow.Prepared.begin(prior, chosen.parent, &follow);
+            try stale.verifyStage(next, complete, final.pair());
+            try t.expectError(error.StaleParent, stale.beforeSwitch(complete));
+            try t.expectError(error.StageConsumed, stale.beforeSwitch(prior));
+
             // An immediate readback must be this proposal's own generation.
             // A later view can prove a historical retry (above), not this cut.
             const picked: P.Chosen = try next.readback(chosen.parent, &next_order.pending.pair, closed.parent, closed.capture());

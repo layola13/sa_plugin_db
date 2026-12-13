@@ -306,6 +306,9 @@ fn reconcileSelection(comptime P: type, a: Allocator, root: Dir, owner: Owner, s
     const base = selected.base;
     const cutoff = (try owner.cutoff(root, base.database_sha, base.generation, base.selected_sha)) orelse return .{};
     if (cutoff == 0 or cutoff > base.generation or selected.receipts.len != base.generation or base.generation > 3) return .{};
+    const Source = commit.Evidence(P);
+    const Finish = @import("order_coordinator.zig").ForOrder(P).WithEvidence(Source);
+    var earlier: ?Source.Durable = null;
     var verified: [3]P.Receipt = undefined;
     for (selected.receipts, 1..) |r, generation| {
         const picked = selected.chosen(r.request.number) orelse return .{};
@@ -314,7 +317,11 @@ fn reconcileSelection(comptime P: type, a: Allocator, root: Dir, owner: Owner, s
                 verified[0] = picked.record;
             } else return .{},
             .confirmed => |proof| if (generation > 1 and generation <= cutoff) {
-                verified[generation - 1] = proof.chosen.record;
+                // Only actual responses from the ordinary owner. An older
+                // confirmed order cannot acknowledge a different request.
+                if (earlier) |old| try t.expectError(error.DifferentReceiptEvidence, Finish.original(picked, old));
+                verified[generation - 1] = (try Finish.original(picked, proof)).proof.chosen.record;
+                earlier = proof;
             } else return .{},
             .unconfirmed => if (generation <= cutoff) return .{},
         }
