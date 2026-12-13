@@ -246,6 +246,7 @@ pub fn Suite(comptime P: type, comptime init: type) type {
         }
 
         pub fn schema() !void {
+            try @import("order_volume_test.zig").initialize(P, init);
             var arena = std.heap.ArenaAllocator.init(t.allocator);
             defer arena.deinit();
             const a = arena.allocator();
