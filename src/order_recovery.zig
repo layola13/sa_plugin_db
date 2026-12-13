@@ -30,17 +30,27 @@ pub fn TrustedPrefix(comptime P: type) type {
     return struct { root: Id, history: reader.History(P) };
 }
 
-// Share the complete existing decoder with the private store. Drop all
-// temporary decoder allocations before the new view is observed.
-pub fn openBook(comptime P: type, comptime init: type, comptime Book: type, allocator: Allocator, root: Dir) !*Book {
+// Both entry points use exactly the same marked directory and decoder.
+// Neither lets a caller supply a different pair, selection or receipt.
+fn decode(comptime P: type, comptime init: type, a: Allocator, root: Dir) !reader.Captured(P) {
     if (!@import("builtin").is_test) @compileError("internal order test domain only");
-    var scratch = std.heap.ArenaAllocator.init(allocator);
-    defer scratch.deinit();
-    const a = scratch.allocator();
     const mark = try root.readFileAlloc(t.io, "test-only.fixture", a, .limited(128));
     if (!std.mem.eql(u8, marker, mark)) return error.DifferentDomain;
-    const selected = try reader.openSelectedAt(P, init, a, root);
+    return reader.openSelectedAt(P, init, a, root);
+}
+
+pub fn openBook(comptime P: type, comptime init: type, comptime Book: type, allocator: Allocator, root: Dir) !*Book {
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const selected = try decode(P, init, scratch.allocator(), root);
     return Book.fromSelected(allocator, &selected);
+}
+
+pub fn openSnapshot(comptime P: type, comptime init: type, comptime Book: type, allocator: Allocator, root: Dir) !Book.Held {
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const selected = try decode(P, init, scratch.allocator(), root);
+    return Book.snapshotSelected(allocator, &selected);
 }
 
 // Exactly one root and one borrowed current view. The observer gets no
@@ -51,11 +61,11 @@ pub fn inspect(comptime P: type, comptime init: type, comptime Book: type, alloc
         .private_order_publisher_v1 => {},
     }
     const id = try identity(root);
-    const book = try openBook(P, init, Book, allocator, root);
-    defer book.destroy();
+    var snapshot = try openSnapshot(P, init, Book, allocator, root);
+    defer snapshot.deinit();
     var scratch = std.heap.ArenaAllocator.init(allocator);
     defer scratch.deinit();
-    const view = book.read();
+    const view = snapshot.read();
     const report = try reconcile(P, scratch.allocator(), id, view, prefix);
     try observer.observe(view, report);
 }

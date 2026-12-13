@@ -695,12 +695,14 @@ pub fn Suite(comptime P: type, comptime init: type) type {
                 try t.expect(inputs.lookup(8305).prior == .unavailable and inputs.lookup(8306).prior == .unavailable);
                 try t.expectError(error.ReceiptUnavailable, snapshot.image(proof, parts));
                 try t.expectError(error.ReceiptUnavailable, Book.fromSelected(t.allocator, &inputs));
+                try t.expectError(error.ReceiptUnavailable, Book.snapshotSelected(t.allocator, &inputs));
                 try t.expectEqual(before, try snapshot.fingerprint(a));
                 return;
             }
             try t.expectEqualStrings("complete", mode);
             // Complete but independently supplied pins are not a root selection.
             try t.expectError(error.UnverifiedReceipt, Book.fromSelected(t.allocator, &inputs));
+            try t.expectError(error.UnverifiedReceipt, Book.snapshotSelected(t.allocator, &inputs));
             try t.expect(proof.prior == .checked_absent);
             const seed = inputs.seed orelse return error.MissingFixture;
             const records = inputs.receipts orelse return error.MissingFixture;

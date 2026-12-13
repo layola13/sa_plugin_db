@@ -139,7 +139,13 @@ fn Pilot(comptime P: type, comptime init: type, comptime header: []const u8, com
 
         fn execute(a: Allocator, input: Input) !void {
             const book = try Book.create(t.allocator, input.tag, input.owner);
-            defer book.destroy();
+            var alive = true;
+            defer if (alive) book.destroy();
+            var empty = try book.read().retain(t.allocator);
+            defer empty.deinit();
+            var prior: ?Book.Held = null;
+            defer if (prior) |*snapshot| snapshot.deinit();
+            var saved: []const u8 = &.{};
             const responses = try a.alloc(Step, input.calls.len);
             var first: ?Call = null;
             for (input.calls, responses) |req, *step| {
@@ -154,12 +160,36 @@ fn Pilot(comptime P: type, comptime init: type, comptime header: []const u8, com
                 } else {
                     try visible(held, req, null);
                     try visible(fresh, req, answer.receipt);
-                    if (fresh.base.generation == 1) first = req;
+                    if (fresh.base.generation == 1) {
+                        first = req;
+                        prior = try fresh.retain(t.allocator);
+                        const detached = prior.?.read();
+                        try t.expect(detached.receipts.ptr != fresh.receipts.ptr);
+                        inline for (.{ "orders", "details" }) |member| {
+                            const left = @field(fresh, member);
+                            const right = @field(detached, member);
+                            try t.expect(left.index.ptr != right.index.ptr and left.columns.ptr != right.columns.ptr);
+                            for (left.columns, right.columns) |src, dst| try t.expect(src.bytes.ptr != dst.bytes.ptr);
+                        }
+                        saved = try encoded(a, fresh);
+                    }
                     if (fresh.base.generation == 2) try siblings(input, first.?, req);
                 }
                 step.* = .{ .generation = fresh.base.generation, .selected = fresh.base.selected_sha, .answer = answer };
             }
-            const selected = book.read();
+            var retained = try book.read().retain(t.allocator);
+            defer retained.deinit();
+            const final = try encoded(a, book.read());
+            book.destroy();
+            alive = false;
+            try t.expectEqual(@as(u64, 0), empty.read().base.generation);
+            try t.expect(empty.read().orderCents(input.missing_order) == null);
+            if (prior) |*snapshot| {
+                try t.expectEqualStrings(saved, try encoded(a, snapshot.read()));
+                try visible(snapshot.read(), first.?, snapshot.read().receipt(first.?.request).?);
+            }
+            const selected = retained.read();
+            try t.expectEqualStrings(final, try encoded(a, selected));
             const data = try std.json.Stringify.valueAlloc(a, .{
                 .steps = responses,
                 .receipts = selected.receipts,

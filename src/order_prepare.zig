@@ -186,15 +186,31 @@ pub fn ForIndex(comptime ix: type) type {
             _ = try check(.details, base, details);
         }
 
-        fn checkedIndex(comptime pair: bool, columns: []const db.RawColumnBytes, entries: []const u8, rows: u64) !db.ReadIndexSnapshot {
-            if (pair) try ix.check_pair(entries, rows, true) else try ix.check_single(entries, rows, true);
-            const index: db.ReadIndexSnapshot = .{
+        fn indexShape(comptime pair: bool, entries: []const u8) db.ReadIndexSnapshot {
+            return .{
                 .kind = if (pair) "u64_pair" else "u64",
                 .column_index = 0,
                 .column_index2 = if (pair) 1 else null,
                 .unique = true,
                 .entries = entries,
             };
+        }
+
+        // The selected read view uses the same native codecs as a candidate.
+        // Inputs are immutable bytes from a previously checked member.
+        pub fn indexedTotal(entries: []const u8, totals: []const u8, id: u64) ?i64 {
+            const hit = ix.lookup_single(indexShape(false, entries), id);
+            return if (hit.found) @as(i64, @bitCast(key(totals, @intCast(hit.row_index)))) else null;
+        }
+
+        pub fn indexedAmount(entries: []const u8, amounts: []const u8, id: u64, line: u64) ?i64 {
+            const hit = ix.lookup_pair(indexShape(true, entries), id, line);
+            return if (hit.found) @as(i64, @bitCast(key(amounts, @intCast(hit.row_index)))) else null;
+        }
+
+        fn checkedIndex(comptime pair: bool, columns: []const db.RawColumnBytes, entries: []const u8, rows: u64) !db.ReadIndexSnapshot {
+            if (pair) try ix.check_pair(entries, rows, true) else try ix.check_single(entries, rows, true);
+            const index = indexShape(pair, entries);
             // Sorted index shape alone does not prove row-to-key agreement.
             for (0..@as(usize, @intCast(rows))) |row| {
                 const id = key(columns[0].bytes, row);
@@ -400,12 +416,10 @@ pub fn ForIndex(comptime ix: type) type {
                 self.* = undefined;
             }
             pub fn orderCents(self: *const Candidate, id: u64) ?i64 {
-                const hit = ix.lookup_single(self.view.orders.index, id);
-                return if (hit.found) @as(i64, @bitCast(key(self.view.orders.columns[1].bytes, @intCast(hit.row_index)))) else null;
+                return indexedTotal(self.view.orders.index.entries, self.view.orders.columns[1].bytes, id);
             }
             pub fn lineCents(self: *const Candidate, id: u64, line: u64) ?i64 {
-                const hit = ix.lookup_pair(self.view.details.index, id, line);
-                return if (hit.found) @as(i64, @bitCast(key(self.view.details.columns[2].bytes, @intCast(hit.row_index)))) else null;
+                return indexedAmount(self.view.details.index.entries, self.view.details.columns[2].bytes, id, line);
             }
         };
 

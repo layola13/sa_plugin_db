@@ -265,7 +265,7 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
         const Self = @This();
         const Proof = Evidence(P);
         pub const Result = union(enum) {
-            published: struct { proof: Proof.Durable, selected: *Book },
+            published: struct { proof: Proof.Durable, selected: Book.Held },
             original: Proof.Original,
             historical: P.Chosen,
             busy,
@@ -276,7 +276,7 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
             uncertain,
 
             pub fn deinit(result: *Result) void {
-                if (result.* == .published) result.published.selected.destroy();
+                if (result.* == .published) result.published.selected.deinit();
                 result.* = undefined;
             }
         };
@@ -315,8 +315,8 @@ pub fn ForStore(comptime P: type, comptime init: type, comptime Book: type, comp
         // happen under the same writer ownership, in that order.
         fn confirm(self: *const Self, a: Allocator, choice: Selection(P)) !Result {
             try self.owner.selected(self.root, choice.selector);
-            const next = try recovery.openBook(P, init, Book, self.allocator, self.root);
-            errdefer next.destroy();
+            var next = try recovery.openSnapshot(P, init, Book, self.allocator, self.root);
+            errdefer next.deinit();
             const view = next.read();
             try choice.placement.verify(view.head());
             const expected = choice.placement.record;

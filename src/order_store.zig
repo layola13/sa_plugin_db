@@ -1,6 +1,6 @@
 //! One explicitly selected, bounded in-process order book. No directory,
-//! filesystem or plugin entry. Views and drafts are borrowed from a single
-//! open book; finish all readers and draft users before destroy. A draft
+//! filesystem or plugin entry. Finish borrowed views and drafts before
+//! destroy; explicitly retained snapshots own independent bytes. A draft
 //! belongs to one submitter. Sharing the store needs a thread-safe allocator.
 const std = @import("std");
 const db = @import("table.zig");
@@ -46,31 +46,9 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
                 return root.head().lookup(number);
             }
         };
-        const Member = struct { columns: []const db.RawColumnBytes, index: []const u8 };
-        pub const View = struct {
-            base: P.Base,
-            orders: Member,
-            details: Member,
-            receipts: []const P.Receipt,
-            image: ?*const P.Candidate,
-
-            pub fn head(view: View) Head {
-                return .{ .base = view.base, .records = view.receipts };
-            }
-            pub fn receipt(view: View, number: u64) ?P.Receipt {
-                for (view.receipts) |r| if (r.request.number == number) return r;
-                return null;
-            }
-            pub fn chosen(view: View, number: u64) ?P.Chosen {
-                return .{ .record = view.receipt(number) orelse return null };
-            }
-            pub fn orderCents(view: View, id: u64) ?i64 {
-                return (view.image orelse return null).orderCents(id);
-            }
-            pub fn lineCents(view: View, id: u64, line: u64) ?i64 {
-                return (view.image orelse return null).lineCents(id, line);
-            }
-        };
+        const Snapshot = @import("order_snapshot.zig").ForOrder(P);
+        pub const View = Snapshot.View;
+        pub const Held = Snapshot.Held;
         // There is no independent order or line submission primitive.
         const Draft = struct {
             origin: *const Root,
@@ -154,18 +132,34 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
 
         // The trusted private decoder has validated the entire chain and
         // the one selected pair. Never substitute a memory-only root digest.
-        pub fn fromSelected(allocator: Allocator, selected: *const @import("order_read_test.zig").Captured(P)) !*Self {
+        const Captured = @import("order_read_test.zig").Captured(P);
+        fn checkedHead(selected: *const Captured) !Head {
             const records = selected.receipts orelse return error.ReceiptUnavailable;
+            if (!selected.selected) return error.UnverifiedReceipt;
             const base = selected.tip.base;
             if (records.len == 0 or records.len > limit or base.generation != records.len) return error.UnverifiedReceipt;
             if (!std.meta.eql(base.orders.schema_sha, hash(header)) or !std.meta.eql(base.details.schema_sha, hash(detail)))
                 return error.UnsupportedShape;
+            return .{ .base = base, .records = records };
+        }
+
+        // The decoder's complete chain (including the last native index
+        // check) is already pinned. Keep only selected bytes, not writable
+        // metadata or a coordinator with a submission capability.
+        pub fn snapshotSelected(allocator: Allocator, selected: *const Captured) !Held {
+            const head = try checkedHead(selected);
+            return Snapshot.borrowed(head, selected.tip.orders, selected.tip.details).retain(allocator);
+        }
+
+        pub fn fromSelected(allocator: Allocator, selected: *const Captured) !*Self {
+            const head = try checkedHead(selected);
+            const records = head.records;
             var image = try selected.ownTip(allocator);
             errdefer image.deinit();
             const receipt = records[records.len - 1];
             const proof = try image.reconcile(selected.lookup(receipt.request.number));
             if (proof != .chosen or !std.meta.eql(receipt, proof.chosen.record)) return error.UnverifiedReceipt;
-            return initial(allocator, base, records, image);
+            return initial(allocator, head.base, records, image);
         }
 
         fn initial(allocator: Allocator, base: P.Base, history: []const P.Receipt, image: ?P.Candidate) !*Self {
@@ -212,13 +206,7 @@ pub fn ForOrder(comptime P: type, comptime init: type, comptime header: []const 
 
         pub fn read(book: *const Self) View {
             const root = book.selected.load(.acquire);
-            return .{
-                .base = root.base,
-                .orders = .{ .columns = root.orders.columns, .index = root.orders.index },
-                .details = .{ .columns = root.details.columns, .index = root.details.index },
-                .receipts = root.records,
-                .image = if (root.image) |*c| c else null,
-            };
+            return Snapshot.borrowed(root.head(), root.orders, root.details);
         }
 
         pub fn prepare(book: *const Self, number: u64, parts: []const P.Part, availability: Availability) !Stage {

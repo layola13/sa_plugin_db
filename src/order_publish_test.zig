@@ -197,9 +197,9 @@ pub fn query(comptime P: type, comptime init: type, comptime Book: type, a: Allo
     const root = try owned(a);
     defer root.close(t.io);
     const owner = try Owner.attach(root);
-    const book = try reopen(P, init, Book, root);
-    defer book.destroy();
-    const picked = book.read().chosen(id) orelse return say("not_selected\n");
+    var snapshot = try recovery.openSnapshot(P, init, Book, t.allocator, root);
+    defer snapshot.deinit();
+    const picked = snapshot.read().chosen(id) orelse return say("not_selected\n");
     switch (try commit.Evidence(P).verify(a, root, owner, picked)) {
         .historical => return writeReceipt(a, "historical", picked),
         .unconfirmed => return say("unconfirmed\n"),
@@ -212,19 +212,35 @@ pub fn query(comptime P: type, comptime init: type, comptime Book: type, a: Allo
 fn submitConfirmed(comptime P: type, comptime init: type, comptime Book: type, a: Allocator, root: Dir, id: u64, parts: []const P.Part) !void {
     const Session = commit.ForStore(P, init, Book, Owner);
     var session = try Session.open(t.allocator, .private_order_publisher_v1, root, try Owner.attach(root));
-    defer session.close();
+    var open = true;
+    defer if (open) session.close();
     const held = session.read();
+    var original_view = try held.retain(t.allocator);
+    defer original_view.deinit();
     const before = try describe(a, held);
     var result = try session.submit(id, parts);
     defer result.deinit();
     try t.expectError(error.SessionConsumed, session.submit(id, parts));
     try t.expectEqualStrings(before, try describe(a, held));
     try t.expectEqualStrings(before, try describe(a, session.read()));
+    session.close();
+    open = false;
+    // Both the retained old snapshot and any returned new one must work
+    // after releasing the entire originating book, drafts and session.
+    try t.expectEqualStrings(before, try describe(a, original_view.read()));
     switch (result) {
         .published => |accepted| {
             const current = accepted.selected.read();
             try t.expectEqualDeep(accepted.proof.chosen, current.chosen(id) orelse return error.MissingReceipt);
             const after = try describe(a, current);
+            {
+                var fresh = try recovery.openSnapshot(P, init, Book, t.allocator, root);
+                defer fresh.deinit();
+                try t.expectEqualStrings(after, try describe(a, fresh.read()));
+            }
+            try t.expectEqualStrings(after, try describe(a, accepted.selected.read()));
+            try t.expectEqualStrings(before, try describe(a, original_view.read()));
+            try t.expect(original_view.read().chosen(id) == null);
             try writeReceipt(a, "published", accepted.proof.chosen);
             try say(before);
             try say("\n");
@@ -314,9 +330,9 @@ pub fn startup(comptime P: type, comptime init: type, comptime Book: type, a: Al
     const root = try owned(a);
     defer root.close(t.io);
     const owner = try Owner.attach(root);
-    const book = try reopen(P, init, Book, root);
-    defer book.destroy();
-    const report = try reconcileSelection(P, a, root, owner, book.read());
+    var snapshot = try recovery.openSnapshot(P, init, Book, t.allocator, root);
+    defer snapshot.deinit();
+    const report = try reconcileSelection(P, a, root, owner, snapshot.read());
     try say(try json(a, report));
     try say("\n");
 }
